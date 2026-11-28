@@ -3309,20 +3309,28 @@ def accommodations_presence_style() -> dict[str, Any]:
 # admin preview inserts overlays below (owner 2026-11-23: icons render
 # BEHIND the main labels). ONE definition for every backend insertion.
 #
-# The Liberty-derived fallback basemap names them differently —
-# peak-rank*, label_city* — and Liberty lists its layers the other way
-# round, the peak labels FIRST (under everything). Its fixture moves the
-# four peak layers up next to the city labels (directly above
-# label_village), so "before the first keeper layer" means the same
-# thing there as in the MTK basemaps (owner 2026-11-28: presence drew
-# under every label on the fallback). The frontend's
-# KEEPER_LABEL_PREFIXES carries the same two ids.
+# The Liberty-derived fallback basemap names its peaks differently —
+# peak-rank* — and Liberty lists its layers the other way round, the
+# peak labels FIRST (under everything). Its fixture moves the four peak
+# layers up next to the city labels: immediately before label_village in
+# the layer list, so they draw UNDER the village, town and city labels
+# and over everything below. The band knows the Liberty peak ids, and
+# "before the first keeper layer" means the same thing there as in the
+# MTK basemaps (owner 2026-11-28: presence drew under every label on the
+# fallback).
+#
+# Only the peaks. ``label_city`` is NOT added: it would also match the
+# VISIBLE world-satellite-hybrid basemap (label_city at index 33) —
+# rotating its token and moving overlays in the admin preview — for no
+# gain, since the fallback's band starts at its peaks. The frontend's
+# KEEPER_LABEL_PREFIXES carries no Liberty id either, deliberately: it
+# would move interactive overlays on the fallback basemaps, and on the
+# fixture-based one only correctly AFTER this fixture is reseeded.
 KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
     "place_point_label_rank_1",
     "place_point_label_rank_2",
     "place_peak_label_",
     "peak-rank",
-    "label_city",
 )
 
 

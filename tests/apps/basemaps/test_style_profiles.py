@@ -2029,23 +2029,23 @@ class TransportBasemapBlockTests(SimpleTestCase):
         the first keeper layer" was the bottom of its label stack and the
         presence drew under every label (owner 2026-11-28). Its fixture
         moves the four peak layers up next to the city labels; the band
-        knows the Liberty ids."""
-        from pathlib import Path
-
+        knows the Liberty PEAK ids — and only those: ``label_city`` would
+        also match the visible world-satellite-hybrid basemap."""
+        from server.apps.basemaps.management.commands.map_seed import _fixture_style
         from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
 
         assert "peak-rank" in KEEPER_LABEL_PREFIXES
-        assert "label_city" in KEEPER_LABEL_PREFIXES
-        fixture = (
-            Path(__file__).resolve().parents[3]
-            / "server/apps/basemaps/fixtures/styles/wd-outdoor-base-ofm-hill.json"
-        )
-        ids = [layer["id"] for layer in json.loads(fixture.read_text())["layers"]]
+        assert "label_city" not in KEEPER_LABEL_PREFIXES
+        ids = [
+            layer["id"]
+            for layer in _fixture_style("wd-outdoor-base-ofm-hill")["layers"]
+        ]
         peaks = [layer_id for layer_id in ids if layer_id.startswith("peak-")]
         assert len(peaks) == 4
         village = ids.index("label_village")
-        # the peak block sits directly above the village labels and below
-        # the village dots — the first keeper layer in style order
+        # the peak block sits immediately BEFORE the village labels in the
+        # list (so it draws under them) and right after the village dots
+        # (drawn over them) — the first keeper layer in style order
         assert ids[village - 4 : village] == peaks
         assert ids[village - 5] == "village-dot"
         assert ids.index("label_city") > village
@@ -2523,7 +2523,7 @@ class TestTransportBasemapServing:
             "wd-basemap-transit-stations",
             "wd-basemap-transit-stations-label",
         ]
-        above = {name: ids.index(name) for name in ids[keeper + 1 :]}
+        above = set(ids[keeper + 1 :])
         for minor in (
             "highway-name-major",
             "label_other",
