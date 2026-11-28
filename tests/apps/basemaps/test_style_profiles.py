@@ -2059,8 +2059,6 @@ class TransportBasemapBlockTests(SimpleTestCase):
         )
         documents["<transport_presence_style>"] = lib.transport_presence_style()
         for name, value in sorted(documents.items()):
-            if name.startswith("_") or not isinstance(value, (dict, list)):
-                continue
             if not (isinstance(value, dict) and "layers" in value) and not (
                 isinstance(value, dict)
                 and all(isinstance(v, dict) for v in value.values())
@@ -2079,8 +2077,13 @@ class TransportBasemapBlockTests(SimpleTestCase):
                     name,
                     path,
                 )
-        # the huts plate, the accommodations overlay plate, the ten amenity
-        # plates and the accommodations presence plate — one condition each
+        # Twelve plates take the category colour: the accommodations
+        # overlay plate, the ten amenity plates and the accommodations
+        # presence plate. The thirteenth condition — the huts overlay's
+        # plate — is corrected for consistency only: its tile source has
+        # no ``color`` property (only type_standard_color /
+        # type_reduced_color), so the frontend writes ``color: null`` and
+        # that plate keeps the fixed fallback.
         assert checked == 13, checked
 
     def test_compose_anchors_into_the_slot_anchor(self) -> None:
