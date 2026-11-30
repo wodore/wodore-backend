@@ -2022,6 +2022,70 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert versions["plain"] == hashlib.sha256(b"").hexdigest()[:16]
         assert versions["bumped"] == hashlib.sha256(b"revision:3").hexdigest()[:16]
 
+    def test_selection_plates_take_the_category_colour(self) -> None:
+        """The design review's "category ring" never showed: the plate
+        colours tested the feature-state colour with ``boolean`` — a TYPE
+        assertion in MapLibre expressions ("is this a boolean?"), not an
+        existence test — so the string the frontend writes always fell
+        through to the fixed fallback. ``to-boolean`` is the existence
+        test. Sweeps every style the seed library defines."""
+        from server.apps.basemaps import seed_lib as lib
+
+        def paints(value: object, path: str = "") -> list[tuple[str, list[Any]]]:
+            # every circle-colour / ring-colour expression in the document
+            found: list[tuple[str, list[Any]]] = []
+            if isinstance(value, dict):
+                for key, item in value.items():
+                    if key in ("circle-color", "circle-stroke-color") and isinstance(
+                        item, list
+                    ):
+                        found.append((f"{path}.{key}", item))
+                    else:
+                        found.extend(paints(item, f"{path}.{key}"))
+            elif isinstance(value, list):
+                for i, item in enumerate(value):
+                    found.extend(paints(item, f"{path}[{i}]"))
+            return found
+
+        checked = 0
+        documents: dict[str, object] = {
+            name: value
+            for name, value in vars(lib).items()
+            if not name.startswith("_") and isinstance(value, (dict, list))
+        }
+        # the presence styles are built by functions, not module globals
+        documents["<accommodations_presence_style>"] = (
+            lib.accommodations_presence_style()
+        )
+        documents["<transport_presence_style>"] = lib.transport_presence_style()
+        for name, value in sorted(documents.items()):
+            if not (isinstance(value, dict) and "layers" in value) and not (
+                isinstance(value, dict)
+                and all(isinstance(v, dict) for v in value.values())
+            ):
+                continue
+            for path, expression in paints(value):
+                flat = json.dumps(expression)
+                if '"feature-state"' not in flat or '"color"' not in flat:
+                    continue
+                checked += 1
+                assert '["boolean", ["feature-state", "color"]' not in flat, (
+                    name,
+                    path,
+                )
+                assert '["to-boolean", ["feature-state", "color"]]' in flat, (
+                    name,
+                    path,
+                )
+        # Twelve plates take the category colour: the accommodations
+        # overlay plate, the ten amenity plates and the accommodations
+        # presence plate. The thirteenth condition — the huts overlay's
+        # plate — is corrected for consistency only: its tile source has
+        # no ``color`` property (only type_standard_color /
+        # type_reduced_color), so the frontend writes ``color: null`` and
+        # that plate keeps the fixed fallback.
+        assert checked == 13, checked
+
     def test_compose_anchors_into_the_slot_anchor(self) -> None:
         from server.apps.basemaps.seed_lib import (
             compose_basemap_style,
