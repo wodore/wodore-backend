@@ -430,7 +430,7 @@ HUTS_STYLE: dict[str, Any] = {
                 "circle-blur": 0.7,
                 "circle-color": [
                     "case",
-                    ["boolean", ["feature-state", "color"], False],
+                    ["to-boolean", ["feature-state", "color"]],
                     ["feature-state", "color"],
                     "#2673bf",
                 ],
@@ -1130,7 +1130,7 @@ def accommodations_style() -> dict[str, Any]:
                     ],
                     "circle-stroke-color": [
                         "case",
-                        ["boolean", ["feature-state", "color"], False],
+                        ["to-boolean", ["feature-state", "color"]],
                         ["feature-state", "color"],
                         "#2673bf",
                     ],
@@ -1796,7 +1796,7 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                     ],
                     "circle-stroke-color": [
                         "case",
-                        ["boolean", ["feature-state", "color"], False],
+                        ["to-boolean", ["feature-state", "color"]],
                         ["feature-state", "color"],
                         "#2673bf",
                     ],
@@ -3192,7 +3192,7 @@ def accommodations_presence_style() -> dict[str, Any]:
                 # (feature-state color), the fixed fallback
                 ring=[
                     "case",
-                    ["boolean", ["feature-state", "color"], False],
+                    ["to-boolean", ["feature-state", "color"]],
                     ["feature-state", "color"],
                     "#2673bf",
                 ],
