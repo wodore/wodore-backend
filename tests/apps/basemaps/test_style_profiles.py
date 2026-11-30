@@ -2086,6 +2086,34 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # that plate keeps the fixed fallback.
         assert checked == 13, checked
 
+    def test_keeper_band_covers_the_liberty_basemap(self) -> None:
+        """The fallback basemap (wd-outdoor-base-ofm-hill, Liberty-derived)
+        names its keepers differently and lists them the other way round:
+        Liberty draws the peak labels FIRST, under everything, so "before
+        the first keeper layer" was the bottom of its label stack and the
+        presence drew under every label (owner 2026-11-28). Its fixture
+        moves the four peak layers up next to the city labels; the band
+        knows the Liberty PEAK ids — and only those: ``label_city`` would
+        also match the visible world-satellite-hybrid basemap."""
+        from server.apps.basemaps.management.commands.map_seed import _fixture_style
+        from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
+
+        assert "peak-rank" in KEEPER_LABEL_PREFIXES
+        assert "label_city" not in KEEPER_LABEL_PREFIXES
+        ids = [
+            layer["id"]
+            for layer in _fixture_style("wd-outdoor-base-ofm-hill")["layers"]
+        ]
+        peaks = [layer_id for layer_id in ids if layer_id.startswith("peak-")]
+        assert len(peaks) == 4
+        village = ids.index("label_village")
+        # the peak block sits immediately BEFORE the village labels in the
+        # list (so it draws under them) and right after the village dots
+        # (drawn over them) — the first keeper layer in style order
+        assert ids[village - 4 : village] == peaks
+        assert ids[village - 5] == "village-dot"
+        assert ids.index("label_city") > village
+
     def test_compose_anchors_into_the_slot_anchor(self) -> None:
         from server.apps.basemaps.seed_lib import (
             compose_basemap_style,
@@ -2533,6 +2561,42 @@ class TestTransportBasemapServing:
             # a LOWER index is lower in the stack (MapLibre draws the
             # later layer on top)
             assert (own < other) is edited_below, (edited, own, other)
+
+    def test_fallback_basemap_stacks_presence_at_the_band(self) -> None:
+        """On wd-outdoor-base-ofm-hill the presence must stack as
+        everywhere else: below the peaks and the city/town/village labels,
+        above contour, water and highway names."""
+        from django.core.management import call_command
+        from django.test.client import Client
+
+        from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
+
+        call_command("map_seed", verbosity=0)
+        response = Client().get("/v1/map/styles/wd-outdoor-base-ofm-hill.json")
+        assert response.status_code == 200
+        ids = [layer["id"] for layer in response.json()["layers"]]
+        keeper = next(
+            i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
+        )
+        assert ids[keeper] == "peak-rank1"
+        assert ids[keeper - 6 : keeper] == [
+            "wd-basemap-accommodations-selected",
+            "wd-basemap-accommodations-icons",
+            "wd-basemap-accommodations-labels",
+            "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations",
+            "wd-basemap-transit-stations-label",
+        ]
+        above = set(ids[keeper + 1 :])
+        for minor in (
+            "highway-name-major",
+            "label_other",
+            "water_name_point_label",
+            "contour-labels",
+        ):
+            assert ids.index(minor) < keeper - 6, (minor, ids.index(minor))
+        for major in ("label_village", "label_town", "label_city", "peak-minor"):
+            assert major in above, major
 
     def test_presence_rows_stay_out_of_the_public_catalog(self) -> None:
         """Presence rows are composition internals: they leave through

@@ -3309,19 +3309,28 @@ def accommodations_presence_style() -> dict[str, Any]:
 # admin preview inserts overlays below (owner 2026-11-23: icons render
 # BEHIND the main labels). ONE definition for every backend insertion.
 #
-# Deliberately NOT extended with Liberty-style ids (peak-rank*,
-# label_city*): the one Liberty-derived basemap (wd-outdoor-base-ofm-hill,
-# the hidden fallback) orders its labels the other way round — peaks
-# first, countries last — so "before the first keeper layer" IS the
-# bottom of its label stack. Listing those ids would move nothing for
-# presence there and would drag INTERACTIVE overlays off their anchor
-# (highway-name-path) below every label. Presence keeps the
-# first-text-layer fallback on that basemap: its icons draw under the
-# labels (known limitation, 2026-11-28).
+# The Liberty-derived fallback basemap names its peaks differently —
+# peak-rank* — and Liberty lists its layers the other way round, the
+# peak labels FIRST (under everything). Its fixture moves the four peak
+# layers up next to the city labels: immediately before label_village in
+# the layer list, so they draw UNDER the village, town and city labels
+# and over everything below. The band knows the Liberty peak ids, and
+# "before the first keeper layer" means the same thing there as in the
+# MTK basemaps (owner 2026-11-28: presence drew under every label on the
+# fallback).
+#
+# Only the peaks. ``label_city`` is NOT added: it would also match the
+# VISIBLE world-satellite-hybrid basemap (label_city at index 33) —
+# rotating its token and moving overlays in the admin preview — for no
+# gain, since the fallback's band starts at its peaks. The frontend's
+# KEEPER_LABEL_PREFIXES carries no Liberty id either, deliberately: it
+# would move interactive overlays on the fallback basemaps, and on the
+# fixture-based one only correctly AFTER this fixture is reseeded.
 KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
     "place_point_label_rank_1",
     "place_point_label_rank_2",
     "place_peak_label_",
+    "peak-rank",
 )
 
 
@@ -3332,7 +3341,9 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
 #: rotates ``?v=`` even when no row's data changed (otherwise an
 #: immutable URL could serve the previous stacking for up to a year).
 #: Same pattern as the tile sources' ``revision`` (tile_assets.py).
-STYLE_COMPOSITION_REVISION = 2  # 2: below the keeper band, selection plates
+STYLE_COMPOSITION_REVISION = (
+    3  # 3: the Liberty keeper ids — the fallback basemap stacks like the rest
+)
 
 
 def keeper_label_index(layers: list[dict[str, Any]]) -> int | None:
