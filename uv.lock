@@ -746,15 +746,15 @@ wheels = [
 
 [[package]]
 name = "dennis"
-version = "1.2.0"
+version = "1.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
     { name = "polib" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/f2/fc/267be5d6baeba6064b757c6dbcb48f1ae98b21f9d7caf02d1e1c228acf33/dennis-1.2.0.tar.gz", hash = "sha256:826d447ed9b3d3c9dec0d550a8647a90dfc8932ac5b8a1a619a0c30c7d63d79b", size = 45112, upload-time = "2026-02-04T09:28:47.283Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4b/6c/9170d6388c4edcf84478b62660593cfd16b087f50ff0bce33c238554f731/dennis-1.3.0.tar.gz", hash = "sha256:48be916cb7471c55542470475a9e0a169d91c9b584fa289e85ccd8bccd53e3e9", size = 46829, upload-time = "2026-05-24T11:09:55.565Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b5/90/8a4da1a6cdc7fd23860185d6c6cb0cd79aecb5a88f7c549527b00b2faf01/dennis-1.2.0-py3-none-any.whl", hash = "sha256:14cf763b9d55d27599d4f7f1061b85eabd342b28b0abab90d1dad1f4297c0346", size = 29768, upload-time = "2026-02-04T09:28:46.187Z" },
+    { url = "https://files.pythonhosted.org/packages/88/d4/8fc1da9a0b70e3a51eb411a5dca9a17aca220fb3c13ab907024875b1d07f/dennis-1.3.0-py3-none-any.whl", hash = "sha256:f6f06ffc44bd95ff4a6f898f3da4e0972fa4faefd4e9eb835513dca76aa20bb6", size = 30026, upload-time = "2026-05-24T11:09:54.161Z" },
 ]
 
 [[package]]
