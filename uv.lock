@@ -1061,12 +1061,15 @@ wheels = [
 
 [[package]]
 name = "django-modeltrans"
-version = "0.9.0"
+version = "0.10.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/9f/44/013ef5155a781283c24c71ce404232a4f82d77540edaaf952be8d778d6e9/django-modeltrans-0.9.0.tar.gz", hash = "sha256:6c6f22ceb2f82d1f6f23cb9e45dcf3622d4f14787794558f81e432b2e7a2c56d", size = 46317, upload-time = "2025-10-13T14:42:16.264Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ee/17/1d439a37203005d77c851bfc11f97f632b8836de973180732e526ec3162d/django_modeltrans-0.10.2.tar.gz", hash = "sha256:f102ce3e14da14eaf483cfd6548168ce3ef2f55c49c605f6926b008fd759cb02", size = 48044, upload-time = "2026-10-19T06:45:27.432Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/45/3a/7c9a7e8534975d4c09265b75b539d860adb74cbe261cde8b7edcbcc2a328/django_modeltrans-0.10.2-py3-none-any.whl", hash = "sha256:580c858f849aa8eefd33c8c4be5eb0df88f0d956d7d91ba20c9dab735424a7dc", size = 29653, upload-time = "2026-10-19T06:45:26.215Z" },
+]
 
 [[package]]
 name = "django-modern-rest"
@@ -5423,7 +5426,7 @@ requires-dist = [
     { name = "django-jsonform", specifier = "==2.*" },
     { name = "django-jsonsuit", specifier = "==0.5.*" },
     { name = "django-model-utils", specifier = "==5.*" },
-    { name = "django-modeltrans", specifier = "==0.9.*" },
+    { name = "django-modeltrans", specifier = "==0.10.*" },
     { name = "django-modern-rest", extras = ["msgspec", "openapi", "pydantic"], specifier = ">=0.16.0,<0.17" },
     { name = "django-oauth-toolkit", specifier = ">=3.4.1" },
     { name = "django-permissions-policy", specifier = "==4.*" },

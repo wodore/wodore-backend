@@ -31,7 +31,7 @@ dependencies = [
   "pillow==12.*",              # https://pypi.org/project/Pillow/
   "django-model-utils==5.*",   # https://pypi.org/project/django-model-utils/
   "django-jsoneditor==0.2.*",  # https://pypi.org/project/django-jsoneditor/
-  "django-modeltrans==0.9.*",  # https://pypi.org/project/django-modeltrans/
+  "django-modeltrans==0.10.*",  # https://pypi.org/project/django-modeltrans/
   "django-jsonform==2.*",      # https://pypi.org/project/django-jsonform/
   "django-cors-headers==4.*",  # https://pypi.org/project/django-cors-headers/
   "django-extensions==4.*",    # https://pypi.org/project/django-extensions/
