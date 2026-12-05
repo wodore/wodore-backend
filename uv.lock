@@ -1362,11 +1362,11 @@ wheels = [
 
 [[package]]
 name = "dump-env"
-version = "1.6.0"
+version = "1.8.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/95/06/354fac7778266c28b397b26f8cd92b562256ee0b2b07960e8356f248da3d/dump_env-1.6.0.tar.gz", hash = "sha256:c67f357ce1cad8c42ff61ce9899459eb5dd23230bd791584dc5d1d94c1e1f262", size = 7220, upload-time = "2025-05-18T15:12:38.461Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/ca060e111218f11c22c187454a2829f024f060693fe4fd4e916b2a5105ad/dump_env-1.8.0.tar.gz", hash = "sha256:5ac38c4c6a30b95edef3e63d36fc0733f59b9f3f35a580b72a821b843a2c810e", size = 9217, upload-time = "2026-09-01T19:45:20.747Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/97/40/aa834b18df669bb178e3584ebd1955b4c1594481ccc6e6529366c3b3ab43/dump_env-1.6.0-py3-none-any.whl", hash = "sha256:5d3297bf263e298381e3a1b0d79eb7e4e15e8b617c830e62fd120a5ee9db8083", size = 7643, upload-time = "2025-05-18T15:12:37.131Z" },
+    { url = "https://files.pythonhosted.org/packages/73/c7/86025a2ed1e5e9986bca28fdec699501402f5dd73bf1f02f9b03225287fb/dump_env-1.8.0-py3-none-any.whl", hash = "sha256:b0a99719e1a03a406af35bcc452beda1888600db9dbbf876b400add3f48e2175", size = 9106, upload-time = "2026-09-01T19:45:21.593Z" },
 ]
 
 [[package]]
