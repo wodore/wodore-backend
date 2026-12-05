@@ -42,7 +42,7 @@ dependencies = [
   "django-admin-runner[django-q2,unfold]", # https://github.com/burgdev/django-admin-runner
   "msgspec==0.22.*",                       # https://pypi.org/project/msgspec/
   "python-benedict==0.35.*",               # https://pypi.org/project/python-benedict/
-  "asyncify==0.12.*",                      # https://pypi.org/project/asyncify/ # 0.12 needs python > 3.11
+  "asyncify==0.13.*",                      # https://pypi.org/project/asyncify/ # 0.12 needs python > 3.11
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==8.*",                         # https://pypi.org/project/deepdiff/
   "django-countries==8.*",                 # https://pypi.org/project/django-countries/

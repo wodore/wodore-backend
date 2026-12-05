@@ -135,14 +135,11 @@ wheels = [
 
 [[package]]
 name = "asyncify"
-version = "0.12.1"
+version = "0.13.0"
 source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "funkify" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/68/a8/0ecc62b031ab11378ae012d7868ed65c105fd600e21f5fa135d62d2e867d/asyncify-0.12.1.tar.gz", hash = "sha256:222cea6321b1fec8ffd4c8744611c230ca77cb078a18fd1274a461a77b3d7ed0", size = 5057, upload-time = "2025-10-15T21:54:33.827Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/d1/bb/ef1a30d4c10a6b86ea33773b1ad719474e0b11565ed663c896ccaab2fffd/asyncify-0.13.0.tar.gz", hash = "sha256:45375168d0ecd6d04a606446f601b8474a1b94aae1320b2ff0d8938a6891d0b2", size = 5882, upload-time = "2026-11-16T21:25:46.589Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/48/1b/36cd51f4db7ba530f4d7f5a4c7707d047daa7822861496fe05ab27e0bf91/asyncify-0.12.1-py3-none-any.whl", hash = "sha256:8a015a2670674eb3814239c838f8c3dbe4e8724b706044a363943f1d45a85d77", size = 7024, upload-time = "2025-10-15T21:54:32.692Z" },
+    { url = "https://files.pythonhosted.org/packages/6e/8f/68e79041571fdefb6646aa8b3b8eef29c609473f662639bb7dca26e6a595/asyncify-0.13.0-py3-none-any.whl", hash = "sha256:1a45b9a0f557829aa47324c2e696d862e97d51b19178cb2c14fdc1fdc52d0b9b", size = 7078, upload-time = "2026-11-16T21:25:45.665Z" },
 ]
 
 [[package]]
@@ -1590,15 +1587,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/89/c6/5fe21639369f2ea609c964e20870b5c6c98a134ef12af848a7776ddbabe3/flatten-dict-0.4.2.tar.gz", hash = "sha256:506a96b6e6f805b81ae46a0f9f31290beb5fa79ded9d80dbe1b7fa236ab43076", size = 10362, upload-time = "2021-08-08T09:56:51.455Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/43/f5/ee39c6e92acc742c052f137b47c210cd0a1b72dcd3f98495528bb4d27761/flatten_dict-0.4.2-py2.py3-none-any.whl", hash = "sha256:7e245b20c4c718981212210eec4284a330c9f713e632e98765560e05421e48ad", size = 9656, upload-time = "2021-08-08T09:56:54.313Z" },
-]
-
-[[package]]
-name = "funkify"
-version = "0.7.1"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/11/54/39bd03950834e2bf3d423c6d06b59120b11a7391798120020d2060c9dbd3/funkify-0.7.1.tar.gz", hash = "sha256:82dfb67a650e62542aae79a9bb3e7b9e4e6b2acdc9c84e50889a7ba1368d2bdc", size = 2779, upload-time = "2025-10-15T21:54:38.195Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/57/76/44039e1ed968742197f6982b0631e8439382b39ea7ea359efaf3213433de/funkify-0.7.1-py3-none-any.whl", hash = "sha256:490d5e0d45eb1dd75ff1e2ba6e415ddbb3dc5090d350f1aa7822e1777b648a8a", size = 3577, upload-time = "2025-10-15T21:54:37.169Z" },
 ]
 
 [[package]]
@@ -5400,7 +5388,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "argon2-cffi", specifier = ">=25.1.0" },
-    { name = "asyncify", specifier = "==0.12.*" },
+    { name = "asyncify", specifier = "==0.13.*" },
     { name = "authlib", specifier = "==1.*" },
     { name = "click", specifier = "==8.*" },
     { name = "dateparser", specifier = ">=1.2.0" },
