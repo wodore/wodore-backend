@@ -1,0 +1,928 @@
+{
+  "schema": 2,
+  "name": "food-supply",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Font Awesome Free 6.7.2 Solid, SVG icons (CC BY 4.0) github.com/FortAwesome/Font-Awesome@6.7.2; Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34; Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": [
+        "#0369a1",
+        "#065f46",
+        "#166534",
+        "#3f6212",
+        "#4b5563",
+        "#7f1d1d",
+        "#854d0e",
+        "#9a3412",
+        "#9f1239",
+        "#b91c1c",
+        "#be185d"
+      ],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "food_supply": {
+      "brief": "Food supply — food and drink shops.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "33bb66a67e4098a7af1009f9bab32e10d6947de65bb1b46881a1a35d2fbfb0a4",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:grocery (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "d4f496d8d9d4440caf93693fcc3cee1a0f328c7365400a64a2e92f5127257044",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #065f46"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#065f46",
+      "colors": ["#065f46"],
+      "description": "Glyph: maki:grocery (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/grocery.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:grocery"
+      }
+    },
+    "bakery": {
+      "brief": "A bakery.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5531e23e23fc1fcb06d4649e4ceda42e7a9f423f23261ce71825609600ab2b76",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:bread (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "23fdd269ad87822f5dfea1dba4a11a5b96bcb91bf4232382422a6b1978d80acf",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #9a3412"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#9a3412",
+      "colors": ["#9a3412"],
+      "description": "Glyph: temaki:bread (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `bakery`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/bread.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:bread"
+      }
+    },
+    "beverages": {
+      "brief": "A beverage shop — wine, beer and soft drinks to take away.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5e02789013efdd96268c267c900de183355d479d8ddbf6702f8a4f8b92bb7844",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:bottles (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7c9e96770495ce7d23a3c86466bb585910c428de75fa92fcf3e378d2c5a57831",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #9f1239"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#9f1239",
+      "colors": ["#9f1239"],
+      "description": "Glyph: temaki:bottles (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `beverages`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/bottles.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:bottles"
+      }
+    },
+    "butcher": {
+      "brief": "A butcher.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "93409c6a9f141bf70539e9b0f6fe699dbcdfa21510a880714abf0068f0be9b15",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:cleaver (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "a017aa8c56223c6211bbcc61c1ececb74d6ead6f5c70635098150dea41c8bc6e",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #7f1d1d"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#7f1d1d",
+      "colors": ["#7f1d1d"],
+      "description": "Glyph: temaki:cleaver (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `butcher`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/cleaver.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:cleaver"
+      }
+    },
+    "cheese_shop": {
+      "brief": "A cheese shop.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "ed0465fc52d841bd25196b4ab5fb8b3014feda9a75d8d6cb8807b13bd430a0cc",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] fas:cheese (CC BY 4.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8bb95d5fc8a71dd746f750a699eee65662ce73dd19ebae39d689bf963a55b599",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #854d0e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#854d0e",
+      "colors": ["#854d0e"],
+      "description": "Glyph: fas:cheese (CC BY 4.0). Source: Font Awesome Free 6.7.2 Solid, SVG icons (CC BY 4.0) github.com/FortAwesome/Font-Awesome@6.7.2. Same glyph as `cheese_shop`.",
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Fonticons, Inc. (Font Awesome Free)",
+        "author_url": "https://fontawesome.com",
+        "source": "https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/cheese.svg",
+        "source_ref": "6.7.2",
+        "source_ident": "fas-solid:cheese"
+      }
+    },
+    "convenience": {
+      "brief": "A convenience store — small shop with long opening hours.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c7b7b017a8d4e58b31e17de7c5d80c5fb0a76d3073401ae984efee0542401d0b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:convenience (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "00b3b28d8426c613c2476fac8df9812abebdfd865785ef640d6662ff8bac5099",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #b91c1c"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#b91c1c",
+      "colors": ["#b91c1c"],
+      "description": "Glyph: maki:convenience (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34. Same glyph as `convenience`.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/convenience.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:convenience"
+      }
+    },
+    "dairy": {
+      "brief": "A dairy shop — milk, cheese and fresh produce.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "982febb692e9052ae3c773f73c1858eec749ae6251c9705ffd795544a1e488da",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:milk_jug (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "ac56d829eda9d3d7628fc16658c4f2c7c3330b0cfc3569c71a1eecd32a817626",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #0369a1"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#0369a1",
+      "colors": ["#0369a1"],
+      "description": "Glyph: temaki:milk_jug (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `dairy`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/milk_jug.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:milk_jug"
+      }
+    },
+    "deli": {
+      "brief": "A deli — prepared food and fine foods.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "a9dc491ddd4d2df31377d467c42c568f89f95809dbc8eb9a4f12ed0239b0ff79",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:sandwich (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c18b6855aa0e33213c01ca851d8be25f0a10c9c590511475dc50285a7c9d6b3b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #be185d"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#be185d",
+      "colors": ["#be185d"],
+      "description": "Glyph: temaki:sandwich (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `deli`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/sandwich.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:sandwich"
+      }
+    },
+    "farm": {
+      "brief": "A farm shop — produce sold at the gate.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7a6684f0c8d9d12b513206f6429c1778850343828a9dd45d6afeed440ae3296e",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:barn (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "94e95baf38723014c24d6b7db497b5cee081d092b51986ef6fb3ac9722ca4a09",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #3f6212"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#3f6212",
+      "colors": ["#3f6212"],
+      "description": "Glyph: temaki:barn (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `farm`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/barn.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:barn"
+      }
+    },
+    "farm_shop": {
+      "brief": "A farm shop — produce sold at the gate.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7a6684f0c8d9d12b513206f6429c1778850343828a9dd45d6afeed440ae3296e",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:barn (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "94e95baf38723014c24d6b7db497b5cee081d092b51986ef6fb3ac9722ca4a09",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #3f6212"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#3f6212",
+      "colors": ["#3f6212"],
+      "description": "Glyph: temaki:barn (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `farm_shop`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/barn.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:barn"
+      }
+    },
+    "greengrocer": {
+      "brief": "A greengrocer — fruit and vegetables.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "af2c4c02c7ea431c8b6cf285c081dc216274b20d251042aec07fc3990a4433c1",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:grapes (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "545b4d72f2b5809af1c595f354ccbb61d6cf20a7b73c3c298736389e68eff067",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #166534"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#166534",
+      "colors": ["#166534"],
+      "description": "Glyph: temaki:grapes (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `greengrocer`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/grapes.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:grapes"
+      }
+    },
+    "supermarket": {
+      "brief": "A supermarket.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "33bb66a67e4098a7af1009f9bab32e10d6947de65bb1b46881a1a35d2fbfb0a4",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:grocery (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "d4f496d8d9d4440caf93693fcc3cee1a0f328c7365400a64a2e92f5127257044",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #065f46"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#065f46",
+      "colors": ["#065f46"],
+      "description": "Glyph: maki:grocery (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34. Same glyph as `supermarket`.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/grocery.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:grocery"
+      }
+    },
+    "vending_machine": {
+      "brief": "A vending machine — snacks and drinks around the clock.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "eb7719bf82a765c5826d148072336dc9e5c815453062402115502ce4a55c7d52",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:vending_machine (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "af070fc81ca22e1bbaafa3fc8da79787702edc5843c47965396e76d27e2c160e",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #4b5563"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#4b5563",
+      "colors": ["#4b5563"],
+      "description": "Glyph: temaki:vending_machine (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `vending_machine`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/vending_machine.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:vending_machine"
+      }
+    }
+  },
+  "rev": 33,
+  "description": "Map icons for the `food_supply` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

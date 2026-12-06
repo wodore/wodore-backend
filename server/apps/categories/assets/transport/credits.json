@@ -1,0 +1,212 @@
+{
+  "schema": 1,
+  "pack": "transport",
+  "icons": {
+    "airport": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#0e6f9e"
+    },
+    "chairlift": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#a79ba7"
+    },
+    "elevator": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#91def5"
+    },
+    "ferry": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#14618d"
+    },
+    "funicular": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#4b7285"
+    },
+    "multiple": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#ade194"
+    },
+    "parking": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#3f597d"
+    },
+    "transport": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#3f7d28"
+    },
+    "unknown": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#ade194"
+    },
+    "rail": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#4a5359"
+    },
+    "bus": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#475a99"
+    },
+    "metro": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#0b5ea6"
+    },
+    "tram": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#35495d"
+    },
+    "cablecar": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#27703c"
+    },
+    "gondola": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#27703c"
+    },
+    "trolleybus": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#475a99"
+    },
+    "monorail": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#35495d"
+    },
+    "bus_station": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Wodore",
+        "author_url": "https://wodore.com",
+        "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+      },
+      "color": "#475a99"
+    }
+  },
+  "license": {
+    "spdx": "CC-BY-4.0",
+    "name": "Creative Commons Attribution 4.0 International",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "author": "Wodore",
+    "author_url": "https://wodore.com",
+    "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+  }
+}
