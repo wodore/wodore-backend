@@ -9,7 +9,7 @@ pinned-version behavior (additive only — nothing stripped).
 from typing import Any
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.test import Client
 
@@ -261,7 +261,7 @@ class TestPinnedVersionClients:
             instance="/v1/huts/bookings",
         )
 
-    def test_auth_401_is_enriched(self, settings: SettingsWrapper):
+    def test_auth_401_is_enriched(self, settings: Settings):
         """Review finding #5: the auth handler's 401 body is enriched."""
         import json as _json
 

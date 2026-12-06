@@ -22,7 +22,7 @@ derive from it.
 """
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.test import Client
 from django.urls import resolve
@@ -33,7 +33,7 @@ pytestmark = [pytest.mark.django_db]
 
 
 @pytest.fixture(autouse=True)
-def _frontend_domain(settings: SettingsWrapper):
+def _frontend_domain(settings: Settings):
     settings.FRONTEND_DOMAIN = "https://wodore.com"
 
 
@@ -210,7 +210,7 @@ class TestLlmsSettingsDriven:
         assert match.func is llms_txt_redirect
 
     def test_new_language_in_settings_serves_without_other_changes(
-        self, client: Client, settings: SettingsWrapper
+        self, client: Client, settings: Settings
     ):
         """Adding a language to settings.LANGUAGES alone lights up its
         variant (the body falls back to the English msgid until a
@@ -224,7 +224,7 @@ class TestLlmsSettingsDriven:
         assert "?lang=de|en|fr|it|es" in body
 
     def test_robots_allow_lines_follow_settings_languages(
-        self, client: Client, monkeypatch: pytest.MonkeyPatch, settings: SettingsWrapper
+        self, client: Client, monkeypatch: pytest.MonkeyPatch, settings: Settings
     ):
         monkeypatch.setenv("DJANGO_ENV", "production")
         settings.LANGUAGES = (*settings.LANGUAGES, ("es", "Spanish"))
@@ -240,7 +240,7 @@ class TestLlmsStaging:
     def test_llms_txt_staging_leads_with_notice_and_advertises_production_only(
         self,
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         monkeypatch: pytest.MonkeyPatch,
     ):
         # A staging deploy has a staging FRONTEND_DOMAIN and receives
@@ -269,7 +269,7 @@ class TestLlmsStaging:
     def test_variants_staging_advertise_production_only_in_every_language(
         self,
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         monkeypatch: pytest.MonkeyPatch,
     ):
         """Every variant keeps the #417 staging behavior, localized: the
