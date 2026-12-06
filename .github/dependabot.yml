@@ -66,6 +66,12 @@ updates:
         versions: [">=0.17"]
       - dependency-name: "xmltodict"
         versions: [">=0.14"]
+      # Every flake8-django release after 1.1.1 caps flake8 below what
+      # wemake-python-styleguide 1.9 needs (1.1.4: <5, 1.1.5: <6, 1.2-1.4: <7;
+      # wemake needs >=7.1): uv cannot resolve them, so without this rule the
+      # uv job fails every week.
+      - dependency-name: "flake8-django"
+        versions: [">1.1.1"]
 
   # Node: package.json + yarn.lock (Tailwind CSS CLI for the admin styles,
   # yarn 1 via the `packageManager` field)
