@@ -1,7 +1,74 @@
+# Dependabot configuration for Wodore Backend
+# https://docs.github.com/code-security/dependabot/working-with-dependabot/dependabot-version-updates/configuration-options-for-the-dependabot.yml-file
+#
+# Same schedule, labels and commit-message prefix as the frontend
+# (wodore-frontend-quasar/.github/dependabot.yml): weekly on Friday 17:00 UTC,
+# one pull request per dependency.
+
 version: 2
+
+registries:
+  # `uv lock` has to resolve every [tool.uv.sources] entry and
+  # hut-services-private is a private Git repository. Dependabot only sees the
+  # repository it runs on, so without this credential every update died with
+  # `git_dependencies_not_reachable` (and no security update either). uv fetches
+  # the ssh:// source over HTTPS and asks the Git credential helper, which
+  # Dependabot seeds from this registry.
+  #
+  # HUT_SERVICES_PRIVATE_TOKEN is a Dependabot secret (Settings → Secrets and
+  # variables → Dependabot): a fine-grained token with "Contents: Read-only" on
+  # wodore/hut-services-private. With a token as password the username is
+  # arbitrary.
+  github:
+    type: git
+    url: https://github.com
+    username: x-access-token
+    password: ${{ secrets.HUT_SERVICES_PRIVATE_TOKEN }}
+
 updates:
-  # Python/uv dependencies
+  # Python: pyproject.toml + uv.lock (runtime dependencies, the `private` extra
+  # and the `dev` group)
   - package-ecosystem: "uv"
+    directory: "/"
+    registries:
+      - github
+    schedule:
+      interval: "weekly"
+      day: "friday"
+      time: "17:00"
+    open-pull-requests-limit: 10
+    pull-request-branch-name:
+      separator: "-"
+    labels:
+      - "type:deps"
+      # uv.lock is a buildable path: the "BUILD label gate" check fails pull
+      # requests that touch it without the label, and the merge would skip
+      # the Docker image.
+      - "BUILD"
+    # Let fresh releases settle for a week before proposing them (does not
+    # delay security updates).
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: "deps"
+      include: "scope"
+    ignore:
+      # Major bumps are deliberate: pyproject.toml pins the major
+      # (`django==6.*`) - bump the pin yourself.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+      # Exact pin on purpose - pyrefly diagnostics move between minors.
+      - dependency-name: "pyrefly"
+      # Explicit upper bounds in pyproject.toml (`>=0.16.0,<0.17`): without
+      # this Dependabot would widen the bound to reach the next 0.x series.
+      - dependency-name: "django-modern-rest"
+        versions: [">=0.17"]
+      - dependency-name: "xmltodict"
+        versions: [">=0.14"]
+
+  # Node: package.json + yarn.lock (Tailwind CSS CLI for the admin styles,
+  # yarn 1 via the `packageManager` field)
+  - package-ecosystem: "npm"
     directory: "/"
     schedule:
       interval: "weekly"
@@ -12,30 +79,13 @@ updates:
       separator: "-"
     labels:
       - "type:deps"
+    cooldown:
+      default-days: 7
     commit-message:
       prefix: "deps"
       include: "scope"
-    # Ignore major version updates for all packages to reduce noise
+    allow:
+      - dependency-type: "production"
     ignore:
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
-
-  # Ignore JavaScript dependencies (npm)
-  - package-ecosystem: "npm"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-    ignore:
-      - dependency-name: "*"
-    labels:
-      - "type:deps"
-
-  # Ignore JavaScript dependencies (bun)
-  - package-ecosystem: "bun"
-    directory: "/"
-    schedule:
-      interval: "monthly"
-    ignore:
-      - dependency-name: "*"
-    labels:
-      - "type:deps"
