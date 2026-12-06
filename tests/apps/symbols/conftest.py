@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 SVG = (
     "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>"
@@ -244,7 +244,7 @@ def emoji_fixture(tmp_path: Path) -> Path:
 
 
 @pytest.fixture(autouse=True)
-def _tmp_media(settings: SettingsWrapper, tmp_path: Path):
+def _tmp_media(settings: Settings, tmp_path: Path):
     """Keep imported SVG files out of the repo checkout."""
     settings.MEDIA_ROOT = tmp_path / "media"
 
