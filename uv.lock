@@ -3997,18 +3997,15 @@ wheels = [
 
 [[package]]
 name = "python-benedict"
-version = "0.35.0"
+version = "0.41.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "python-fsutil" },
     { name = "python-slugify" },
-    { name = "requests" },
     { name = "typing-extensions" },
-    { name = "useful-types" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/7f/670cea45a5de7ba79b820b9e58c19ec28070e65f8fe4584edc14b3b86ff2/python_benedict-0.35.0.tar.gz", hash = "sha256:ca825742cb60641939857417b799c6ca6680ba1ed7d3a92cf722103bc8dcb3ea", size = 58486, upload-time = "2025-09-30T22:57:42.206Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/4a/99/a6aa8be5003dc75c50e4cb5b4bb40f771733b780a2f0314d916519dccc1d/python_benedict-0.41.0.tar.gz", hash = "sha256:e1dc1394cd66f110ff3f29bb31af0c1985e6b503107f6841507941f92306a91d", size = 69654, upload-time = "2026-11-28T10:11:28.761Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/b6/ae/76f758e10b04c00f26c1613d8c77a078a3001d8ec439ec9e992d7c5a9268/python_benedict-0.35.0-py3-none-any.whl", hash = "sha256:4be33761812a2b8986b19f9dcb9df687feefd81c4cbb11becd044a5e28c340f6", size = 59905, upload-time = "2025-09-30T22:57:40.637Z" },
+    { url = "https://files.pythonhosted.org/packages/bb/fa/13aeb27197827bdcc8509ece14c68e928db361322b792512be4869cd0988/python_benedict-0.41.0-py3-none-any.whl", hash = "sha256:95becf5c9d9e41df4ae9073c777a8788d791af050db425c97ec026197fdea2e9", size = 68370, upload-time = "2026-11-28T10:11:27.208Z" },
 ]
 
 [[package]]
@@ -4063,15 +4060,6 @@ dependencies = [
 sdist = { url = "https://files.pythonhosted.org/packages/fc/65/f8bae11b228647e2e2f45b63dec7448efaddb7cb51f529de1fdba69e63b5/python_engineio-4.14.0.tar.gz", hash = "sha256:eaa1e386baf9c2c7959eef7f9d9165c5ea910c5b392f5316e78d29ed073cb43d", size = 80863, upload-time = "2026-08-30T19:52:01.32Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e5/de/07cfd386974c2a26a7bde41f2111be29bbfc92b9ea0bb76694415a4a1a78/python_engineio-4.14.0-py3-none-any.whl", hash = "sha256:9f0fe275fb7d67bfc1a632421adf22949fd4843bd9c458c004b0a89cede302a2", size = 60291, upload-time = "2026-08-30T19:51:59.776Z" },
-]
-
-[[package]]
-name = "python-fsutil"
-version = "0.16.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/4e/e6/4946f38ea349ce9fa36e05aec2ccd42c66433729cf4631fe2ad8b6070ae5/python_fsutil-0.16.0.tar.gz", hash = "sha256:dc957a3541215baa935f66f6f15ceb9a8b7f803919c3d99fa57c818fc545f288", size = 30085, upload-time = "2026-01-08T22:49:31.252Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/8b/31/f71d8234baf148becdec530843be96d2ef43f952a5f06175e5536d284d25/python_fsutil-0.16.0-py3-none-any.whl", hash = "sha256:a60e16bad77e3f00c3dca95433209c823bc45e0ae4158e52969002f3c7957a18", size = 20978, upload-time = "2026-01-08T22:49:29.289Z" },
 ]
 
 [[package]]
@@ -5134,18 +5122,6 @@ wheels = [
 ]
 
 [[package]]
-name = "useful-types"
-version = "0.2.1"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "typing-extensions" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/92/d6/0d6db1f8766e9b5e7ec259666c40ceae6bbb9326caf50e08717639e167b7/useful_types-0.2.1.tar.gz", hash = "sha256:870a0bcc8fcb7d0b2f14055438c1cab7e248fded942b0943a4d7019e7fbbdacd", size = 4748, upload-time = "2024-04-20T08:58:15.195Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/13/23/c194fd6c6258727f694e22b106c262c7d2678049dbc2d2045743e235f43a/useful_types-0.2.1-py3-none-any.whl", hash = "sha256:0dca32763d7271b5c8c7c395c44c10d09dba47a41aec97dcb085041ad096e0e9", size = 5382, upload-time = "2024-04-20T08:58:13.759Z" },
-]
-
-[[package]]
 name = "uvicorn"
 version = "0.55.0"
 source = { registry = "https://pypi.org/simple" }
@@ -5700,7 +5676,7 @@ requires-dist = [
     { name = "pillow", specifier = "==12.*" },
     { name = "psycopg", extras = ["pool"], specifier = "==3.*" },
     { name = "psycopg2-binary", specifier = "==2.*" },
-    { name = "python-benedict", specifier = "==0.35.*" },
+    { name = "python-benedict", specifier = "==0.41.*" },
     { name = "python-decouple", specifier = "==3.*" },
     { name = "pyyaml", specifier = "==6.*" },
     { name = "rich", specifier = "==14.*" },
