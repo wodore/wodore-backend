@@ -304,7 +304,10 @@ unfixable = [
 # Event-loop safety: blocking calls (sync sleep/HTTP) inside async functions
 # are the async failure mode (one call stalls every concurrent request in
 # the process) - lint them at CI time (openspec: async-api-staging).
-extend-select = ["ASYNC"]
+# Naive-datetime checks: ruff 0.17 dropped the flake8-datetimez (DTZ) rules from its
+# default rule set (0.16 had grown the defaults to 413 rules) — select them explicitly
+# so they stay on.
+extend-select = ["ASYNC", "DTZ"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
