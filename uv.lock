@@ -980,11 +980,11 @@ wheels = [
 
 [[package]]
 name = "django-extra-checks"
-version = "0.16.1"
+version = "0.17.0"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/16/20/6b7138fc78f5cd2379f8f517cab99ad1f7451b3796a66819cd0590931789/django_extra_checks-0.16.1.tar.gz", hash = "sha256:10a4e5a6d2cb8de6e3f4bbc708a5e1f7c7ed5bb2b5f74e531d9014db2282889b", size = 14953, upload-time = "2024-12-09T13:16:27.326Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/63/2b/2ce50c5736d00a39f737944d7a174cef154368b0b10a6164c614a60c22ab/django_extra_checks-0.17.0.tar.gz", hash = "sha256:619f79f37de23931d08539ed97b2b945c2887c73f753eccc98544ffd3f7d3e60", size = 14782, upload-time = "2026-05-21T09:41:27.681Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/a9/967bdd409c815a99c4283ca6d321514dcbee2037c34dd3e1addbd9a3a7c3/django_extra_checks-0.16.1-py3-none-any.whl", hash = "sha256:bd23455585e96ad5bb07120bd09a40ecf1ff7e2f9827a7fd66b2c1314e22c946", size = 21566, upload-time = "2024-12-09T13:16:26.379Z" },
+    { url = "https://files.pythonhosted.org/packages/58/3d/92f6b4727b936ed293eafad1236600cb7bd36b27d189abea59dd6f65bebf/django_extra_checks-0.17.0-py3-none-any.whl", hash = "sha256:f41e2e4455e5467aa9b3e28500d4d140b9fb9eedf5e42e0fb71498846813608a", size = 21390, upload-time = "2026-05-21T09:41:26.283Z" },
 ]
 
 [[package]]
