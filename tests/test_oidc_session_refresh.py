@@ -26,7 +26,7 @@ root forwarded to Zitadel's login UI with a dead-end JSON error
 import time
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.contrib.auth import get_user_model
 from django.test import Client
@@ -39,7 +39,7 @@ _MW = "server.middleware.oidc.AsyncSafeSessionRefresh"
 
 
 @pytest.fixture
-def rp_mode(settings: SettingsWrapper):
+def rp_mode(settings: Settings):
     """Mount the Zitadel-RP middleware surface for the test.
 
     The middleware only runs in Zitadel-RP mode; the test env is builtin,
