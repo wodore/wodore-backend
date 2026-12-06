@@ -8,7 +8,7 @@ from typing import Any
 
 import pytest
 from PIL import Image as PILImage
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from tests.apps.geometries.test_image_pinning import _result
 
@@ -106,7 +106,7 @@ def _isolated_response_cache(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
-def _imagor(settings: SettingsWrapper, monkeypatch: pytest.MonkeyPatch):
+def _imagor(settings: Settings, monkeypatch: pytest.MonkeyPatch):
     """Deterministic imagor URLs; pixel bytes served by a fake requests.get."""
     from server.apps.images import assessment
 
@@ -282,7 +282,7 @@ class TestAdminSaveHook:
     def test_save_triggers_reassessment(
         self,
         admin_client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         monkeypatch: pytest.MonkeyPatch,
     ):
         from unittest.mock import patch
