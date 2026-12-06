@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 from pytest_django.plugin import DjangoDbBlocker
 
 from django.contrib.auth import get_user_model
@@ -345,13 +345,13 @@ class TestLoginMethods:
         )
         assert response.status_code == 200  # form re-rendered with errors
 
-    def test_email_only_identifier(self, settings: SettingsWrapper):
+    def test_email_only_identifier(self, settings: Settings):
         assert settings.ACCOUNT_LOGIN_METHODS == {"email"}
 
-    def test_one_time_code_login_enabled(self, settings: SettingsWrapper):
+    def test_one_time_code_login_enabled(self, settings: Settings):
         assert settings.ACCOUNT_LOGIN_BY_CODE_ENABLED is True
 
-    def test_passkey_and_totp_mfa_enabled(self, settings: SettingsWrapper):
+    def test_passkey_and_totp_mfa_enabled(self, settings: Settings):
         assert settings.MFA_PASSKEY_LOGIN_ENABLED is True
         assert set(settings.MFA_SUPPORTED_TYPES) == {
             "totp",
@@ -409,7 +409,7 @@ class TestLoginRedirects:
         assert "evil.example" not in response["Location"]
         assert "next=/admin/" in response["Location"]
 
-    def test_zitadel_rp_urls_mounted(self, settings: SettingsWrapper):
+    def test_zitadel_rp_urls_mounted(self, settings: Settings):
         """The Zitadel RP surface (AUTH_PROVIDER=zitadel, the production
         default) must mount /oidc/ routes and forward the admin login to
         the RP authenticate view - guarding against urlconf regressions."""
