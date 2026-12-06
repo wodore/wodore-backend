@@ -8,7 +8,7 @@ import asyncio
 from pathlib import Path
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.test import Client
 
@@ -20,7 +20,7 @@ pytestmark = [pytest.mark.django_db]
 
 
 @pytest.fixture(autouse=True)
-def _tmp_media(settings: SettingsWrapper, tmp_path: Path):
+def _tmp_media(settings: Settings, tmp_path: Path):
     settings.MEDIA_ROOT = tmp_path
 
 
@@ -195,7 +195,7 @@ class TestMetaFallbacks:
         self,
         seed_data: dict[str, int],
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         offline_render: dict[str, int],
     ):
         from server.apps.huts.models import HutImageAssociation
@@ -220,7 +220,7 @@ class TestMetaFallbacks:
         self,
         seed_data: dict[str, int],
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         offline_render: dict[str, int],
     ):
         settings.FRONTEND_DOMAIN = "https://wodore.com"

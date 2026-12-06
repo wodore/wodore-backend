@@ -7,7 +7,7 @@ stale-fallback, forced refresh, and invalidation.
 from typing import Any
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from tests.helpers import PrefixedClient as TestClient
 
@@ -76,7 +76,7 @@ class TestResponseCacheHelper:
         assert fresh is False
         assert cached is not None  # still retrievable for stale fallback
 
-    def test_storage_expiry_returns_nothing(self, settings: SettingsWrapper):
+    def test_storage_expiry_returns_nothing(self, settings: Settings):
         settings.IMAGE_RESPONSE_CACHE_STALE_SECONDS = 0
         key = response_key("hut", "s", radius=50.0, sources=None, lang="en", limit=10)
         set_response(key, _sample_response())
