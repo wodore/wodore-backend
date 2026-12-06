@@ -371,9 +371,7 @@ class Hut(TimeStampedModel):
         if not self.slug:
             self.slug = self.create_unique_slug_name(self.name_i18n)
         # if updated
-        if (
-            not self._state.adding and self.slug != self._orig_slug
-        ):  # updates # type: ignore
+        if not self._state.adding and self.slug != self._orig_slug:  # updates # type: ignore
             self.slug = self.create_unique_slug_name(self.slug)
         to_save = []
         if (
