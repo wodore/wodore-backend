@@ -7,38 +7,32 @@
 
 version: 2
 
-# Private Git credential for hut-services-private — ENABLE IN TWO STEPS:
-#
-# 1. Add the Dependabot secret HUT_SERVICES_PRIVATE_TOKEN (Settings → Secrets
-#    and variables → Dependabot): a fine-grained token with "Contents:
-#    Read-only" on wodore/hut-services-private. With a token as password the
-#    username is arbitrary.
-# 2. Uncomment this block AND `registries: [github]` in the uv entry below.
-#
-# Referencing a secret that does not exist is worse than not referencing the
-# registry: Dependabot then aborts EVERY uv job before it starts — including the
-# dependency-graph refresh that closes fixed alerts — with
-# `422 Secret Not Found`. Without the reference, uv version updates fail with
-# `git_dependencies_not_reachable` (uv cannot resolve the private source) but
-# alert maintenance keeps working. `uv lock` has to resolve every
-# [tool.uv.sources] entry and hut-services-private is a private Git repository;
-# uv fetches the ssh:// source over HTTPS and asks the Git credential helper,
-# which Dependabot seeds from this registry.
-#
-# registries:
-#   github:
-#     type: git
-#     url: https://github.com
-#     username: x-access-token
-#     password: ${{ secrets.HUT_SERVICES_PRIVATE_TOKEN }}
+registries:
+  # `uv lock` has to resolve every [tool.uv.sources] entry and
+  # hut-services-private is a private Git repository. Dependabot only sees the
+  # repository it runs on, so without this credential every uv update died with
+  # `git_dependencies_not_reachable`. uv fetches the ssh:// source over HTTPS
+  # and asks the Git credential helper, which Dependabot seeds from here.
+  #
+  # HUT_SERVICES_PRIVATE_TOKEN is a Dependabot secret (Settings → Secrets and
+  # variables → Dependabot): a fine-grained token with "Contents: Read-only" on
+  # wodore/hut-services-private. With a token as password the username is
+  # arbitrary. Never reference a secret that does not exist: Dependabot then
+  # aborts every uv job with `422 Secret Not Found`, including the
+  # dependency-graph refresh that closes fixed alerts.
+  github:
+    type: git
+    url: https://github.com
+    username: x-access-token
+    password: ${{ secrets.HUT_SERVICES_PRIVATE_TOKEN }}
 
 updates:
   # Python: pyproject.toml + uv.lock (runtime dependencies, the `private` extra
   # and the `dev` group)
   - package-ecosystem: "uv"
     directory: "/"
-    # registries:
-    #   - github  # enable together with the registries block above (see there)
+    registries:
+      - github
     schedule:
       interval: "weekly"
       day: "friday"
