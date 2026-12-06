@@ -11,7 +11,7 @@ from typing import cast
 import pytest
 from dmr import modify
 from dmr.test import DMRRequestFactory
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 from pytest_django.plugin import DjangoDbBlocker
 
 from django.http import HttpResponse
@@ -185,7 +185,7 @@ class TestProtectedEndpoints:
 
 class TestDisabledMode:
     def test_clean_401_when_nothing_configured(
-        self, local_users: None, settings: SettingsWrapper
+        self, local_users: None, settings: Settings
     ):
         settings.OIDC_ENABLED = False
         settings.ZITADEL_RP_ENABLED = False
@@ -212,14 +212,14 @@ class TestDisabledMode:
 
 
 class TestValidatorRouting:
-    def test_builtin_validator_selected_by_default(self, settings: SettingsWrapper):
+    def test_builtin_validator_selected_by_default(self, settings: Settings):
         settings.OIDC_ENABLED = True
         settings.ZITADEL_RP_ENABLED = False
         settings.ZITADEL_ROLLBACK_ENABLED = False
         validators = AuthBearer().validators
         assert [type(v) for v in validators] == [BuiltInJWTValidator]
 
-    def test_zitadel_mode_selects_zitadel_validator(self, settings: SettingsWrapper):
+    def test_zitadel_mode_selects_zitadel_validator(self, settings: Settings):
         settings.OIDC_ENABLED = False
         settings.ZITADEL_RP_ENABLED = True
         settings.ZITADEL_ROLLBACK_ENABLED = False
@@ -231,7 +231,7 @@ class TestValidatorRouting:
         validators = AuthBearer().validators
         assert [type(v) for v in validators] == [ZitadelIntrospectTokenValidator]
 
-    def test_rollback_adds_zitadel_validator(self, settings: SettingsWrapper):
+    def test_rollback_adds_zitadel_validator(self, settings: Settings):
         settings.OIDC_ENABLED = True
         settings.ZITADEL_RP_ENABLED = False
         settings.ZITADEL_ROLLBACK_ENABLED = True
@@ -246,7 +246,7 @@ class TestValidatorRouting:
             ZitadelIntrospectTokenValidator,
         ]
 
-    def test_disabled_mode_has_no_validators(self, settings: SettingsWrapper):
+    def test_disabled_mode_has_no_validators(self, settings: Settings):
         settings.OIDC_ENABLED = False
         settings.ZITADEL_RP_ENABLED = False
         settings.ZITADEL_ROLLBACK_ENABLED = False
