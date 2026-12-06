@@ -3439,13 +3439,16 @@ wheels = [
 
 [[package]]
 name = "polint"
-version = "0.4"
+version = "0.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "docopt" },
     { name = "polib" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a2/d1/5fac35965497b79be280dfc84d2702a8de126767da27f0dd03e71bcfae42/polint-0.4.tar.gz", hash = "sha256:51b68a8719aaa141a288718e950d5f5c529d6b8efbfd6e3e35ab951092a91edd", size = 4461, upload-time = "2018-11-30T12:57:50.985Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/6a/a8/8a0118bef69d7cbe5c6b532b067ae48a52d2c3503a237b583bb2fefba9df/polint-0.5.tar.gz", hash = "sha256:e890fd6e705ba2430882b5aef6eeb52cdea04ef9575479ae7b7bae72e811ee2c", size = 19092, upload-time = "2025-03-25T16:30:38.45Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/6f/91/b3c762c74d1ecee9955ef5bb85a8aac9ebf317fd461d63a3de82509ff255/polint-0.5-py3-none-any.whl", hash = "sha256:782872ace017d0fe6f7f338148b9deca2518a758d4fdee46dc8938da2b08fe7d", size = 16814, upload-time = "2025-03-25T16:30:37.34Z" },
+]
 
 [[package]]
 name = "polyfactory"
@@ -5728,7 +5731,7 @@ dev = [
     { name = "mkdocstrings", extras = ["python"], specifier = ">=0.27.0" },
     { name = "neoteroi-mkdocs", specifier = ">=1.1.3" },
     { name = "nitpick", specifier = "==0.38.*" },
-    { name = "polint", specifier = "==0.4.*" },
+    { name = "polint", specifier = "==0.5.*" },
     { name = "pre-commit", specifier = "==4.*" },
     { name = "pydot", specifier = "==3.*" },
     { name = "pyparsing", specifier = "==3.*" },
