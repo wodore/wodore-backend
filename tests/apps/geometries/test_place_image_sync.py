@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Any
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.core.management import call_command
 from django.core.management.base import CommandError
@@ -567,12 +567,12 @@ class TestGeoimagesPinCommand:
 class TestImagorWarmup:
     """--warmup-image-cache: metadata-only sync stays, pixels prefetched."""
 
-    def _settings(self, settings: SettingsWrapper):
+    def _settings(self, settings: Settings):
         settings.IMAGOR_URL = "http://imagor.test"
         settings.IMAGOR_KEY = ""
 
     def test_warms_preview_and_medium(
-        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: SettingsWrapper
+        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: Settings
     ):
         from unittest.mock import MagicMock
 
@@ -598,7 +598,7 @@ class TestImagorWarmup:
         assert len(fetched) == 4
 
     def test_dead_origin_ignored(
-        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: SettingsWrapper
+        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: Settings
     ):
         from unittest.mock import MagicMock
 
@@ -613,7 +613,7 @@ class TestImagorWarmup:
         assert warmup_place_image_cache(hut) == 0  # tolerated, not an error
 
     def test_command_flag_calls_warmup(
-        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: SettingsWrapper
+        self, hut: Hut, monkeypatch: pytest.MonkeyPatch, settings: Settings
     ):
         from unittest.mock import MagicMock
 

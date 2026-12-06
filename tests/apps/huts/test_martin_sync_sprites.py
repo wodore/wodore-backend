@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.core.files.base import ContentFile
 
@@ -51,7 +51,7 @@ def _stats() -> dict[str, Any]:
 
 
 @pytest.fixture(autouse=True)
-def _tmp_media(settings: SettingsWrapper, tmp_path: Path):
+def _tmp_media(settings: Settings, tmp_path: Path):
     """Keep symbol SVG files out of the repo checkout."""
     settings.MEDIA_ROOT = tmp_path / "media"
 
