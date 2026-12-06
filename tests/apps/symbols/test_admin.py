@@ -11,7 +11,7 @@ tuple``. These tests render every icon-library changelist for real
 from pathlib import Path
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.contrib import admin as django_admin
 from django.contrib.auth import get_user_model
@@ -21,7 +21,7 @@ pytestmark = [pytest.mark.django_db]
 
 
 @pytest.fixture
-def admin_client(settings: SettingsWrapper, imported_db: str, db: None):
+def admin_client(settings: Settings, imported_db: str, db: None):
     """Superuser client rendering admin pages without the debug toolbar."""
     settings.MIDDLEWARE = [m for m in settings.MIDDLEWARE if "debug_toolbar" not in m]
     settings.ALLOWED_HOSTS = list(settings.ALLOWED_HOSTS) + ["testserver"]
