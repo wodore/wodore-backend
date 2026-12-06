@@ -128,7 +128,7 @@ dev = [
   "yamllint==1.*",                 # https://pypi.org/project/yamllint/
   "safety==3.*",                   # https://pypi.org/project/safety/
   "dotenv-linter==0.9.*",          # https://pypi.org/project/dotenv-linter/
-  "polint==0.4.*",                 # https://pypi.org/project/polint/
+  "polint==0.5.*",                 # https://pypi.org/project/polint/
   "dennis==1.*",                   # https://pypi.org/project/dennis/
   "dump-env==1.*",                 # https://pypi.org/project/dump-env/
   #"ipython==8.*", # https://pypi.org/project/ipython/
