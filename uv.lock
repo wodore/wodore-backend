@@ -3136,15 +3136,15 @@ wheels = [
 
 [[package]]
 name = "osm2geojson"
-version = "0.2.9"
+version = "0.3.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "requests" },
     { name = "shapely" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/34/08/f37d924c9aaaf079bf9b043b18f5c30d41c70e04c78a7c9996092390d3b2/osm2geojson-0.2.9.tar.gz", hash = "sha256:b4f67cf0bbe48f33dfb364e9365097363c4087e59698df11add0f4d66cbb34a8", size = 16833, upload-time = "2025-10-06T16:59:14.261Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/c2/02/dbdcb5a46f46cbeee2056cf9727f6a83063d7f7fe1803cf0dd7c99df3543/osm2geojson-0.3.2.tar.gz", hash = "sha256:20d564f0dbb6e8547b61cbc2bfe915161a6bcf8d1ac65d2c58a458262df4ac15", size = 25463, upload-time = "2026-03-04T19:33:24.303Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/2d/4a/a29829d7397720c60116fb3d70e29a1da025ae11073ce7f561d698de73e9/osm2geojson-0.2.9-py3-none-any.whl", hash = "sha256:f16b64600fd478c9cd197dad96aeb21bd7e1283a29c21f9b41495dd2922b0064", size = 14940, upload-time = "2025-10-06T16:59:13.146Z" },
+    { url = "https://files.pythonhosted.org/packages/67/ad/f9f1d867d0d308b8506c961731410c248b5002dad5dab7419cf67080ff00/osm2geojson-0.3.2-py3-none-any.whl", hash = "sha256:1039b76e893013e320cf9b54918d1e7ec80bfe314450035aa8d389693d46c3a5", size = 18400, upload-time = "2026-03-04T19:33:22.923Z" },
 ]
 
 [[package]]
@@ -3196,15 +3196,15 @@ wheels = [
 
 [[package]]
 name = "overpass"
-version = "0.7.2"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "osm2geojson" },
     { name = "requests" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/a5/64/186d0a2e5f76e5f5c767c9ac09a8b69b68a30b59637697766aa7b179a19d/overpass-0.7.2.tar.gz", hash = "sha256:2658b3a4b4e30b38314daaf3076202d96b102b66f19a616ba8fd045ce6445c2f", size = 11217, upload-time = "2024-08-10T20:38:15.087Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/e8/92/0ccaea89e0ed77a61a2d742cdbc6d2472db044c29c8f8845fc22dcec6691/overpass-0.8.2.tar.gz", hash = "sha256:1d74dc7a93d2dbb32524def0a84fa142dac14f9847f576d0a9234279db21f7fd", size = 58230, upload-time = "2026-05-14T17:37:17.197Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ce/31/33eb3a90e736a9dfebc8d0fdb39b87b5fc094ed9ab9031ac33ed78ce018f/overpass-0.7.2-py3-none-any.whl", hash = "sha256:0b97a31123290425c37c04f2c6cc4b497b730c1977449392448f5f1ce959ad96", size = 13238, upload-time = "2024-08-10T20:38:14.01Z" },
+    { url = "https://files.pythonhosted.org/packages/c6/2a/a79007933490e13e308401b2e0fbee7d39b76a8a2f7bf46dfd74fff21f0c/overpass-0.8.2-py3-none-any.whl", hash = "sha256:7258951f41a24d4c503c41e01a0311fde282191966ed5678e30333079625e3a9", size = 16951, upload-time = "2026-05-14T17:37:15.866Z" },
 ]
 
 [[package]]
