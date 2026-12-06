@@ -1,7 +1,7 @@
 """HTTP-level tests for the hut Markdown endpoint (/v1/huts/{slug}.md)."""
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.test import Client
 
@@ -12,7 +12,7 @@ pytestmark = [pytest.mark.django_db]
 
 
 @pytest.fixture(autouse=True)
-def _frontend_domain(settings: SettingsWrapper):
+def _frontend_domain(settings: Settings):
     settings.FRONTEND_DOMAIN = "https://wodore.com"
 
 
