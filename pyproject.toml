@@ -31,7 +31,7 @@ dependencies = [
   "pillow==12.*",              # https://pypi.org/project/Pillow/
   "django-model-utils==5.*",   # https://pypi.org/project/django-model-utils/
   "django-jsoneditor==0.2.*",  # https://pypi.org/project/django-jsoneditor/
-  "django-modeltrans==0.9.*",  # https://pypi.org/project/django-modeltrans/
+  "django-modeltrans==0.10.*",  # https://pypi.org/project/django-modeltrans/
   "django-jsonform==2.*",      # https://pypi.org/project/django-jsonform/
   "django-cors-headers==4.*",  # https://pypi.org/project/django-cors-headers/
   "django-extensions==4.*",    # https://pypi.org/project/django-extensions/
@@ -42,7 +42,7 @@ dependencies = [
   "django-admin-runner[django-q2,unfold]", # https://github.com/burgdev/django-admin-runner
   "msgspec==0.22.*",                       # https://pypi.org/project/msgspec/
   "python-benedict==0.35.*",               # https://pypi.org/project/python-benedict/
-  "asyncify==0.12.*",                      # https://pypi.org/project/asyncify/ # 0.12 needs python > 3.11
+  "asyncify==0.13.*",                      # https://pypi.org/project/asyncify/ # 0.12 needs python > 3.11
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==8.*",                         # https://pypi.org/project/deepdiff/
   "django-countries==8.*",                 # https://pypi.org/project/django-countries/
@@ -304,7 +304,10 @@ unfixable = [
 # Event-loop safety: blocking calls (sync sleep/HTTP) inside async functions
 # are the async failure mode (one call stalls every concurrent request in
 # the process) - lint them at CI time (openspec: async-api-staging).
-extend-select = ["ASYNC"]
+# Naive-datetime checks: ruff 0.17 dropped the flake8-datetimez (DTZ) rules from its
+# default rule set (0.16 had grown the defaults to 413 rules) — select them explicitly
+# so they stay on.
+extend-select = ["ASYNC", "DTZ"]
 
 [tool.ruff.lint.per-file-ignores]
 "__init__.py" = ["F401"]
