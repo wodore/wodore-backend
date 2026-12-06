@@ -154,6 +154,30 @@ Defined in `docker-compose.yml` — development only, never used in production:
 - **Martin** (vector tile server) + **tile-router** (nginx) — port 8075
 - **MapProxy raster facades** — port 8091
 
+### Dependabot
+
+`.github/dependabot.yml` — weekly version updates (Friday 17:00 UTC) for `uv`
+(`pyproject.toml`/`uv.lock`) and `npm` (Tailwind, yarn 1), one pull request
+per dependency, labeled `type:deps`; uv pull requests also carry `BUILD`
+because they touch `uv.lock`. Majors are ignored on purpose — bump the
+`==X.*` pins in `pyproject.toml` yourself. Deliberate caps and exact pins
+(`django-modern-rest <0.17`, `xmltodict <0.14`, `pyrefly ==1.4.0`) are listed
+under `ignore` there, keep both in sync.
+
+- **Private Git source**: `uv.lock` pins `wodore/hut-services-private`, which
+  Dependabot can only read through the `HUT_SERVICES_PRIVATE_TOKEN`
+  **Dependabot secret** (Settings → Secrets and variables → Dependabot; a
+  fine-grained token with Contents: Read on that repository — Actions secrets
+  are a separate store). Without it every update fails with
+  `git_dependencies_not_reachable` and no PR is opened.
+- **No `allow: dependency-type: production`** on uv (unlike the frontend):
+  Dependabot classifies every transitive uv package as development, so that
+  filter would also silence security updates for vulnerable transitive
+  packages.
+- **Run history**: Actions → "Dependabot Updates"
+  (`gh run list --workflow "Dependabot Updates"`); the logs name the failing
+  dependency and error.
+
 ### Tiles (Martin + tile-router + MapProxy)
 
 - **Martin** serves vector tiles from PostGIS; configuration
