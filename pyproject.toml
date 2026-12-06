@@ -110,7 +110,7 @@ dev = [
   "flake8-pytest-style==2.*",      # https://pypi.org/project/flake8-pytest-style/
   "flake8-django==1.*",            # https://pypi.org/project/flake8-django/
   "flake8-logging-format==2024.*", # https://pypi.org/project/flake8-logging-format/
-  "nitpick==0.35.*",               # https://pypi.org/project/nitpick/
+  "nitpick==0.38.*",               # https://pypi.org/project/nitpick/
   "doc8==1.*",                     # https://pypi.org/project/doc8/
   "pytest==8.*",                   # https://pypi.org/project/pytest/
   "pytest-django==4.*",            # 3 https://pypi.org/project/pytest-django/
