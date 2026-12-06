@@ -168,8 +168,13 @@ under `ignore` there, keep both in sync.
   Dependabot can only read through the `HUT_SERVICES_PRIVATE_TOKEN`
   **Dependabot secret** (Settings → Secrets and variables → Dependabot; a
   fine-grained token with Contents: Read on that repository — Actions secrets
-  are a separate store). Without it every update fails with
-  `git_dependencies_not_reachable` and no PR is opened.
+  are a separate store). The `registries` block and the uv entry's
+  `registries: [github]` stay commented out until that secret exists: a
+  reference to a missing secret makes Dependabot abort *every* uv job with
+  `422 Secret Not Found` — including the dependency-graph refresh that closes
+  fixed alerts — whereas without the reference only version updates fail
+  (`git_dependencies_not_reachable`). Enable both in one PR right after adding
+  the secret.
 - **No `allow: dependency-type: production`** on uv (unlike the frontend):
   Dependabot classifies every transitive uv package as development, so that
   filter would also silence security updates for vulnerable transitive
