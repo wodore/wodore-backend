@@ -1,7 +1,7 @@
 {
   "type": "module",
   "dependencies": {
-    "@tailwindcss/cli": "^4.1.11",
+    "@tailwindcss/cli": "^4.3.5",
     "tailwind": "^4.0.0",
     "tailwindcss": "^4.1.11"
   },
