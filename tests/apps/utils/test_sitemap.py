@@ -7,7 +7,7 @@ that the frontend nginx proxies to ``/v1/sitemap.xml``.
 """
 
 import pytest
-from pytest_django.fixtures import SettingsWrapper
+from pytest_django import Settings
 
 from django.test import Client
 
@@ -19,7 +19,7 @@ pytestmark = [pytest.mark.django_db]
 
 
 @pytest.fixture(autouse=True)
-def _frontend_domain(settings: SettingsWrapper):
+def _frontend_domain(settings: Settings):
     settings.FRONTEND_DOMAIN = "https://wodore.com"
 
 
@@ -171,7 +171,7 @@ class TestSitemapPlaces:
         self,
         seed_data: dict[str, int],
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         include_category: Category,
     ):
         settings.WODORE_SEO_PLACE_SITEMAP = True
@@ -193,7 +193,7 @@ class TestSitemapPlaces:
         self,
         seed_data: dict[str, int],
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         include_category: Category,
     ):
         settings.WODORE_SEO_PLACE_SITEMAP = True
@@ -213,7 +213,7 @@ class TestSitemapPlaces:
         assert place.slug.encode() not in page.content  # type: ignore  # dynamic attr: plugin-less inference gap
 
     def test_category_without_include_flag_excludes_places(
-        self, seed_data: dict[str, int], client: Client, settings: SettingsWrapper
+        self, seed_data: dict[str, int], client: Client, settings: Settings
     ):
         """Tri-state: categories default to exclude (root None)."""
         settings.WODORE_SEO_PLACE_SITEMAP = True
@@ -234,7 +234,7 @@ class TestSitemapPlaces:
         self,
         seed_data: dict[str, int],
         client: Client,
-        settings: SettingsWrapper,
+        settings: Settings,
         include_category: Category,
     ):
         """Child with no value inherits the parent's include; explicit
