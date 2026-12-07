@@ -502,14 +502,12 @@ def test_client_anonymous_post_untouched(client: Client) -> None:
 
 def test_client_non_api_path_untouched(client: Client) -> None:
     """Non-/v1 responses keep their own headers (the health view stamps
-    ``max-age=0, no-cache, no-store, must-revalidate, private`` itself)."""
+    ``Cache-Control: no-store`` itself - django-health-check 4.x; 3.x sent
+    the longer ``max-age=0, no-cache, no-store, must-revalidate, private``)."""
     response = client.get("/health/live/")
     assert response.status_code == 200
     assert "Access-Control-Allow-Origin" not in response.headers
-    assert (
-        response["Cache-Control"]
-        == "max-age=0, no-cache, no-store, must-revalidate, private"
-    )
+    assert response["Cache-Control"] == "no-store"
 
 
 @pytest.mark.django_db
