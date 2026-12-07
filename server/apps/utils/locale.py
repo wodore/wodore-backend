@@ -276,7 +276,7 @@ if __name__ == "__main__":
 
         number: int = 10
 
-    demo = Demo(name_t="Tobias", bio_t="test")
+    demo = Demo(name_t="Tobias", bio_t="test")  # type: ignore  # str is coerced by the pre-validator (Translations.validator)
     rprint(demo)
     rprint(f"name: {demo.name}")
     rprint(f"bio: {demo.bio}")

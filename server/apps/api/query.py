@@ -22,6 +22,7 @@ schema, no dynamic schema classes at request time. ``include`` accepts
 pydantic's nested form (``{"slug", "sources": {"slug", "name"}}``).
 """
 
+import builtins
 from collections.abc import Sequence
 from enum import Enum
 from http import HTTPStatus
@@ -324,7 +325,7 @@ class TristateEnum(str, Enum):
     unset = "unset"
 
     @property
-    def bool(self) -> bool | None:
+    def bool(self) -> builtins.bool | None:
         """Returns either `None`, `True` or `False`."""
         if self.value == "unset":
             return None

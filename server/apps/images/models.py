@@ -394,6 +394,14 @@ class Image(TimeStampedModel):
                     else photo_schema.raw_url,
                 )
                 return None
+            # Any other HTTP error (403, 5xx, ...): skip this image like the
+            # cases below instead of feeding the error body to Pillow.
+            logging.warning(
+                "HTTP %s: %s. Skipping this one.",
+                e.response.status_code,
+                photo_schema.raw_url,
+            )
+            return None
         except requests.exceptions.ReadTimeout:
             logging.warning(
                 "Read timeout: %s. Skipping this one.", photo_schema.raw_url
@@ -408,8 +416,6 @@ class Image(TimeStampedModel):
             return cls.create_image_from_schema(
                 photo_schema, path=path, default_caption=default_caption, tags=tags
             )
-        except:
-            raise  # Re-raise the exception if it's not a 404 error
         image_content = response.content
 
         # Determine the image type from the CONTENT, not the URL: photo URLs

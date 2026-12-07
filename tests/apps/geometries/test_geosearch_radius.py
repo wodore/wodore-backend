@@ -8,7 +8,7 @@ results; the geosearch fallback never contributed).
 
 import asyncio
 import re
-from typing import Any, Self
+from typing import Any, ClassVar, Self
 
 import pytest
 
@@ -31,7 +31,7 @@ class _Response:
 class _FakeAsyncClient:
     """Records every GET's params; answers with an empty page set."""
 
-    calls: list[dict[str, Any]] = []
+    calls: ClassVar[list[dict[str, Any]]] = []
 
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         pass
@@ -237,13 +237,13 @@ class _CategoryPage:
     """Canned Commons API responses for category member + metadata calls."""
 
     # (title, lat, lon) — lon None means "no geotag"
-    members: list[tuple[str, float | None, float | None]] = []
+    members: ClassVar[list[tuple[str, float | None, float | None]]] = []
 
 
 class _SparqlPage:
     """Canned Wikidata SPARQL bindings for the direct-QID path."""
 
-    bindings: list[dict[str, Any]] = []
+    bindings: ClassVar[list[dict[str, Any]]] = []
 
 
 class _DispatchingFakeClient:

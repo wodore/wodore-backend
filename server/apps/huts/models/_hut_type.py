@@ -6,7 +6,7 @@ Hut types are categories under the configured parent (default: accommodation).
 """
 
 from collections import defaultdict
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from descriptors import cachedclassproperty
 
@@ -26,8 +26,8 @@ class HutTypeHelper:
     This provides a clean interface to the Category model for hut type operations.
     """
 
-    _parent_cache: "CategoryType | None" = None
-    _values_cache: dict[str, "CategoryType"] | None = None
+    _parent_cache: ClassVar["CategoryType | None"] = None
+    _values_cache: ClassVar[dict[str, "CategoryType"] | None] = None
 
     @classmethod
     def _get_parent(cls) -> "CategoryType":
@@ -88,8 +88,9 @@ class HutTypeHelper:
                     for cat in Category.objects.filter(parent=parent, is_active=True)
                 }
             )
-            cls._values_cache = vals
-        return cls._values_cache
+            # `descriptors.cachedclassproperty` is untyped, so pyrefly sees `cls` as an instance
+            cls._values_cache = vals  # pyrefly: ignore[read-only]
+        return cls._values_cache  # pyrefly: ignore[bad-return]  # narrowed by the assignment above
 
     @classmethod
     def get_queryset(cls):

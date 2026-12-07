@@ -10,6 +10,7 @@ import pytest
 from _pytest.recwarn import WarningsChecker
 
 from tests.helpers import PrefixedClient as TestClient
+from tests.helpers import not_none
 
 from django.contrib.gis.geos import Point
 from django.db import IntegrityError, transaction
@@ -168,8 +169,8 @@ class TestPinService:
         assert stats.associations_created == 2
         image = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
         assert image.source_url_raw == _result().url_large
-        assert image.image_meta["provider_score"] == 80
-        assert image.image_meta["width"] == 1920
+        assert not_none(image.image_meta)["provider_score"] == 80
+        assert not_none(image.image_meta)["width"] == 1920
         assert image.provider_synced_at is not None
         assert image.image.name == ""  # metadata only — nothing hosted
         assert HutImageAssociation.objects.get(image=image, hut=hut).score == 80
@@ -187,7 +188,7 @@ class TestPinService:
         )
         image = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
         assert image.source_url_raw == new_url
-        assert image.image_meta["provider_score"] == 90
+        assert not_none(image.image_meta)["provider_score"] == 90
 
     def test_manual_score_survives_sync(self, hut: Hut):
         pin_place_images(hut, [_result(score=80)])
@@ -273,12 +274,22 @@ class TestPinService:
     def test_meta_merge_preserves_curated_focal(self, hut: Hut):
         pin_place_images(hut, [_result()])
         image = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
-        image.image_meta["focal"] = {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}
+        not_none(image.image_meta)["focal"] = {
+            "x1": 0.1,
+            "y1": 0.1,
+            "x2": 0.5,
+            "y2": 0.5,
+        }
         image.save(update_fields=["image_meta"])
         pin_place_images(hut, [_result(score=70)])
         image.refresh_from_db()
-        assert image.image_meta["focal"] == {"x1": 0.1, "y1": 0.1, "x2": 0.5, "y2": 0.5}
-        assert image.image_meta["provider_score"] == 70  # refreshed
+        assert not_none(image.image_meta)["focal"] == {
+            "x1": 0.1,
+            "y1": 0.1,
+            "x2": 0.5,
+            "y2": 0.5,
+        }
+        assert not_none(image.image_meta)["provider_score"] == 70  # refreshed
 
 
 class _FetchStub:
@@ -534,7 +545,7 @@ class TestServeTimeDedup:
             ],
         )
         twin = Image.objects.get(source_ident=twin_ident)
-        meta = dict(twin.image_meta)
+        meta = dict(not_none(twin.image_meta))
         meta["duplicate_of"] = primary_ident
         twin.image_meta = meta
         twin.save(update_fields=["image_meta"])

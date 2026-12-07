@@ -448,6 +448,8 @@ class WeatherCodeController(ApiController):
                 .select_related(*select)
                 .first()
             )
+            if weather_code is None:  # pragma: no cover - existed a moment ago
+                raise_not_found(f"Weather code {parsed_path.code} not found")
 
         code_symbol = None
         if (

@@ -221,7 +221,8 @@ class AmenityDetail(GeoPlaceDetailBase):
         created_any = False
         for entry in entries:
             role = Category.objects.filter(identifier=entry.role).first()
-            if role is None or role.parent_id is None or role.parent.slug != "role":
+            parent = None if role is None else role.parent
+            if role is None or parent is None or parent.slug != "role":
                 raise ValueError(f"Invalid party role identifier: {entry.role}")
             party_defaults: dict[str, object] = {}
             if entry.review_status:

@@ -27,7 +27,7 @@ from .managers import UserManager
 class User(AbstractUser):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)  # type: ignore  # custom pk: Django idiom redeclares Model.id
     username = None  # type: ignore  # email-only user model: username disabled (Django idiom)
-    email = models.EmailField("email address", unique=True)
+    email = models.EmailField("email address", unique=True)  # type: ignore  # email-only user model: unique email (Django field-redeclaration idiom)
 
     USERNAME_FIELD = "email"
     EMAIL_FIELD = "email"
