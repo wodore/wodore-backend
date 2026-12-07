@@ -1,0 +1,744 @@
+{
+  "schema": 2,
+  "name": "health-and-emergency",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34; Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": [
+        "#155e75",
+        "#166534",
+        "#1d4ed8",
+        "#1e3a8a",
+        "#4338ca",
+        "#7c2d12",
+        "#991b1b",
+        "#9a3412",
+        "#b91c1c",
+        "#be123c"
+      ],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "health_and_emergency": {
+      "brief": "Health and emergency — doctors, hospitals, pharmacies and rescue.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5ecc37bf6a4c8fa3cb41e565d88a48c75d8fdf50b5fc4367e64afa4b930fc859",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:heart (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "d24bf288f5fb13588910c5f7931096b0e3966ca3e82deec357c973d2d5326a86",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #b91c1c"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#b91c1c",
+      "colors": ["#b91c1c"],
+      "description": "Glyph: temaki:heart (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/heart.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:heart"
+      }
+    },
+    "clinic": {
+      "brief": "A clinic — outpatient medical care.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "291187059a677b8f8d69d56bc2c459af04054de0474e92b2d5b5aa6b217d29af",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:briefcase_cross (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "686c5bd31969762e5c3ee12165412dcc76f9f83e76c38a6a9e1fd2cfa4e91374",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #be123c"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#be123c",
+      "colors": ["#be123c"],
+      "description": "Glyph: temaki:briefcase_cross (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/briefcase_cross.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:briefcase_cross"
+      }
+    },
+    "dentist": {
+      "brief": "A dentist.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "897b66ccb45a0e4fa293d7b54ddb7bc2974d6a75f8233ef75e4d47e9b4200e62",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:dentist (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "40d13c291aeda88d8ca3a43941eabd65bb696d96b7663b3ee3798b002bbe9af6",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #155e75"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#155e75",
+      "colors": ["#155e75"],
+      "description": "Glyph: maki:dentist (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/dentist.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:dentist"
+      }
+    },
+    "doctor": {
+      "brief": "A doctor's practice.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "067e66867c16da42d3ad0aa1598f32d129bd1c825486d03a568463fe41687724",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:doctor (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "48ea1dccf7c0683b28e1761ee655e02379feb43543aec4cfd3c84805af1be5ed",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #1d4ed8"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#1d4ed8",
+      "colors": ["#1d4ed8"],
+      "description": "Glyph: maki:doctor (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/doctor.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:doctor"
+      }
+    },
+    "fire_station": {
+      "brief": "A fire station.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8bfec0fcef589c1d30d8df183a1c8abe32bba82ed9a00181f0d95472aa3e7450",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:fire-station (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "6e642543230e2f00aee3826909fb973eee1b565175e45b48f48626e1df8788a1",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #9a3412"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#9a3412",
+      "colors": ["#9a3412"],
+      "description": "Glyph: maki:fire-station (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/fire-station.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:fire-station"
+      }
+    },
+    "hospital": {
+      "brief": "A hospital.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f2f586e64e1bfe6685630e110071ead6971f187d5e0a35c1f1ebe6261bc0734c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:hospital (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "2d4b47f5ecc6187876e12a74ea76b9ba10f845c8ac417d841c51c37da998a949",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #991b1b"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#991b1b",
+      "colors": ["#991b1b"],
+      "description": "Glyph: maki:hospital (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/hospital.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:hospital"
+      }
+    },
+    "mountain_rescue": {
+      "brief": "Mountain rescue — base station of the alpine rescue service.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "9eb65bd913d5d11aabcc4dab4a005f5654854ff87e2d7d5b90f6669c685f835c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:mountain_cross (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "b57af35acdd6b880fb89dea9831746771f98457b41314c663bededea248a0fa9",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #7c2d12"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#7c2d12",
+      "colors": ["#7c2d12"],
+      "description": "Glyph: temaki:mountain_cross (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/mountain_cross.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:mountain_cross"
+      }
+    },
+    "optician": {
+      "brief": "An optician.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f4c78597117360f0318a602a156a9603a2128751cb1f0a2f995f2aa073b9020e",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:optician (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f44596a3e9aaac990344f9178398ec2f679b50d8bba0bd53f5d8ce2b77e141f3",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #4338ca"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#4338ca",
+      "colors": ["#4338ca"],
+      "description": "Glyph: maki:optician (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/optician.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:optician"
+      }
+    },
+    "pharmacy": {
+      "brief": "A pharmacy.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "77a5084bc9bd091130a6f958cd0690915a93abbed08f2911bc9680db5eac9991",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:pharmacy (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "6b435088606e210d543baed20285d5e127c6b12f0fc05df8cfcb0abd26ddf861",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #166534"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#166534",
+      "colors": ["#166534"],
+      "description": "Glyph: temaki:pharmacy (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/pharmacy.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:pharmacy"
+      }
+    },
+    "police": {
+      "brief": "A police station.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "fea396db46f7c3242540052c673a438454806c61e285c590caf927a1c1e358a5",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:police_officer (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "a60de769b3bf2a846c365274ea4f98439aac941e10b8e34cc2fb41cdbb019a13",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #1e3a8a"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#1e3a8a",
+      "colors": ["#1e3a8a"],
+      "description": "Glyph: temaki:police_officer (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/police_officer.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:police_officer"
+      }
+    }
+  },
+  "rev": 27,
+  "description": "Map icons for the `health_and_emergency` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

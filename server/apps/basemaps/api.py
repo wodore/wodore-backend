@@ -169,7 +169,22 @@ class MapLayerEntry(pydantic.BaseModel):
     role: str = ""
     name: str = ""
     description: str = ""
-    icon: str = ""
+    icon_url: str | None = Field(
+        None,
+        description=(
+            "Menu icon: SVG URL of the layer's icon — the mono glyph of an "
+            "icon-library override (MapLayer.icon), else of the layer's "
+            "category (its primary, else first legend, else first filter "
+            "link). null when the layer has neither."
+        ),
+    )
+    icon_color: str | None = Field(
+        None,
+        description=(
+            "Color of the icon's category (null for an icon-library override) "
+            "— a tint hint; clients may render the mono glyph black."
+        ),
+    )
     icon_badge: str = ""
     slot: str | None = None
     order: int = 0
@@ -294,6 +309,7 @@ def _catalog_version_models() -> tuple[type, ...]:
     from server.apps.envvars.models import EnvVar
     from server.apps.licenses.models import License
     from server.apps.organizations.models import Organization
+    from server.apps.symbols.models import Symbol
 
     return (
         MapLayer,
@@ -310,6 +326,9 @@ def _catalog_version_models() -> tuple[type, ...]:
         EnvVar,
         Organization,
         License,
+        # icon_url embeds the icon category's stored glyph — a swapped
+        # symbol file must rotate the catalog body
+        Symbol,
     )
 
 
@@ -382,9 +401,17 @@ def _layer_version(slug: str) -> str:
     parts.append(version_digest(asset_versions()))
     serve_time: dict[str, str] = {}
     for layer in MapLayer.objects.filter(slug=slug).prefetch_related(
-        "layer_parameters__parameter"
+        "layer_parameters__parameter",
+        "layer_categories__category__symbol_mono",
+        "icon__symbol_mono",
+        "icon__symbol_color",
     ):
         serve_time.update(layer.serve_time_parameter_values())
+        # the entry embeds icon_url/icon_color — a swapped glyph, a new
+        # color or a changed link must rotate the token too
+        parts.append(
+            "|".join(_layer_icon(layer, list(layer.layer_categories.all()))[2])
+        )
     if serve_time:
         parts.append(repr(sorted(serve_time.items())))
     return "|".join(parts)
@@ -530,11 +557,13 @@ def _resolved_entry(layer: MapLayer, profile: str | None = None) -> dict[str, An
         for link in layer.layer_parameters.all()
     ]
 
+    category_links = list(layer.layer_categories.all())
     categories = [
         _category_projection(link.category, link.use, link.order)
-        for link in layer.layer_categories.all()
+        for link in category_links
         if link.category.is_active
     ]
+    icon_url, icon_color, _icon_inputs = _layer_icon(layer, category_links)
 
     attributions = [
         {
@@ -558,7 +587,8 @@ def _resolved_entry(layer: MapLayer, profile: str | None = None) -> dict[str, An
         "role": layer.role,
         "name": layer.name_i18n or layer.name,  # noqa: WPS308
         "description": layer.description_i18n or layer.description or "",  # noqa: WPS308
-        "icon": layer.icon or "",
+        "icon_url": icon_url,
+        "icon_color": icon_color,
         "icon_badge": layer.icon_badge or "",
         "slot": layer.slot.slug if layer.slot else None,
         "order": layer.order,
@@ -649,6 +679,44 @@ def _legend_payload(layer: MapLayer) -> dict[str, Any] | None:
     if links:
         payload["links"] = links
     return payload
+
+
+#: The order in which a layer's category links decide its icon (owner
+#: decision 2026-12-07): an explicit ``primary`` link, else the first
+#: ``legend`` link, else the first ``filter`` link.
+_ICON_USE_ORDER = ("primary", "legend", "filter")
+
+
+def _layer_icon(
+    layer: MapLayer, category_links: list[Any]
+) -> tuple[str | None, str | None, list[str]]:
+    """The layer's menu icon: ``(icon_url, icon_color, version_inputs)``.
+
+    An icon-library override (``MapLayer.icon`` — its mono symbol, color
+    symbol as fallback) wins over every category. Otherwise the icon is
+    the mono glyph of the layer's category picked by ``_ICON_USE_ORDER``
+    (inactive categories and ones without a mono glyph are skipped) and
+    ``icon_color`` is that category's color. ``version_inputs`` names
+    everything the two fields depend on, for the ETags.
+    """
+    inputs: list[str] = []
+    override = layer.icon
+    if override is not None:
+        symbol = override.symbol_mono or override.symbol_color
+        if symbol is not None and symbol.svg_file:
+            inputs.append(f"icon:{override.pk}:{symbol.svg_file.name}")
+            return symbol.svg_file.url, None, inputs
+    for use in _ICON_USE_ORDER:
+        for link in sorted(category_links, key=lambda link: link.order):
+            category = link.category
+            if link.use != use or not category.is_active:
+                continue
+            symbol = category.symbol_mono
+            if symbol is None or not symbol.svg_file:
+                continue
+            inputs.append(f"icon:{category.pk}:{category.color}:{symbol.svg_file.name}")
+            return symbol.svg_file.url, category.color or None, inputs
+    return None, None, inputs
 
 
 def _category_projection(category: Any, use: str, order: int) -> dict[str, Any]:
@@ -747,10 +815,18 @@ def _prefetched_layers(**filters: Any) -> list[MapLayer]:
 
     layers = list(
         MapLayer.objects.filter(is_active=True, **filters)
-        .select_related("slot", "coverage", "license", "fallback")
+        .select_related(
+            "slot",
+            "coverage",
+            "license",
+            "fallback",
+            "icon__symbol_mono",
+            "icon__symbol_color",
+        )
         .prefetch_related(
             "layer_parameters__parameter",
             "layer_categories__category",
+            "layer_categories__category__symbol_mono",
             "layer_attributions__organization",
             "legend__sections__items",
             "legend__sections__category",

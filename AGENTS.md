@@ -491,3 +491,88 @@ the CDN edge 60 s of staleness. Volatile-parameter clocks (runtime `date`)
 rotate every derived cache key — see `server/apps/basemaps/api.py` module
 docstring. `martin_sync` serves tiles/sprites/fonts only — styles are
 served by the API from the registry.
+
+### Category icon packs (`iconpacks/`)
+
+Map POI icons are authored as iconpilot packs (skill: `iconpilot`), one pack
+per contract group: `accommodation`, `transport`, and the Temaki-based packs
+(`tourism`, `utilities`, `restaurant`, `shopping`, `groceries`, `food_supply`,
+`health_and_emergency`, `outdoor_services`, `services`, `sport`, `automotive`,
+`finance`, `administrative`, `populated_place`, `terrain`, `hydrographic`).
+
+- Source of truth: `iconpacks/<group>/pack.json` +
+  `icons/<kind>/{color,mono,primitive}.svg`. After every pack change run
+  `app category_pack_to_assets --pack <group>` — it regenerates
+  `server/apps/categories/assets/<group>/` (svgo, 48px, one final newline —
+  what the end-of-file hook demands, the command adds it) from the pack;
+  `app category_sync_assets` then upserts those assets into `Symbol` rows and
+  links the categories.
+- Licenses and colors travel with the assets: a pack's `license` (pack
+  default + per-icon overrides, set with `iconpilot license`) and each icon's
+  `main_color` are resolved into
+  `server/apps/categories/assets/<group>/credits.json` by
+  `category_pack_to_assets`. `category_sync_assets` writes a `Symbol` row
+  only from the file that **owns** its slug: the kind's file in its group
+  (`<parent>/<style>/<slug>.svg`) or a contract group node's own glyph
+  (`<slug>/<style>/<slug>.svg` — group nodes are roots or sit directly under
+  a map super-root; `map.transport` itself is not one and keeps its color).
+  Bytes that differ from the asset are uploaded by a plain sync, then the
+  credit (`license/author/author_url/source_url/source_ident`) and the
+  category color follow those bytes (colors reach the owning group's node
+  and kinds; an owner without a credit entry resets the row to the legacy
+  stamp). Fallbacks (a group glyph standing in for a kind, `generic.svg`)
+  are linked, never rewritten — shared rows such as `parking` (transport
+  artwork, also linked from `automotive`) stay what their owning pack made
+  them; a missing fallback row is created with the group glyph's credit.
+  Two packs may ship one row only with identical bytes (`groceries` /
+  `food_supply`): different glyphs abort the sync — which pack wins is an
+  owner decision (`restaurant` → the accommodation pack; the restaurant
+  pack ships no copy). Superseded files stay in storage (cached hut
+  responses and the SVG redirects reference them for up to a week) until a
+  GC pass with a grace period removes them. SPDX
+  ids resolve to the curated registry slugs (`CC0-1.0` → `cc-zero-1.0`,
+  `LicenseRef-Wodore-Owned` → `copyright`; `server/apps/licenses/spdx.py`).
+  Groups without credits (accommodation, the Flaticon-era assets)
+  keep the legacy `flaticon_premium` stamp and their migration-set colors.
+  Needs an iconpilot that knows the `license` field (older CLIs reject the
+  packs: "additionalProperties 'license'").
+  `prettier` (pre-commit) rewraps `pack.json`; iconpilot saves it in its own
+  layout again — that formatting churn is expected, values are what count.
+- **Map overlay menu icons come from categories**: `/v1/map/layers` serves `icon_url`
+  + `icon_color` — the mono glyph of the layer's category (its `primary`, else
+  first `legend`, else first `filter` `MapLayerCategory` link); `MapLayer.icon` is a
+  nullable icon-library override (`symbols.Icon`) that wins over every category.
+  The seed carries no icon-library strings any more (`icon_badge` is untouched).
+  The route/area overlays (trails, cycling, MTB, ski, snowshoe, steep slopes,
+  wildlife, guard-dog pastures) take theirs from the root vocabulary `overlays`
+  (migration `categories.0029`, glyphs from `iconpacks/overlays`) — a root on
+  purpose: everything below `map` is a POI category tree (`martin_sync` sprites,
+  kind contracts, the OSM import's group lookup).
+- Bulk file replacement on `Symbol` rows: never `svg_file.save(…, save=True)`
+  followed by `instance.save()` on an existing row in a command — the project
+  runs `django-cleanup` globally and its `post_save` hook deletes the previous
+  file **unconditionally** (no reference check; it even removed the file on a
+  same-content re-save). A stored file serves every category that links the
+  row (fallback rows stand in for many kinds), so write through the field's
+  storage and repoint the
+  row with a query update (`category_sync_assets._replace_file`); superseded
+  files stay in storage for the GC pass, never deleted at sync time.
+- Temaki packs (2026-12): mono glyphs are adopted from open sets at pinned
+  refs — Temaki (CC0) first, otherwise the icon the OSM tagging schema
+  assigns to the kind's tag (Maki, CC0; Font Awesome Free, CC BY 4.0); the
+  ref and per-icon source live in the pack `license` entries and in
+  `pack.json` (`provenance.source`, icon `description`). Color = the same
+  silhouette in the kind's `main_color`
+  (all ≥ 4.7:1 against the pale basemap), primitive = a plain circle.
+  `Category.color` = `main_color` via migration `categories.0028`
+  (snapshot-reversible; parity-tested against the manifests; rows created
+  later get it from `credits.json` through the sync). Re-run `map_seed` after deploying so
+  overlay styles pick the colors up.
+- iconpilot CLI: `new`/`add` accept `_` in names since iconpilot main
+  (2026-12-06); the Temaki packs predate that, so packs with underscore slugs
+  carry a kebab `--name` (`food-supply` in `iconpacks/food_supply/` — keep it:
+  Iconify prefixes allow no `_`; assets map by *directory*). Adopted 15-grid
+  artwork cannot meet the hand-drawn thresholds (`max_nodes`, 0.5 grid): those
+  packs carry documented `waive` records instead of redraws. State
+  (status/chosen/comments) is written by `iconpilot decide` only — never by
+  hand.

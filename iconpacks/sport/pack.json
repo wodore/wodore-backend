@@ -1,0 +1,500 @@
+{
+  "schema": 2,
+  "name": "sport",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34; Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": [
+        "#155e75",
+        "#1d4ed8",
+        "#1e40af",
+        "#374151",
+        "#92400e",
+        "#be185d"
+      ],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "sport": {
+      "brief": "Sport — gyms, pools, playgrounds and climbing.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "817e27949b62f8e7068b158874bc330f6cab8102a80e9921f23a1c93cecc076c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:bowling (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "36f56fcfbf318499a24db84b74bb249e89b309975af45b1e0df9a0a7b68f8f5a",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #1d4ed8"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#1d4ed8",
+      "colors": ["#1d4ed8"],
+      "description": "Glyph: temaki:bowling (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/bowling.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:bowling"
+      }
+    },
+    "climbing_gym": {
+      "brief": "A climbing gym — indoor climbing wall.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c2ed104189a8a28785f19e02e14ae7723ea683d9ecb4d96b21d23c3779b8c2fd",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:climbing_wall (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "edd4e8e6c84b6a88705d6e938b4ca13c4002b57a29a0d18158adfe0ae4ffd403",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #92400e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#92400e",
+      "colors": ["#92400e"],
+      "description": "Glyph: temaki:climbing_wall (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/climbing_wall.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:climbing_wall"
+      }
+    },
+    "fitness_center": {
+      "brief": "A fitness centre or gym.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8e4fee3bcc4a69683d4bf34e4858bd2a027ec5b03d15841017e64d701e6d446b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:gym (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "0e7a3c3a3194ab8f734aecdfac66888040a16800bf592693300e7700141882fe",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #1e40af"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#1e40af",
+      "colors": ["#1e40af"],
+      "description": "Glyph: temaki:gym (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/gym.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:gym"
+      }
+    },
+    "playground": {
+      "brief": "A playground.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "644902284ad27ceba596d4e9f900738de418974e7ef9133534e3f7aecbaaa81c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:play_structure (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c0ab948a9e24bce66f7b323d7d50b8a98f35af54a60c4a76ede589f2dee897e3",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #be185d"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#be185d",
+      "colors": ["#be185d"],
+      "description": "Glyph: temaki:play_structure (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/play_structure.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:play_structure"
+      }
+    },
+    "skate_park": {
+      "brief": "A skate park.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "cefbadf6fab155c2942c5a7122d2583b134430fed7188eebe996c74f2f162022",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:skateboarding (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "05eb5d054e66acb177771b512b68903fb11fa23787fe58e4fb716eef9bc067cf",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #374151"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#374151",
+      "colors": ["#374151"],
+      "description": "Glyph: temaki:skateboarding (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/skateboarding.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:skateboarding"
+      }
+    },
+    "swimming_pool": {
+      "brief": "A swimming pool.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "b04c9423542c6e013f5cb5b5a168d72cb939332ffe51e6b979f9e48b933e0af3",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:swimming (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "906e191451ba5f39d34beab529b64502828abf080ee577f946bacb75436a31bb",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #155e75"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#155e75",
+      "colors": ["#155e75"],
+      "description": "Glyph: maki:swimming (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/swimming.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:swimming"
+      }
+    }
+  },
+  "rev": 19,
+  "description": "Map icons for the `sport` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

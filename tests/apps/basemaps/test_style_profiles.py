@@ -911,49 +911,40 @@ class HutsIconLadderContractTests(SimpleTestCase):
         return set()
 
     def test_icon_ladder_is_sdf_only(self) -> None:
+        """One glyph at every zoom: the mono shape through the SDF sprite,
+        tinted with the per-type color — no primitive band (owner decision
+        2026-12-07)."""
         layer = next(
             layer for layer in HUTS_STYLE["layers"] if layer["id"] == "wd-huts"
         )
         expr = layer["layout"]["icon-image"]
-        assert expr[0] == "step"
-        far, near = expr[2], expr[4]
-        # far zoom: the primitive shape (simpler at ~5px) ...
-        assert self._icon_name_literals(far) == {
-            "wd-sdf:primitive/amenity.",
-            "wd-sdf:primitive/amenity.accommodation.unknown",
+        assert expr[0] == "coalesce"
+        assert self._icon_name_literals(expr) == {
             "wd-sdf:mono/amenity.",
             "wd-sdf:mono/amenity.accommodation.unknown",
         }
-        # ... near zoom: the mono glyph
-        assert self._icon_name_literals(near) == {
-            "wd-sdf:mono/amenity.",
-            "wd-sdf:mono/amenity.accommodation.unknown",
-            "wd-sdf:primitive/amenity.",
-            "wd-sdf:primitive/amenity.accommodation.unknown",
-        }
-        for branch in (far, near):
-            assert all(
-                name.startswith("wd-sdf:") for name in self._icon_name_literals(branch)
-            )
+        assert all(
+            name.startswith("wd-sdf:") for name in self._icon_name_literals(expr)
+        )
 
     def test_halo_paint_present(self) -> None:
         """The white border (halo) paint both zoom branches rely on.
 
         icon-halo-width is absolute pixels (not scaled by icon-size),
-        so it must follow the icon-size ladder: a constant 2px halo
-        merged into a white plate around the ~14px mid-zoom glyphs.
+        so it must follow the icon-size ladder: a proportionally thin
+        border at every zoom around the scaled-down glyphs (2026-12-07).
         """
         layer = next(
             layer for layer in HUTS_STYLE["layers"] if layer["id"] == "wd-huts"
         )
         paint = layer["paint"]
         assert paint["icon-halo-color"] == "#ffffff"
-        # thin at mid zoom, 2px (the owner-approved high-zoom look)
+        # tracks the icon-size ladder (0.12 → 0.56): thin far out, 1.2px
         # from z16
         ladder = paint["icon-halo-width"]
         assert ladder[0] == "interpolate"
         stops = dict(zip(ladder[3::2], ladder[4::2]))
-        assert stops == {7: 0.5, 9: 0.75, 11: 1.0, 13: 1.5, 16: 2.0, 20: 2.5}
+        assert stops == {7: 0.35, 9: 0.5, 11: 0.7, 13: 0.9, 16: 1.2, 20: 1.5}
         # crisp border, no glow
         assert paint["icon-halo-blur"] == 0
         # runtime tint source: per-type color from the tiles

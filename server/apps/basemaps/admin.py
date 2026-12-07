@@ -181,6 +181,7 @@ class MapLayerAdmin(ModelAdmin):
     list_editable = ("order",)
     search_fields = ("slug", "name", "description")
     autocomplete_fields = (
+        "icon",
         "slot",
         "coverage",
         "fallback",

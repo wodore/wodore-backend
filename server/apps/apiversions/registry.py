@@ -237,7 +237,18 @@ REGISTRY: list[VersionChange] = [
             "accommodation.unknown fallback no longer anchors a hut's "
             "real open type, migration 0074 re-anchors affected rows), "
             "and kind members are served for anchors at legacy pk 0 "
-            "(accommodation.unknown) that the falsy guard dropped."
+            "(accommodation.unknown) that the falsy guard dropped. "
+            "ALSO: map layers (map-layers, map-layer-detail) drop the "
+            "icon-library reference member icon (string, 'pack/slug@mono') "
+            "for two resolved members: icon_url (SVG URL of the layer's "
+            "menu icon — the mono glyph of an icon-library override, else "
+            "of the layer's category: its primary, then first legend, then "
+            "first filter link) and icon_color (that category's color; "
+            "null for an override). icon_badge is unchanged. The Fluent "
+            "Emoji references are gone (the seed carries none) and the "
+            "nine route/area overlays link the new root vocabulary "
+            "overlays (migration categories.0029). No downgrade: no "
+            "consumer outside our own frontend."
         ),
         responses={
             "images_for_hut": _strip_static_map_fallback,
