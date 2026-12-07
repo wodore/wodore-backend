@@ -25,7 +25,7 @@ dependencies = [
   "whitenoise[brotli]==6.*",   # https://pypi.org/project/whitenoise/
   "gunicorn==27.*",            # https://pypi.org/project/gunicorn/
   "python-decouple==3.*",      # https://pypi.org/project/python-decouple/
-  "structlog==25.*",           # https://pypi.org/project/structlog/
+  "structlog==26.*",           # https://pypi.org/project/structlog/
   "django-colorfield==0.14.*", # https://pypi.org/project/django-colorfield/
   "pillow==13.*",              # https://pypi.org/project/Pillow/
   "django-model-utils==5.*",   # https://pypi.org/project/django-model-utils/
