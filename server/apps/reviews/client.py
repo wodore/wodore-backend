@@ -453,7 +453,8 @@ def sentry_span(path: str) -> "t.Any":
         import sentry_sdk
     except ImportError:
         return _NullSpan()
-    return sentry_sdk.start_span(op="mangrove.request", description=path)
+    # sentry-sdk 3.0: spans take a name + attributes (``op``/``description`` are gone).
+    return sentry_sdk.start_span(name="mangrove.request", attributes={"url.path": path})
 
 
 class _NullSpan:
