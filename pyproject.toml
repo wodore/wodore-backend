@@ -126,7 +126,7 @@ dev = [
   "faker==40.*",                   # https://pypi.org/project/faker/
   "factory_boy==3.*",              # https://pypi.org/project/factory_boy/
   "invoke==3.*",                   # https://pypi.org/project/invoke/
-  "environs>=13.0.0",              # https://pypi.org/project/environs/
+  "environs>=15.0.0,<16",              # https://pypi.org/project/environs/
   "humanize==4.*",                 # https://pypi.org/project/humanize/
   "python-on-whales==0.*",         # https://pypi.org/project/python-on-whales/
   "git-cliff==2.*",                # https://pypi.org/project/git-cliff/
