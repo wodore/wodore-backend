@@ -60,10 +60,6 @@ updates:
         update-types: ["version-update:semver-major"]
       # Exact pin on purpose - pyrefly diagnostics move between minors.
       - dependency-name: "pyrefly"
-      # Explicit upper bound in pyproject.toml (`>=0.16.0,<0.17`): without
-      # this Dependabot would widen the bound to reach the next 0.x series.
-      - dependency-name: "django-modern-rest"
-        versions: [">=0.17"]
 
   # Node: package.json + yarn.lock (Tailwind CSS CLI for the admin styles,
   # yarn 1 via the `packageManager` field)
