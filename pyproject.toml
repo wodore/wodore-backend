@@ -43,7 +43,7 @@ dependencies = [
   "python-benedict==0.41.*",               # https://pypi.org/project/python-benedict/
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==9.*",                         # https://pypi.org/project/deepdiff/
-  "django-countries==8.*",                 # https://pypi.org/project/django-countries/
+  "django-countries==9.*",                 # https://pypi.org/project/django-countries/
   "django-jsonsuit==0.5.*",                # https://pypi.org/project/django-jsonsuit/
   "jinja2==3.*",                           # https://pypi.org/project/Jinja2/
   "easydict==1.*",                         # https://pypi.org/project/easydict/
@@ -52,7 +52,7 @@ dependencies = [
   "mozilla-django-oidc==5.*",              # https://pypi.org/project/mozilla-django-oidc/
   "authlib==1.*",                          # https://pypi.org/project/authlib/
   "django-cleanup==9.*",                   # https://pypi.org/project/django-cleanup/
-  "rich==14.*",                            # https://pypi.org/project/rich/
+  "rich==15.*",                            # https://pypi.org/project/rich/
   "tzdata>=2025.3",                        # https://pypi.org/project/tzdata/
   "click==8.*",                            # https://pypi.org/project/click/
   "pyyaml==6.*",                           # https://pypi.org/project/PyYAML/
