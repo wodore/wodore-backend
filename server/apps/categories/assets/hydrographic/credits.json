@@ -1,0 +1,102 @@
+{
+  "schema": 1,
+  "pack": "hydrographic",
+  "icons": {
+    "hydrographic": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/water.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:water"
+      },
+      "color": "#0369a1"
+    },
+    "lake": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/water.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:water"
+      },
+      "color": "#0369a1"
+    },
+    "stream": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Fonticons, Inc. (Font Awesome Free)",
+        "author_url": "https://fontawesome.com",
+        "source": "https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/water.svg",
+        "source_ref": "6.7.2",
+        "source_ident": "fas-solid:water"
+      },
+      "color": "#155e75"
+    },
+    "waterfall": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/waterfall.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:waterfall"
+      },
+      "color": "#1d4ed8"
+    },
+    "glacier": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/snow.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:snow"
+      },
+      "color": "#475569"
+    },
+    "reservoir": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/dam.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:dam"
+      },
+      "color": "#075985"
+    },
+    "bay": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/beach.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:beach"
+      },
+      "color": "#0c4a6e"
+    }
+  },
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

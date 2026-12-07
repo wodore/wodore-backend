@@ -1,0 +1,804 @@
+{
+  "schema": 2,
+  "name": "terrain",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34; Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": [
+        "#115e59",
+        "#155e75",
+        "#166534",
+        "#3f6212",
+        "#4b5563",
+        "#57534e",
+        "#713f12",
+        "#78350f",
+        "#854d0e",
+        "#92400e"
+      ],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "terrain": {
+      "brief": "Terrain — peaks, passes, valleys and other landforms.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "70f1ac7a9cfdf1d5d9e96411188c3259b5c62ecf98efa3a83c5742e67c96b034",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:mountain (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "ab2ad82057ded80bfa4abc895472a03587ab706737a0e6eddcb72ce0baa8ce51",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #57534e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#57534e",
+      "colors": ["#57534e"],
+      "description": "Glyph: maki:mountain (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/mountain.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:mountain"
+      }
+    },
+    "peak": {
+      "brief": "A peak — a mountain summit.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "144007c1760bcc75fcc27929a8d0066a1ff0085d797651e0cabbfe1bbd45bfb1",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:mountain_asterisk (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "582eabb7e9b0d1456d3499e6b000658b23c8dec3188d97e34fbc33b66c26c294",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #713f12"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#713f12",
+      "colors": ["#713f12"],
+      "description": "Glyph: temaki:mountain_asterisk (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/mountain_asterisk.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:mountain_asterisk"
+      }
+    },
+    "pass": {
+      "brief": "A mountain pass — the saddle between two peaks.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "50688d69325ea4787daf91ecfdd0dbc62b3c0e0c7660bb74a6ec0ce4d8504650",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:saddle (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7e0b46265ab75af4d0fe6f55dae57d915cad9b4f773e8e85e35a22777ec05b9a",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #854d0e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#854d0e",
+      "colors": ["#854d0e"],
+      "description": "Glyph: temaki:saddle (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/saddle.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:saddle"
+      }
+    },
+    "valley": {
+      "brief": "A valley.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "dc12a424dc88e57e83e21a262bfd55998fe55eb00ff97a47d5539a51ae4b5ed5",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:valley (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5de86b6954b93c88a3e203e9fc50ab449322fe35bc53fb693033d16c917cf552",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #3f6212"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#3f6212",
+      "colors": ["#3f6212"],
+      "description": "Glyph: temaki:valley (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/valley.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:valley"
+      }
+    },
+    "plateau": {
+      "brief": "A plateau — flat elevated landform.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5407a4584a92d531bd21c5a4e5a221f11803a57364e6b32e2ac6e6201a140f73",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:boulder3 (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8852ceb64ad18cb918fb07b941e0e11233703a5e0bd5b69fbd4c07ff537073b9",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #78350f"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#78350f",
+      "colors": ["#78350f"],
+      "description": "Glyph: temaki:boulder3 (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/boulder3.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:boulder3"
+      }
+    },
+    "ridge": {
+      "brief": "A ridge — crest line connecting peaks.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "1705ebfc2b46f49f81abb1a8db0fa592fa6475d70ce6077e569cc93039a042f6",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:mountain_range (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5f313dddd0f79d7eb74b316629b47e3bb370fb73f0e24bd1bd87d9304e47b768",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #92400e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#92400e",
+      "colors": ["#92400e"],
+      "description": "Glyph: temaki:mountain_range (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/mountain_range.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:mountain_range"
+      }
+    },
+    "gorge": {
+      "brief": "A gorge — deep narrow valley with steep walls.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "1b94f68e72f9ed36b50000a4301cd980eef2c0bc9ac28475d5d283647195bc4b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:cliff_falling_rocks (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "e5a820d2a3b76d41ce83d5f3ed3bd6428ca1e117f5c8accc349da36b0f5bf70c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #4b5563"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#4b5563",
+      "colors": ["#4b5563"],
+      "description": "Glyph: temaki:cliff_falling_rocks (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/cliff_falling_rocks.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:cliff_falling_rocks"
+      }
+    },
+    "hill": {
+      "brief": "A hill.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f8b4fc0edaf4b05254585852fd1753cc0b59998cac2eae26a659c912f6419fde",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:boulder2 (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f0dcd89be1d321b5a4065c60657ed89f14de0e01678545b5a45c6e35578c899b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #166534"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#166534",
+      "colors": ["#166534"],
+      "description": "Glyph: temaki:boulder2 (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/boulder2.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:boulder2"
+      }
+    },
+    "spur": {
+      "brief": "A spur — subordinate ridge projecting from a mountain.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "1705ebfc2b46f49f81abb1a8db0fa592fa6475d70ce6077e569cc93039a042f6",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:mountain_range (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5f313dddd0f79d7eb74b316629b47e3bb370fb73f0e24bd1bd87d9304e47b768",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #92400e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#92400e",
+      "colors": ["#92400e"],
+      "description": "Glyph: temaki:mountain_range (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c. Same glyph as `ridge`.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/mountain_range.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:mountain_range"
+      }
+    },
+    "cape": {
+      "brief": "A cape — headland projecting into the sea.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c065e757e723a5251c6a829f1036f0963198d07140a469ef076ea5aa90e183f1",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:cape_landform (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8d46a79101d7500ed7585fa960e6b833ecd4a4ca7bd6ebcbab0c9ecbbebf65e0",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #115e59"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#115e59",
+      "colors": ["#115e59"],
+      "description": "Glyph: temaki:cape_landform (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/cape_landform.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:cape_landform"
+      }
+    },
+    "island": {
+      "brief": "An island.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "70dc91461bf71781c95503ba6630ad08a36cb3c73587a7325c5f532121fcc2bb",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:island_trees_building (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "5497db2d6652008967eb97c13567e56194a857943ae79a4b46165b4a52dc6839",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #155e75"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#155e75",
+      "colors": ["#155e75"],
+      "description": "Glyph: temaki:island_trees_building (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/island_trees_building.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:island_trees_building"
+      }
+    }
+  },
+  "rev": 29,
+  "description": "Map icons for the `terrain` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

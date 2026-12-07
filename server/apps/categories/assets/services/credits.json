@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "pack": "services",
+  "icons": {
+    "services": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/briefcase.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:briefcase"
+      },
+      "color": "#5b21b6"
+    },
+    "computer_repair": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Fonticons, Inc. (Font Awesome Free)",
+        "author_url": "https://fontawesome.com",
+        "source": "https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/laptop.svg",
+        "source_ref": "6.7.2",
+        "source_ident": "fas-solid:laptop"
+      },
+      "color": "#4338ca"
+    },
+    "hairdresser": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/beauty_salon.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:beauty_salon"
+      },
+      "color": "#be185d"
+    },
+    "laundry": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/laundry.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:laundry"
+      },
+      "color": "#0369a1"
+    },
+    "tailor": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/needle_and_spool.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:needle_and_spool"
+      },
+      "color": "#7e22ce"
+    },
+    "veterinary": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/veterinary_care.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:veterinary_care"
+      },
+      "color": "#9f1239"
+    }
+  },
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

@@ -1,0 +1,253 @@
+{
+  "schema": 2,
+  "name": "administrative",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": ["#9f1239", "#be123c"],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "administrative": {
+      "brief": "Administrative — government and administrative offices.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7c1bcb93abc33c58907528a44bf66bd49d0fd0ace23b4b4ed4f4aa0e6d5bb2c2",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:town_hall (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "2fb296b62f0374eb1046589d80f86584613c0ef2802d4598a262ee5b77cb9b5d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #be123c"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#be123c",
+      "colors": ["#be123c"],
+      "description": "Glyph: temaki:town_hall (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/town_hall.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:town_hall"
+      }
+    },
+    "region": {
+      "brief": "A region — administrative area such as a canton, state or district.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "7aeba094c7cf603dddf9baefaaadcff6339a6ffdc7075aaba96c765e2449d1cd",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:milestone (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "896483e4672eb5b27d87e3a2c6a887aed33e0a9c1c2429c7a7f728c02f508e1c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #9f1239"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#9f1239",
+      "colors": ["#9f1239"],
+      "description": "Glyph: temaki:milestone (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/milestone.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:milestone"
+      }
+    }
+  },
+  "rev": 11,
+  "description": "Map icons for the `administrative` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

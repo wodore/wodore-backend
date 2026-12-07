@@ -1,0 +1,154 @@
+{
+  "schema": 1,
+  "pack": "shopping",
+  "icons": {
+    "shopping": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/shopping_mall.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:shopping_mall"
+      },
+      "color": "#a21caf"
+    },
+    "books": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/book_store.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:book_store"
+      },
+      "color": "#6d28d9"
+    },
+    "clothes": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/dress.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:dress"
+      },
+      "color": "#be185d"
+    },
+    "electronics": {
+      "license": {
+        "spdx": "CC-BY-4.0",
+        "name": "Creative Commons Attribution 4.0 International",
+        "url": "https://creativecommons.org/licenses/by/4.0/",
+        "author": "Fonticons, Inc. (Font Awesome Free)",
+        "author_url": "https://fontawesome.com",
+        "source": "https://github.com/FortAwesome/Font-Awesome/blob/6.7.2/svgs/solid/plug.svg",
+        "source_ref": "6.7.2",
+        "source_ident": "fas-solid:plug"
+      },
+      "color": "#4338ca"
+    },
+    "gift": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/gift.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:gift"
+      },
+      "color": "#9d174d"
+    },
+    "hardware": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/tools.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:tools"
+      },
+      "color": "#92400e"
+    },
+    "jewelry": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/jewelry_store.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:jewelry_store"
+      },
+      "color": "#7e22ce"
+    },
+    "mall": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/shopping_mall.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:shopping_mall"
+      },
+      "color": "#86198f"
+    },
+    "shoe": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/shoe.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:shoe"
+      },
+      "color": "#701a75"
+    },
+    "store": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/shop.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:shop"
+      },
+      "color": "#5b21b6"
+    },
+    "toys": {
+      "license": {
+        "spdx": "CC0-1.0",
+        "name": "CC0 1.0 Universal",
+        "url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/dice.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:dice"
+      },
+      "color": "#be123c"
+    }
+  },
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

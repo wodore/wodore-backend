@@ -34,18 +34,29 @@ def get_categories_content_hash(
     cannot track them via ``Max("modified")``. Hashing the content makes
     the ETag invalidate when category translations change (e.g. via data
     migrations) — otherwise browsers keep serving stale cached responses
-    after a 304 revalidation.
+    after a 304 revalidation. The embedded symbols (their stored file names)
+    and category colors are part of the hash too: a re-synced icon pack (new
+    glyphs, new colors) rotates the ETag the same way.
     """
     digest = hashlib.md5()
     rows = (
         Category.objects.filter(parent__slug__in=parent_slugs)
-        .values_list("id", "name", "i18n")
+        .values_list(
+            "id",
+            "name",
+            "i18n",
+            "color",
+            "symbol_color__svg_file",
+            "symbol_primitive__svg_file",
+            "symbol_mono__svg_file",
+        )
         .order_by("id")
     )
-    for row_id, name, i18n in rows:
+    for row_id, name, i18n, color, color_file, primitive_file, mono_file in rows:
         digest.update(
-            f"{row_id}:{name}:{json.dumps(i18n, sort_keys=True, default=str)};".encode()
+            f"{row_id}:{name}:{json.dumps(i18n, sort_keys=True, default=str)}".encode()
         )
+        digest.update(f":{color}:{color_file}:{primitive_file}:{mono_file};".encode())
     return digest.hexdigest()
 
 

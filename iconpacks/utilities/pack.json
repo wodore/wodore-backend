@@ -1,0 +1,622 @@
+{
+  "schema": 2,
+  "name": "utilities",
+  "version": "0.1.0",
+  "provenance": {
+    "created_by": "user",
+    "source": "wodore-backend iconpacks (Temaki packs, 2026-12-05); glyphs from Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34; Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c"
+  },
+  "spec": {
+    "viewBox": "0 0 24 24",
+    "live_area": {
+      "padding": 0
+    },
+    "stroke": {
+      "width": 2,
+      "linecap": "round",
+      "linejoin": "round"
+    },
+    "fill": "none",
+    "allowed_elements": [
+      "path",
+      "circle",
+      "rect",
+      "line",
+      "polyline",
+      "polygon",
+      "ellipse"
+    ],
+    "precision": 0.5
+  },
+  "styles": {
+    "mono-filled": {
+      "label": "Mono filled",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "medium",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "solid silhouette",
+        "single color fill (currentColor)",
+        "no strokes",
+        "works as a map symbol"
+      ],
+      "avoid": ["internal outlines", "gradients"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-filled"
+    },
+    "color-flat": {
+      "label": "Color flat",
+      "construction": "solid",
+      "color_mode": "color",
+      "detail": "medium",
+      "fill": "pack-palette",
+      "terminals": "round",
+      "max_nodes": 48,
+      "min_gap": 1.0,
+      "style_words": [
+        "flat fill",
+        "single color per icon (the icon's main_color)",
+        "same silhouette as the mono variant",
+        "no gradients",
+        "no outlines"
+      ],
+      "avoid": ["gradients", "outlines", "shading", "multiple colors"],
+      "render_sizes": [24, 48],
+      "size": 24,
+      "palette": [
+        "#0369a1",
+        "#155e75",
+        "#3f6212",
+        "#475569",
+        "#78350f",
+        "#7e22ce",
+        "#854d0e",
+        "#9a3412"
+      ],
+      "extends": "color-flat"
+    },
+    "mono-primitive": {
+      "label": "Mono primitive",
+      "construction": "solid",
+      "color_mode": "mono",
+      "detail": "low",
+      "fill": "currentColor",
+      "terminals": "round",
+      "max_nodes": 20,
+      "min_gap": 2.0,
+      "style_words": [
+        "geometric primitives",
+        "circle square triangle only",
+        "extreme reduction"
+      ],
+      "avoid": ["detail", "curves beyond primitives"],
+      "render_sizes": [24],
+      "size": 24,
+      "palette": ["#000000"],
+      "extends": "mono-primitive"
+    }
+  },
+  "icons": {
+    "utilities": {
+      "brief": "Utilities — public amenities along the way: benches, water, toilets.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "4a622f8bbe0f138530680b614f6a24fa3fd4da9555d10bcdc75c4077a3bc4133",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:bench (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "bdccd34ed61633d063f28d19c6b2a75197b9c2b070aae670688b9c54437e1e1f",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #475569"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#475569",
+      "colors": ["#475569"],
+      "description": "Glyph: temaki:bench (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/bench.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:bench"
+      }
+    },
+    "bench": {
+      "brief": "A bench — a seat to rest, usually under a tree or with a view.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "53995f872594e6d604eb82ed46c15910f38a087e650e2e972b9db131921317d2",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:tree_and_bench (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "c0effbf4d09f3e6ba30b198f92f105e8f4c12be859ebe3d6c12ff508ef733867",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #78350f"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#78350f",
+      "colors": ["#78350f"],
+      "description": "Glyph: temaki:tree_and_bench (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/tree_and_bench.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:tree_and_bench"
+      }
+    },
+    "drinking_water": {
+      "brief": "Drinking water — a tap or fountain with potable water.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "0524d5d0b6d362ac25c1d14212a11e489ca81eb00b74b3c3b7978c1accd495fa",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:water_tap_drinkable (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "b543728b9d6960f7efe85e17184c73b09fad3ef524e32cc45a5805fb7029dd02",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #0369a1"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#0369a1",
+      "colors": ["#0369a1"],
+      "description": "Glyph: temaki:water_tap_drinkable (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/water_tap_drinkable.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:water_tap_drinkable"
+      }
+    },
+    "firepit": {
+      "brief": "A firepit — designated place for an open fire.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8196c43bebeebe397aa1cb14f5b1368d4849d99f9ca591dc1451a0b0c5f4340b",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:campfire (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "87651f22d733d7bba3b9814d086c3d289a178e940ea17c5e04ad940aacec3c0c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #9a3412"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#9a3412",
+      "colors": ["#9a3412"],
+      "description": "Glyph: temaki:campfire (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/campfire.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:campfire"
+      }
+    },
+    "picnic_area": {
+      "brief": "A picnic area — tables or a shelter for eating outdoors.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "820f4638d60778c07901b31d377246366a76933ebab99af4a382c6ed5497a821",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:picnic_shelter (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "8539a5803b76a0b2d955eef0217b32d8a811e1d6f9769344598df136dbc12b5c",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #854d0e"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#854d0e",
+      "colors": ["#854d0e"],
+      "description": "Glyph: temaki:picnic_shelter (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/picnic_shelter.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:picnic_shelter"
+      }
+    },
+    "shower": {
+      "brief": "A shower — public or campsite showers.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "1cf6f6bf40fae0790d63e33ba2c020bfc88926bfe0b02ca71682442a53d18ce2",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] temaki:shower (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "f83d7132b3e019f0554841ef190907ea18f3267006af2fd585cc93366196750a",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #155e75"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#155e75",
+      "colors": ["#155e75"],
+      "description": "Glyph: temaki:shower (CC0-1.0). Source: Temaki (CC0-1.0) github.com/rapideditor/temaki@f2bb5387ae32d54aefc370959caf5e3ba783930c.",
+      "license": {
+        "author": "Temaki contributors",
+        "author_url": "https://github.com/rapideditor/temaki",
+        "source": "https://github.com/rapideditor/temaki/blob/f2bb5387ae32d54aefc370959caf5e3ba783930c/icons/shower.svg",
+        "source_ref": "f2bb5387ae32d54aefc370959caf5e3ba783930c",
+        "source_ident": "temaki:shower"
+      }
+    },
+    "toilets": {
+      "brief": "Toilets — a public restroom.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "9a294a70a4ebc55bce966b52598bef1dd7a28db420d6a7bed66666fd934984b4",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:toilet (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "af807003e1630d21b4d2ed0d50f095931c2a211c514b2eb5640f05ca8487b100",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #7e22ce"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#7e22ce",
+      "colors": ["#7e22ce"],
+      "description": "Glyph: maki:toilet (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/toilet.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:toilet"
+      }
+    },
+    "waste_disposal": {
+      "brief": "Waste disposal — bin or container for rubbish.",
+      "variants": {
+        "mono": {
+          "style": "mono-filled",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "a302b141f5e5e3aed11c257ca50f8cd1765002f88a6a82756a849f70a84dcdb1",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] maki:waste-basket (CC0-1.0)"
+            }
+          ]
+        },
+        "color": {
+          "style": "color-flat",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "69ef3229f3505542a12cf690bb7befc8bebe22fad406b30715e9c5fb5d033b10",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] silhouette in #3f6212"
+            }
+          ]
+        },
+        "primitive": {
+          "style": "mono-primitive",
+          "status": "approved",
+          "chosen": {
+            "run": "r001",
+            "variant": "a1"
+          },
+          "content_hash": "658ee38f5a9e3a47424e926a011b001ffdfee97537902ab161d44aadc243094d",
+          "comments": [
+            {
+              "round": "r001",
+              "text": "[a1] circle"
+            }
+          ]
+        }
+      },
+      "main_color": "#3f6212",
+      "colors": ["#3f6212"],
+      "description": "Glyph: maki:waste-basket (CC0-1.0). Source: Maki (CC0-1.0) github.com/mapbox/maki@28e2a3602e4bde033a1dd388e86e9c117b425e34.",
+      "license": {
+        "author": "Mapbox (Maki)",
+        "author_url": "https://github.com/mapbox/maki",
+        "source": "https://github.com/mapbox/maki/blob/28e2a3602e4bde033a1dd388e86e9c117b425e34/icons/waste-basket.svg",
+        "source_ref": "28e2a3602e4bde033a1dd388e86e9c117b425e34",
+        "source_ident": "maki:waste-basket"
+      }
+    }
+  },
+  "rev": 23,
+  "description": "Map icons for the `utilities` category group. Mono glyphs are adopted from open icon sets at pinned refs (see provenance) — Temaki first, otherwise the icon the OSM tagging schema assigns to the kind's tag (Maki, Font Awesome Free). The color variant is the same silhouette in the kind's category color (main_color, >= 4.7:1 against the pale outdoor basemap); the primitive is a plain circle. One color per kind: Category.color = main_color (migration 0028).",
+  "note": "Adopted source artwork — do not redraw glyphs here, take changes from upstream. Owner decision 2026-12-05: 'use the appropriate temaki mono icons from it. Also give each a color and just a circle as primitive.'",
+  "waivers": [
+    {
+      "check": "max_nodes",
+      "target": "style:mono-filled",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:mono-filled",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "max_nodes",
+      "target": "style:color-flat",
+      "reason": "Adopted source artwork (Temaki/Maki CC0, Font Awesome Free CC BY 4.0), scaled to the 24 grid but not redrawn; the node budget was set for hand-drawn glyphs. Owner decision 2026-12-05.",
+      "by": "agent"
+    },
+    {
+      "check": "grid",
+      "target": "style:color-flat",
+      "reason": "Source artwork is authored on a 15-unit grid (x1.6); snapping anchors and control points to 0.5 would perturb stroke widths by up to 25%. Owner decision 2026-12-05.",
+      "by": "agent"
+    }
+  ],
+  "feedback": [],
+  "license": {
+    "spdx": "CC0-1.0",
+    "name": "CC0 1.0 Universal",
+    "url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  }
+}

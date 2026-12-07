@@ -583,12 +583,18 @@ class MapLayer(TimeStampedModel):
     name_i18n: str
     description_i18n: str
 
-    icon = models.CharField(
-        max_length=100,
-        default="",
+    icon = models.ForeignKey(
+        "symbols.Icon",
+        on_delete=models.SET_NULL,
+        null=True,
         blank=True,
+        related_name="map_layers",
+        limit_choices_to={"is_active": True},
+        verbose_name=_("Icon"),
         help_text=_(
-            "Icon library reference 'pack/slug' (e.g. 'fluent-emoji/hiking-boot')"
+            "Optional icon-library override for the menu icon (rendered "
+            "from its mono glyph); without it the icon is the mono glyph of "
+            "the layer's category (primary, then legend, then filter link)"
         ),
     )
     icon_badge = models.CharField(

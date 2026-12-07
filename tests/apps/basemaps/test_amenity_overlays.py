@@ -363,7 +363,6 @@ class AmenitySeedEntryTests(SimpleTestCase):
             assert entry is not None, subtree
             assert entry["min_zoom"] == spec.min_zoom, subtree
             assert entry["order"] == spec.order, subtree
-            assert entry["icon"] == spec.icon, subtree
             assert entry["style"] is lib.AMENITY_OVERLAY_STYLES[subtree], subtree
             assert (
                 entry["variants"][0]["style"]
@@ -376,13 +375,11 @@ class AmenitySeedEntryTests(SimpleTestCase):
             # Server-side clustering — a client hint would double-cluster
             assert "clustering" not in entry["config"], subtree
 
-    def test_every_overlay_icon_is_a_backend_ref(self) -> None:
-        """ALL overlays (POI family and the raster/vector classics)
-        carry pack/slug@mono backend icon refs — the toggle renders
-        them through GET /v1/icons (frontend WdBackendIcon); no
-        frontend asset names remain."""
-        import re
-
+    def test_overlays_carry_categories_and_no_icon_refs(self) -> None:
+        """The menu icon is derived from the layer's category at serve
+        time (``icon_url`` in the layers payload) — no overlay definition
+        carries an icon-library string any more, and every overlay has at
+        least one category link to derive it from."""
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
         overlays = [
@@ -390,12 +387,30 @@ class AmenitySeedEntryTests(SimpleTestCase):
         ]
         assert len(overlays) >= 20
         for entry in overlays:
-            icon = entry["icon"]
-            assert re.fullmatch(r"[a-z0-9-]+/[a-z0-9-]+@mono", icon), (
-                entry["slug"],
-                icon,
-            )
-            assert icon.startswith("fluent-emoji/"), (entry["slug"], icon)
+            assert "icon" not in entry, entry["slug"]
+            assert entry["categories"], entry["slug"]
+
+    def test_route_and_area_overlays_link_their_overlay_category(self) -> None:
+        """The nine route/area overlays have no POI group — they take their
+        icon from the ``overlays`` vocabulary (migration categories.0029)
+        through a ``primary`` link."""
+        from server.apps.basemaps.management.commands.map_seed import LAYERS
+
+        by_slug = {entry["slug"]: entry for entry in LAYERS}
+        for slug, category in {
+            "ch.swisstopo.swisstlm3d-wanderwege": "hiking_trails",
+            "mtb": "mtb",
+            "cycling": "cycling",
+            "slopes": "ski_slopes",
+            "ch.swisstopo-karto.skitouren": "ski_tours",
+            "ch.swisstopo.schneeschuhwandern": "snowshoe_tours",
+            "ch.swisstopo.hangneigung-ueber_30": "steep_terrain",
+            "wildruhe_und_jagdbann": "wildlife_protection",
+            "ch.bafu.alpweiden-herdenschutzhunde": "alpine_pastures",
+        }.items():
+            assert by_slug[slug]["categories"] == [
+                {"slug": category, "use": "primary"}
+            ], slug
 
     def test_poi_overlays_carry_category_legends(self) -> None:
         """Every POI overlay seeds a category-driven legend section (the

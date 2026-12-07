@@ -7,6 +7,22 @@ from typing import Any, override
 from django.core.management import call_command
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
+from server.apps.categories.credits import (
+    CREDITS_FILENAME,
+    build_credits,
+    write_credits,
+)
+
+
+def _end_with_newline(path: Path) -> None:
+    """End an asset with exactly one newline.
+
+    svgo emits none, the repo's end-of-file hook demands one: normalize
+    here, so regenerating a pack is a no-op for git and the hook instead
+    of a one-byte diff per asset.
+    """
+    path.write_bytes(path.read_bytes().rstrip(b"\n") + b"\n")
+
 
 # NOT registered with django_admin_runner on purpose: this command
 # regenerates files inside the repo checkout (assets/) and only makes
@@ -17,7 +33,9 @@ class Command(BaseCommand):
         "Regenerate category assets from the iconpacks source of truth. "
         "Copies iconpacks/<pack>/icons (resolving primitive links), runs the "
         "svgo optimize pipeline (category_optimize_svgs) and replaces "
-        "server/apps/categories/assets/<pack>/."
+        "server/apps/categories/assets/<pack>/. Writes the pack's license/"
+        "attribution next to the assets (<pack>/credits.json) so "
+        "category_sync_assets can credit the symbols without iconpacks/."
     )
 
     @override
@@ -115,28 +133,41 @@ class Command(BaseCommand):
                     continue
 
                 out = Path(tmp) / "out"
+                credits = build_credits(pid, pack)
                 if dry_run:
                     for _, dest in sorted(wanted.items()):
                         state = (
                             "=" if dest.is_file() and dest.read_bytes() != b"" else "+"
                         )
                         self.stdout.write(f"{'=' if state == '=' else '+'} {dest}")
+                    credits_file = assets_root / pid / CREDITS_FILENAME
+                    note = "" if credits else "  (no license info)"
+                    self.stdout.write(f"{'+' if credits else '-'} {credits_file}{note}")
                     continue
 
                 call_command("category_optimize_svgs", str(stage), "-o", str(out))
 
+                produced = {
+                    staged: out / staged.relative_to(stage) for staged in wanted
+                }
+                missing = sorted(
+                    staged.name
+                    for staged, path in produced.items()
+                    if not path.is_file()
+                )
+                if missing:
+                    # nothing is copied: half-regenerated assets with fresh
+                    # credits (or the reverse) must not reach the sync
+                    raise CommandError(
+                        f"{pid}: svgo produced no output for {', '.join(missing)} — "
+                        "assets and credits left unchanged; fix and re-run"
+                    )
+
                 replaced = 0
                 for staged, dest in sorted(wanted.items()):
-                    produced = out / staged.relative_to(stage)
-                    if not produced.is_file():
-                        self.stdout.write(
-                            self.style.WARNING(
-                                f"svgo produced no output for {staged.name}"
-                            )
-                        )
-                        continue
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(produced, dest)
+                    shutil.copy2(produced[staged], dest)
+                    _end_with_newline(dest)
                     replaced += 1
 
                 # drop stale assets this pack no longer defines
@@ -149,9 +180,15 @@ class Command(BaseCommand):
                     dest.unlink()
                     removed += 1
 
+                credits_path = write_credits(assets_root, pid, credits)
                 self.stdout.write(
                     self.style.SUCCESS(
                         f"{pid}: {replaced} assets updated"
                         + (f", {removed} stale removed" if removed else "")
+                        + (
+                            f", credits → {credits_path.name}"
+                            if credits_path
+                            else ", no license info (credits cleared)"
+                        )
                     )
                 )

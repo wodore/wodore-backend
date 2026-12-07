@@ -181,13 +181,13 @@
       "recraft_style_hash": "68fdffddd2da081d"
     }
   },
-  "rev": 25,
+  "rev": 26,
   "note": "Transport access icons. Used on a map.",
   "icons": {
     "airport": {
       "brief": "An airport — terminal or airfield with scheduled flights.",
       "colors": ["#72d8ff", "#c9f3ff"],
-      "main_color": "#72d8ff",
+      "main_color": "#0e6f9e",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -284,7 +284,7 @@
     "ferry": {
       "brief": "A ferry — boat crossing lakes or rivers with regular service.",
       "colors": ["#64bbdf", "#b8ecff", "#ff6b6b", "#ffc945"],
-      "main_color": "#64bbdf",
+      "main_color": "#14618d",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -325,7 +325,7 @@
         "#a7e8f1",
         "#d5f3f7"
       ],
-      "main_color": "#678d98",
+      "main_color": "#4b7285",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -440,7 +440,7 @@
         "#f3eae6",
         "#f9f3f1"
       ],
-      "main_color": "#ade194",
+      "main_color": "#3f7d28",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -595,7 +595,7 @@
     "metro": {
       "brief": "A metro station — urban rapid transit stop (U-Bahn/S-Bahn).",
       "colors": ["#4dbaf6", "#898998", "#b3b6c3"],
-      "main_color": "#4dbaf6",
+      "main_color": "#0b5ea6",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -662,7 +662,7 @@
     "cablecar": {
       "brief": "A cable car — aerial lift with cabins on a circulating rope.",
       "colors": ["#a0e5a5", "#eefaff", "#ff7b79", "#ffda8f"],
-      "main_color": "#a0e5a5",
+      "main_color": "#27703c",
       "variants": {
         "color": {
           "style": "color-flat",
@@ -689,7 +689,7 @@
     },
     "gondola": {
       "brief": "Alias of cablecar — same glyph, own slug.",
-      "main_color": "#a0e5a5",
+      "main_color": "#27703c",
       "variants": {
         "color": {
           "link": "cablecar#color"
@@ -758,5 +758,13 @@
   },
   "description": "",
   "rules": [],
-  "feedback": []
+  "feedback": [],
+  "license": {
+    "spdx": "CC-BY-4.0",
+    "name": "Creative Commons Attribution 4.0 International",
+    "url": "https://creativecommons.org/licenses/by/4.0/",
+    "author": "Wodore",
+    "author_url": "https://wodore.com",
+    "source": "https://github.com/wodore/wodore-backend/tree/main/iconpacks/transport"
+  }
 }
