@@ -11,6 +11,7 @@ from PIL import Image as PILImage
 from pytest_django import Settings
 
 from tests.apps.geometries.test_image_pinning import _result
+from tests.helpers import not_none
 
 from django.contrib.gis.geos import Point
 from django.core.management import call_command
@@ -154,16 +155,18 @@ class TestAssessImage:
     def test_writes_columns_and_meta(self):
         image = self._image()
         assert assess_image(image) is True
-        assert len(image.phash) == 16
+        assert len(not_none(image.phash)) == 16
         assert image.thumbhash == "F/gJNQJXh493Z4lneYqHd4ZwZAk2"  # from imagor meta
-        assert 0 <= image.quality_score <= 100
-        assert "sharpness" in image.image_meta["quality"]
-        assert "assessed_at" in image.image_meta
+        quality = not_none(image.quality_score)
+        assert 0 <= quality <= 100
+        meta = not_none(image.image_meta)
+        assert "sharpness" in meta["quality"]
+        assert "assessed_at" in meta
 
     def test_variant_thumbhashes_naming(self):
         image = self._image()  # 1920x1080 landscape
         assert assess_image(image) is True
-        hashes = image.image_meta["thumbhashes"]
+        hashes = not_none(image.image_meta)["thumbhashes"]
         assert set(hashes) == {
             "thumb_square",
             "thumb_landscape",
@@ -388,14 +391,22 @@ class TestAssessPlace:
         assert stats["duplicates"] == 1
         twin_a = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
         twin_b = Image.objects.get(source_ident="wikicommons:File:Duplicate.jpg")
-        marked = [img for img in (twin_a, twin_b) if img.image_meta.get("duplicate_of")]
+        marked = [
+            img
+            for img in (twin_a, twin_b)
+            if not_none(img.image_meta).get("duplicate_of")
+        ]
         unmarked = [
-            img for img in (twin_a, twin_b) if not img.image_meta.get("duplicate_of")
+            img
+            for img in (twin_a, twin_b)
+            if not not_none(img.image_meta).get("duplicate_of")
         ]
         assert len(marked) == 1 and len(unmarked) == 1  # exactly one twin marked
-        assert marked[0].image_meta["duplicate_of"] == unmarked[0].source_ident
+        assert (
+            not_none(marked[0].image_meta)["duplicate_of"] == unmarked[0].source_ident
+        )
         distinct = Image.objects.get(source_ident="wikicommons:File:Distinct.jpg")
-        assert not distinct.image_meta.get("duplicate_of")
+        assert not not_none(distinct.image_meta).get("duplicate_of")
 
     def test_assessment_invalidates_response_cache(
         self, hut: Hut, monkeypatch: pytest.MonkeyPatch

@@ -61,6 +61,7 @@ class TestCategorySymbolSvg:
         )
 
         assert response.status_code == 302
+        assert child.symbol_color is not None
         assert response["Location"] == child.symbol_color.svg_file.url
 
     def test_redirects_to_svg_with_deep_map_tree_path(self):
@@ -84,6 +85,7 @@ class TestCategorySymbolSvg:
         )
 
         assert response.status_code == 302
+        assert kind.symbol_color is not None
         assert response["Location"] == kind.symbol_color.svg_file.url
 
     def test_deep_map_tree_path_from_root(self):

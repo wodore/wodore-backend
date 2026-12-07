@@ -4,7 +4,7 @@ version = "0.1.13"
 description = "Wodore Backend"
 readme = "README.md"
 authors = [{ email = "tb@wodore.com" }]
-requires-python = "<4.0,>=3.12"
+requires-python = "<4.0,>=3.13"
 
 dependencies = [
   "Django[argon2]==6.*",              # https://pypi.org/project/Django/
@@ -17,13 +17,13 @@ dependencies = [
   #   broken on every merge since #400). The stub vocabulary (django-stubs)
   #   itself stays dev-only.
   "django-split-settings==1.*",       # https://pypi.org/project/django-split-settings/
-  "django-axes==8.*",                 # https://pypi.org/project/django-axes/
+  "django-axes==9.*",                 # https://pypi.org/project/django-axes/
   "django-csp==4.*",                  # https://pypi.org/project/django-csp/
-  "django-health-check==3.*",         # https://pypi.org/project/django-health-check/
+  "django-health-check==4.*",         # https://pypi.org/project/django-health-check/
   "django-http-referrer-policy==1.*", # https://pypi.org/project/django-http-referrer-policy/
   "django-permissions-policy==4.*",   # https://pypi.org/project/django-permissions-policy/
   "whitenoise[brotli]==6.*",   # https://pypi.org/project/whitenoise/
-  "gunicorn==25.*",            # https://pypi.org/project/gunicorn/
+  "gunicorn==27.*",            # https://pypi.org/project/gunicorn/
   "python-decouple==3.*",      # https://pypi.org/project/python-decouple/
   "structlog==25.*",           # https://pypi.org/project/structlog/
   "django-colorfield==0.14.*", # https://pypi.org/project/django-colorfield/
@@ -35,14 +35,14 @@ dependencies = [
   "django-cors-headers==4.*",  # https://pypi.org/project/django-cors-headers/
   "django-extensions==4.*",    # https://pypi.org/project/django-extensions/
   #"django-unfold==0.43.*",            # https://pypi.org/project/django-unfold/
-  "django-unfold==0.110.*",                # https://pypi.org/project/django-unfold/
+  "django-unfold==0.112.*",                # https://pypi.org/project/django-unfold/
   "jsonschema>=4.23",                       # https://pypi.org/project/jsonschema/ — JSON Schema validation (category extra attributes)
   "django-q2>=1.11.0",                     # https://pypi.org/project/django-q2/
   "django-admin-runner[django-q2,unfold]", # https://github.com/burgdev/django-admin-runner
   "msgspec==0.23.*",                       # https://pypi.org/project/msgspec/
   "python-benedict==0.41.*",               # https://pypi.org/project/python-benedict/
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
-  "deepdiff==8.*",                         # https://pypi.org/project/deepdiff/
+  "deepdiff==9.*",                         # https://pypi.org/project/deepdiff/
   "django-countries==8.*",                 # https://pypi.org/project/django-countries/
   "django-jsonsuit==0.5.*",                # https://pypi.org/project/django-jsonsuit/
   "jinja2==3.*",                           # https://pypi.org/project/Jinja2/
@@ -76,7 +76,7 @@ dependencies = [
   "numpy==2.*",                   # https://pypi.org/project/numpy/ (server/apps/images/assessment.py)
   "typing-extensions==4.*",       # https://pypi.org/project/typing-extensions/ (runtime imports: override, deprecated, ...)
   "lxml>=6.0.2",                  # https://pypi.org/project/lxml/ (scripts/svg_to_mono.py ships via the svg-to-mono console script)
-  "opening-hours-py>=1.1.6",      # https://github.com/remi-dupre/opening-hours-rs/tree/master/opening-hours-py
+  "opening-hours-py>=2.1.6,<3",      # https://github.com/remi-dupre/opening-hours-rs/tree/master/opening-hours-py
   "dateparser>=1.2.0",            # https://pypi.org/project/dateparser/
   "django-allauth>=65.19.4",
   "django-oauth-toolkit>=3.4.1",
@@ -86,7 +86,7 @@ dependencies = [
   "django-readers>=2.5.1",
   "uvicorn[standard]>=0.54.0",  # uvloop + httptools for the ASGI runtime (ASGI_ENABLED=1)
   "uvicorn-worker>=0.4.0",
-  "sentry-sdk>=2.72,<3",        # https://github.com/getsentry/sentry-python — error tracking (Sentry protocol; DSN-gated, openspec: add-error-tracking)
+  "sentry-sdk>=3.0.2,<4",        # https://github.com/getsentry/sentry-python — error tracking (Sentry protocol; DSN-gated, openspec: add-error-tracking)
   "phonenumbers>=8.13.55",
 ]
 
@@ -107,9 +107,9 @@ svg-to-mono = "scripts.svg_to_mono:svg_to_mono"
 
 [dependency-groups]
 dev = [
-  "django-debug-toolbar==4.*",     # https://pypi.org/project/django-debug-toolbar/
+  "django-debug-toolbar==8.*",     # https://pypi.org/project/django-debug-toolbar/
   "django-querycount==0.8.*",      # https://pypi.org/project/django-querycount/
-  "django-migration-linter==5.*",  # https://pypi.org/project/django-migration-linter/
+  "django-migration-linter==7.*",  # https://pypi.org/project/django-migration-linter/
   "django-extra-checks==0.*",      # https://pypi.org/project/django-extra-checks/
   "django-stubs==6.*",             # https://pypi.org/project/django-stubs/ — type vocabulary for pyrefly's Django ORM inference (runtime half = django-stubs-ext, a prod dep)
   "pytest>=8,<10",                   # https://pypi.org/project/pytest/
@@ -117,7 +117,7 @@ dev = [
   "pytest-randomly==3.*",          # https://pypi.org/project/pytest-randomly/
   "django-test-migrations==1.*",   # https://pypi.org/project/django-test-migrations/
   "hypothesis==6.*",               # https://pypi.org/project/hypothesis/
-  "pyrefly==1.4.0",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
+  "pyrefly==1.5.2",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
   "types-requests==2.*",           # https://pypi.org/project/types-requests/
   "ruff>=0.16.8",
   "dennis==1.*",                   # https://pypi.org/project/dennis/

@@ -10,7 +10,7 @@ from abc import ABC, abstractmethod
 from collections.abc import Callable, Coroutine
 from dataclasses import asdict, dataclass
 from datetime import datetime
-from typing import Any, Literal, TypeVar, cast
+from typing import Any, ClassVar, Literal, TypeVar, cast
 
 import structlog
 from asgiref.sync import async_to_sync, sync_to_async
@@ -1475,8 +1475,8 @@ class ProviderRegistry:
     Singleton pattern for global access.
     """
 
-    _instance: ProviderRegistry | None = None
-    _providers: dict[str, ImageProvider] = {}
+    _instance: ClassVar[ProviderRegistry | None] = None
+    _providers: ClassVar[dict[str, ImageProvider]] = {}
 
     def __new__(cls):
         if cls._instance is None:

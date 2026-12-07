@@ -1,10 +1,18 @@
 """Shared test helpers for the dmr-based API."""
 
-from typing import Any
+from typing import Any, TypeVar
 
 from django.test import Client
 
 __test__ = False
+
+_T = TypeVar("_T")
+
+
+def not_none(value: _T | None) -> _T:
+    """Assert a nullable value is set and narrow it for the type checker."""
+    assert value is not None
+    return value
 
 
 class PrefixedClient(Client):
