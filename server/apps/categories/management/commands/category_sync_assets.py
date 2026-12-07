@@ -39,12 +39,13 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, override
+from typing import TYPE_CHECKING, Any, cast, override
 
 from django_admin_runner import register_command
 
 from django.core.files.base import ContentFile
 from django.core.management.base import BaseCommand, CommandError, CommandParser
+from django.db import models
 
 from server.apps.categories.credits import (
     LEGACY_LICENSE_SLUG,
@@ -590,7 +591,7 @@ class Command(BaseCommand):
         responses and the category SVG redirects still reference the old
         name for up to a week — deleting it here would break them.
         """
-        field = Symbol.svg_file.field
+        field = cast(models.FileField, Symbol.svg_file.field)
         name = field.generate_filename(symbol, stored_name)  # honors upload_to
         old_name = symbol.svg_file.name
         new_name = field.storage.save(name, ContentFile(content, name=name))

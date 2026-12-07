@@ -447,6 +447,7 @@ def test_handle_never_writes_or_credits_a_fallback(
         Category.objects.get(slug="zz-park").color == "#4B8E43"
     )  # not this pack's kind
     auto.refresh_from_db()
+    assert auto.symbol_mono is not None
     assert auto.symbol_mono.slug == "zz-auto" and auto.color == "#334155"
     assert auto.symbol_mono.svg_file.read() == sanitize_svg(GROUP_SVG.encode())
 
@@ -499,8 +500,10 @@ def test_handle_resolves_contract_group_nodes_in_the_map_tree(
         sanitize_svg(GROUP_SVG.encode())
     )
     group.refresh_from_db()
+    assert group.symbol_mono is not None
     assert group.symbol_mono.slug == "zz-group" and group.color == "#115e59"
-    assert Category.objects.get(slug="zz-kind").symbol_mono.slug == "zz-kind"
+    kind = Category.objects.get(slug="zz-kind")
+    assert kind.symbol_mono is not None and kind.symbol_mono.slug == "zz-kind"
     amenity.refresh_from_db()
     assert amenity.color == amenity_before
 
@@ -554,9 +557,8 @@ def test_handle_looks_up_kind_files_by_category_slug(db: None, tmp_path: Path) -
     assert Symbol.objects.get(
         slug="zz-avail_unknown", style="mono"
     ).svg_file.read() == sanitize_svg(OTHER_SVG.encode())
-    assert Category.objects.get(slug="low", parent=group).symbol_mono.slug == (
-        "zz-avail_low"
-    )
+    low = Category.objects.get(slug="low", parent=group)
+    assert low.symbol_mono is not None and low.symbol_mono.slug == "zz-avail_low"
 
 
 def test_handle_owns_the_overlay_vocabulary_from_its_pack(
