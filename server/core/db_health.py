@@ -24,12 +24,13 @@ incidents lacked.
 """
 
 import dataclasses
+import datetime
 import logging
 import threading
 import time
 from typing import Any, override
 
-from health_check.contrib.db_heartbeat.backends import DatabaseHeartBeatCheck
+from health_check.checks import Database
 from health_check.exceptions import ServiceUnavailable
 
 from django.db import connections
@@ -98,6 +99,23 @@ class PoolSaturationSampler:
         )
 
 
+def _select_one(alias: str) -> None:
+    """Plain ``SELECT 1`` on the alias - the query django-health-check's
+    ``DatabaseHeartBeatCheck`` ran before 4.0 removed it. The readiness
+    probe's thread fallback calls it; tests patch it."""
+    connection = connections[alias]
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            row = cursor.fetchone()
+    except Exception as exc:
+        raise ServiceUnavailable(f"Database health check failed: {exc}") from exc
+    if row != (1,):  # pragma: no cover - defensive
+        raise ServiceUnavailable(
+            "Health Check query did not return the expected result."
+        )
+
+
 #: Module sampler shared by the readiness probes (one per process).
 _sampler = PoolSaturationSampler()
 
@@ -107,17 +125,17 @@ def sample_pool_saturation(alias: str, pool: Any) -> None:
     _sampler.sample(alias, pool)
 
 
-class PoolStatsDatabaseCheck(DatabaseHeartBeatCheck):
-    """``DatabaseHeartBeatCheck`` that logs psycopg pool stats on failure.
+class PoolStatsDatabaseCheck(Database):
+    """``Database`` check that logs psycopg pool stats on failure.
 
     No-op (and no extra output) when pooling is not enabled
     (``POSTGRES_POOL`` unset — ``connections[alias].pool`` is ``None``).
     """
 
     @override
-    def check_status(self) -> None:
+    def run(self) -> None:
         try:
-            super().check_status()
+            super().run()
         except BaseException:
             self._log_pool_stats()
             raise
@@ -142,7 +160,7 @@ class PoolStatsDatabaseCheck(DatabaseHeartBeatCheck):
 
 
 @dataclasses.dataclass
-class FastDatabaseReadinessCheck(DatabaseHeartBeatCheck):
+class FastDatabaseReadinessCheck(Database):
     """DB readiness under a hard wall-clock budget (``/health/ready/``).
 
     With the psycopg pool configured it performs exactly the operation
@@ -156,9 +174,17 @@ class FastDatabaseReadinessCheck(DatabaseHeartBeatCheck):
     """
 
     budget_seconds: float = 2.0
+    # Framework-level outer bound (read before ``run`` starts): its own
+    # timeout on top of the budget below, which yields the precise reason.
+    timeout: datetime.timedelta = dataclasses.field(
+        default=datetime.timedelta(seconds=3.0), init=False, repr=False
+    )
+
+    def __post_init__(self) -> None:
+        self.timeout = datetime.timedelta(seconds=self.budget_seconds + 1)
 
     @override
-    def check_status(self) -> None:
+    def run(self) -> None:
         pool = self._pool_or_none()
         if pool is not None:
             self._check_via_pool(pool)
@@ -219,7 +245,7 @@ class FastDatabaseReadinessCheck(DatabaseHeartBeatCheck):
 
         def _heartbeat() -> None:
             try:
-                DatabaseHeartBeatCheck.check_status(self)
+                _select_one(self.alias)
             except BaseException as exc:
                 outcome["exc"] = exc
             else:
