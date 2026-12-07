@@ -490,83 +490,42 @@ HUTS_STYLE: dict[str, Any] = {
                 "icon-overlap": "always",
                 "text-overlap": "never",
                 "text-optional": True,
-                # Zoom ladder: primitive shape (far out, tiny) →
-                # mono glyph (zoomed in). BOTH run through the SDF sprite
-                # so the paint props apply at every zoom: icon-color tints
-                # with the per-type color from the tiles and icon-halo-*
-                # draws the white border. The regular (non-SDF) ``wd``
-                # primitive sprite is NOT usable here: its SVGs use
-                # fill="currentColor", which Martin rasterizes to black,
-                # and non-SDF icons ignore icon-color entirely (the black
-                # far-zoom icons bug). Below z9 the simpler primitive
-                # shape reads better at ~5px than the detailed mono
-                # glyph; from z9 up the mono glyph is the workhorse.
+                # One glyph at every zoom: the mono shape through the SDF
+                # sprite, so the paint props apply everywhere — icon-color
+                # tints it with the per-type color from the tiles, icon-halo-*
+                # draws the white border. No primitive band (owner decision
+                # 2026-12-07: the circles read as clutter next to the tinted
+                # glyphs). The regular (non-SDF) ``wd`` sprite is NOT usable
+                # here: its SVGs use fill="currentColor", which Martin
+                # rasterizes to black, and non-SDF icons ignore icon-color.
                 "icon-image": [
-                    "step",
-                    ["zoom"],
+                    "coalesce",
                     [
-                        "coalesce",
+                        "image",
                         [
-                            "image",
-                            [
-                                "concat",
-                                "wd-sdf:primitive/amenity.",
-                                ["get", "type_standard_identifier"],
-                            ],
+                            "concat",
+                            "wd-sdf:mono/amenity.",
+                            ["get", "type_standard_identifier"],
                         ],
-                        ["image", "wd-sdf:primitive/amenity.accommodation.unknown"],
-                        # Fallback to mono if primitive isn't served
-                        [
-                            "image",
-                            [
-                                "concat",
-                                "wd-sdf:mono/amenity.",
-                                ["get", "type_standard_identifier"],
-                            ],
-                        ],
-                        ["image", "wd-sdf:mono/amenity.accommodation.unknown"],
                     ],
-                    9,
-                    [
-                        "coalesce",
-                        [
-                            "image",
-                            [
-                                "concat",
-                                "wd-sdf:mono/amenity.",
-                                ["get", "type_standard_identifier"],
-                            ],
-                        ],
-                        ["image", "wd-sdf:mono/amenity.accommodation.unknown"],
-                        [
-                            "image",
-                            [
-                                "concat",
-                                "wd-sdf:primitive/amenity.",
-                                ["get", "type_standard_identifier"],
-                            ],
-                        ],
-                        ["image", "wd-sdf:primitive/amenity.accommodation.unknown"],
-                    ],
+                    ["image", "wd-sdf:mono/amenity.accommodation.unknown"],
                 ],
-                # 48px art. Far out: small (0.1–0.3 like the original).
-                # Zoomed in: the glyph fills the space (0.5–1.25).
                 "icon-size": [
                     "interpolate",
                     ["linear"],
                     ["zoom"],
                     7,
-                    ["*", 0.1, "{{huts.icon_scale}}"],
+                    ["*", 0.12, "{{huts.icon_scale}}"],
                     9,
-                    ["*", 0.3, "{{huts.icon_scale}}"],
+                    ["*", 0.22, "{{huts.icon_scale}}"],
                     11,
-                    ["*", 0.55, "{{huts.icon_scale}}"],
+                    ["*", 0.32, "{{huts.icon_scale}}"],
                     13,
-                    ["*", 0.75, "{{huts.icon_scale}}"],
+                    ["*", 0.4, "{{huts.icon_scale}}"],
                     16,
-                    ["*", 1.0, "{{huts.icon_scale}}"],
+                    ["*", 0.48, "{{huts.icon_scale}}"],
                     20,
-                    ["*", 1.25, "{{huts.icon_scale}}"],
+                    ["*", 0.56, "{{huts.icon_scale}}"],
                 ],
                 "visibility": "visible",
             },
@@ -592,17 +551,17 @@ HUTS_STYLE: dict[str, Any] = {
                     ["linear"],
                     ["zoom"],
                     7,
-                    0.5,
+                    0.35,
                     9,
-                    0.75,
+                    0.5,
                     11,
-                    1.0,
+                    0.7,
                     13,
-                    1.5,
+                    0.9,
                     16,
-                    2.0,
+                    1.2,
                     20,
-                    2.5,
+                    1.5,
                 ],
                 # No blur: the 0.15 fade made the border read as a soft
                 # translucent glow (and added to the SDF softness).
@@ -634,9 +593,9 @@ HUTS_STYLE: dict[str, Any] = {
                     ["linear"],
                     ["zoom"],
                     7,
-                    ["literal", [0, -6]],
+                    ["literal", [0, -5]],
                     20,
-                    ["literal", [0, -40]],
+                    ["literal", [0, -24]],
                 ],
             },
         },
@@ -817,12 +776,12 @@ _ACCOMMODATION_CLUSTER_FILTER = [">", ["get", "count"], 1]
 
 
 _AMENITY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
-    (7, 0.1),
-    (9, 0.3),
-    (11, 0.55),
-    (13, 0.75),
-    (16, 1.0),
-    (20, 1.25),
+    (7, 0.12),
+    (9, 0.22),
+    (11, 0.32),
+    (13, 0.4),
+    (16, 0.48),
+    (20, 0.56),
 ]
 
 #: Cluster nodes render the SAME per-kind icon as individuals, NO
@@ -928,12 +887,12 @@ def _size_ladder(stops: list[tuple[int, float]]) -> list[Any]:
 
 
 _AMENITY_HALO_STOPS: list[tuple[int, float]] = [
-    (7, 0.5),
-    (9, 0.75),
-    (11, 1.0),
-    (13, 1.5),
-    (16, 2.0),
-    (20, 2.5),
+    (7, 0.35),
+    (9, 0.5),
+    (11, 0.7),
+    (13, 0.9),
+    (16, 1.2),
+    (20, 1.5),
 ]
 _AMENITY_TEXT_SIZE_STOPS: list[tuple[int, float]] = [
     (11, 10),
@@ -978,52 +937,19 @@ def accommodations_style() -> dict[str, Any]:
     * z10+: raw icons + labels for every place (names from z11 via
       ``max_label_zoom``), icon ladder primitive → mono like the huts.
     """
+    # One glyph at every zoom — the mono shape, SDF-tinted with the
+    # category color; no primitive band (owner decision 2026-12-07).
     icon_ladder = [
-        "step",
-        ["zoom"],
+        "coalesce",
         [
-            "coalesce",
+            "image",
             [
-                "image",
-                [
-                    "concat",
-                    "wd-sdf-accommodations:primitive/amenity.",
-                    ["get", "category_identifier"],
-                ],
+                "concat",
+                "wd-sdf-accommodations:mono/amenity.",
+                ["get", "category_identifier"],
             ],
-            ["image", ACCOMMODATIONS_ICON_FALLBACK],
-            [
-                "image",
-                [
-                    "concat",
-                    "wd-sdf-accommodations:mono/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", ACCOMMODATIONS_ICON_FALLBACK],
         ],
-        9,
-        [
-            "coalesce",
-            [
-                "image",
-                [
-                    "concat",
-                    "wd-sdf-accommodations:mono/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", ACCOMMODATIONS_ICON_FALLBACK],
-            [
-                "image",
-                [
-                    "concat",
-                    "wd-sdf-accommodations:primitive/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", ACCOMMODATIONS_ICON_FALLBACK],
-        ],
+        ["image", ACCOMMODATIONS_ICON_FALLBACK],
     ]
 
     return {
@@ -1274,9 +1200,9 @@ def accommodations_style() -> dict[str, Any]:
                         ["linear"],
                         ["zoom"],
                         7,
-                        ["literal", [0, -6]],
+                        ["literal", [0, -5]],
                         20,
-                        ["literal", [0, -40]],
+                        ["literal", [0, -24]],
                     ],
                 },
             },
@@ -1600,7 +1526,9 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
 
 #: Absolute zoom ladders shared with the accommodations overlay — a
 #: marker is the same size at the same zoom whatever the overlay's
-#: floor (MapLibre clamps below the first stop).
+#: floor (MapLibre clamps below the first stop). Scaled down 2026-12-07
+#: (owner): the 48px art at ~0.3-0.5 — ~15px at z11, ~19px at z13, ~23px
+#: at z16 — instead of 26-48px, with the halo ladder below tracking it.
 
 
 def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
@@ -1609,8 +1537,7 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
     The accommodations overlay's visual grammar (see
     :func:`accommodations_style`), parameterized by the subtree's
     importance band: ``min_zoom`` (source + layers + catalog floor),
-    ``cluster_max_zoom`` (server clustering ceiling; the icon ladder
-    flips mono-first at its transition-zone end, ``cmz + 2``) and
+    ``cluster_max_zoom`` (server clustering ceiling) and
     ``max_label_zoom`` (names ride the tiles from there). No
     ``icon_scale`` parameter — the ladder is baked (see
     ``_work/261103_amenity_overlays.md``).
@@ -1619,7 +1546,6 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
     source_id = f"wd-{subtree}"
     sprite_id = f"wd-sdf-{subtree}"
     fallback = f"{sprite_id}:mono/amenity.{subtree}"
-    raw_floor = spec.cluster_max_zoom + 2
     count_filter: list[Any] = ["==", ["get", "count"], 1]
     cluster_filter: list[Any] = [">", ["get", "count"], 1]
 
@@ -1629,54 +1555,16 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
             flat.extend((zoom, size))
         return ["interpolate", ["linear"], ["zoom"], *flat]
 
+    # One glyph at every zoom — the mono shape, SDF-tinted with the
+    # kind's color; no primitive band (owner decision 2026-12-07).
     icon_ladder = [
-        "step",
-        ["zoom"],
+        "coalesce",
         [
-            "coalesce",
-            [
-                "image",
-                [
-                    "concat",
-                    f"{sprite_id}:primitive/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", fallback],
-            [
-                "image",
-                [
-                    "concat",
-                    f"{sprite_id}:mono/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", fallback],
+            "image",
+            ["concat", f"{sprite_id}:mono/amenity.", ["get", "category_identifier"]],
         ],
-        raw_floor,
-        [
-            "coalesce",
-            [
-                "image",
-                [
-                    "concat",
-                    f"{sprite_id}:mono/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", fallback],
-            [
-                "image",
-                [
-                    "concat",
-                    f"{sprite_id}:primitive/amenity.",
-                    ["get", "category_identifier"],
-                ],
-            ],
-            ["image", fallback],
-        ],
+        ["image", fallback],
     ]
-
     return {
         "version": 8,
         "name": subtree,
@@ -1901,9 +1789,9 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                         ["linear"],
                         ["zoom"],
                         7,
-                        ["literal", [0, -6]],
+                        ["literal", [0, -5]],
                         20,
-                        ["literal", [0, -40]],
+                        ["literal", [0, -24]],
                     ],
                 },
             },
@@ -2645,13 +2533,10 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
         TRANSPORT_ICON_FALLBACK,
         subset=False,
     )
-    full_primitive_image = _route_type_case(
-        {slug: TRANSPORT_PRIMITIVES[slug] for slug, _ in TRANSPORT_MODES},
-        TRANSPORT_PRIMITIVE_FALLBACK,
-        subset=False,
-    )
+    # No primitive band (owner decision 2026-12-07): the far-zoom band
+    # draws the same mode glyphs as the near bands, just smaller.
     icon_swaps = {
-        "transport-stops-primitives": full_primitive_image,
+        "transport-stops-primitives": full_icon_image,
         "transport-stops-icons-stations": full_icon_image,
         "transport-stops-icons": full_icon_image,
         "transport-stops-icons-detail": full_icon_image,
