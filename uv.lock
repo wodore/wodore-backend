@@ -1395,14 +1395,14 @@ wheels = [
 
 [[package]]
 name = "geojson-pydantic"
-version = "1.2.0"
+version = "2.2.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "pydantic" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8e/45/2aefc48622a54a050e0ba9a312e96e65ca77a277e2da1484460714afa0e5/geojson_pydantic-1.2.0.tar.gz", hash = "sha256:eb5c61d3106a28bc71c936ef4cb44f36025db314059217063fee87d82e50cc81", size = 9231, upload-time = "2024-12-19T19:33:23.903Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/38/0b/485bfbe208875af513831a4f91966fe504488ba45bbaa60ed39c23a077dc/geojson_pydantic-2.2.0.tar.gz", hash = "sha256:d9c28d672a754b8dcda27b4192aa9ef9638c373a8e960baa8dcf907a0c8b897c", size = 8205, upload-time = "2026-09-21T09:29:53.208Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/46/1d/302eada860ab11524af66c90943de586846f112581ababf104c69ceb6747/geojson_pydantic-1.2.0-py3-none-any.whl", hash = "sha256:30f469d05f7f73dcac5f995579209d1ae74a148c0724018fa9492675e05eebf6", size = 8743, upload-time = "2024-12-19T19:33:21.787Z" },
+    { url = "https://files.pythonhosted.org/packages/01/34/4b21a7796bf013bab15568ca83f1e2f90c0babbf8e59ecca7bf2e74adb8e/geojson_pydantic-2.2.0-py3-none-any.whl", hash = "sha256:5048d9519510ccaa7d1c1e6d8c04d790c59a365221a565288e03ec5ccae61f20", size = 9507, upload-time = "2026-09-21T09:29:51.921Z" },
 ]
 
 [[package]]
@@ -1595,7 +1595,7 @@ wheels = [
 [[package]]
 name = "hut-services"
 version = "0.5.1"
-source = { git = "https://github.com/wodore/hut-services?branch=main#3feb3f3b3da52b3a346ec538d7de762a690fa8d2" }
+source = { git = "https://github.com/wodore/hut-services?branch=main#4d61784e581f8520c2810143e2a1e8d27f15922e" }
 dependencies = [
     { name = "bs4" },
     { name = "dateparser" },
@@ -4365,7 +4365,7 @@ requires-dist = [
     { name = "django-unfold", specifier = "==0.112.*" },
     { name = "easydict", specifier = "==1.*" },
     { name = "fido2", specifier = ">=2.2.1" },
-    { name = "geojson-pydantic", specifier = "==1.*" },
+    { name = "geojson-pydantic", specifier = "==2.*" },
     { name = "gunicorn", specifier = "==27.*" },
     { name = "httpx", specifier = ">=0.25.0" },
     { name = "hut-services", git = "https://github.com/wodore/hut-services?branch=main" },
