@@ -66,8 +66,8 @@ UNFOLD: dict[str, Any] = {
     #    "redirect_after": lambda request: reverse_lazy("admin:APP_MODEL_changelist"),
     # },
     "STYLES": [
-        lambda request: static("/css/styles.css"),
-        lambda request: static("/css/dj_map.css"),
+        lambda request: static("css/styles.css"),
+        lambda request: static("css/dj_map.css"),
     ],
     # "SCRIPTS": [
     #    lambda request: static("js/script.js"),
