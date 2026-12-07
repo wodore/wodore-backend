@@ -1595,7 +1595,7 @@ wheels = [
 [[package]]
 name = "hut-services"
 version = "0.5.1"
-source = { git = "https://github.com/wodore/hut-services?branch=main#dc1310df186b297a0588d6bb00a0cd6a308d06f7" }
+source = { git = "https://github.com/wodore/hut-services?branch=main#d005f9a43d9240281b6027461baa469a2765534a" }
 dependencies = [
     { name = "bs4" },
     { name = "dateparser" },
@@ -1618,7 +1618,7 @@ dependencies = [
 [[package]]
 name = "hut-services-private"
 version = "0.5.0"
-source = { git = "ssh://git@github.com/wodore/hut-services-private?branch=main#c9c089703f1385210cb0144d210a53ea00326905" }
+source = { git = "ssh://git@github.com/wodore/hut-services-private?branch=main#119612689f2979330102cb811d0b829b088ded3d" }
 dependencies = [
     { name = "httpx" },
     { name = "hut-services" },
@@ -3266,14 +3266,14 @@ wheels = [
 
 [[package]]
 name = "python-slugify"
-version = "8.0.4"
+version = "9.2.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "text-unidecode" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/87/c7/5e1547c44e31da50a460df93af11a535ace568ef89d7a811069ead340c4a/python-slugify-8.0.4.tar.gz", hash = "sha256:59202371d1d05b54a9e7720c5e038f928f45daaffe41dd10822f3907b937c856", size = 10921, upload-time = "2024-02-08T18:32:45.488Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/1a/79/e372831f1d0f467731876d01ce3ed7caa4377cc63ade39104ad655e2c116/python_slugify-9.2.1.tar.gz", hash = "sha256:6fc4952279d6f757f4d1a3f4818a2a712d17aeaa38e5123a44bda56df81fe37c", size = 69991, upload-time = "2026-12-07T14:00:40.036Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/a4/62/02da182e544a51a5c3ccf4b03ab79df279f9c60c5e82d5e8bec7ca26ac11/python_slugify-8.0.4-py2.py3-none-any.whl", hash = "sha256:276540b79961052b66b7d116620b36518847f52d5fd9e3a70164fc8c50faa6b8", size = 10051, upload-time = "2024-02-08T18:32:43.911Z" },
+    { url = "https://files.pythonhosted.org/packages/97/c1/0ccb7dcc3c1101c9b08fff8b82997010dc1a7356755092e7e5142079adfe/python_slugify-9.2.1-py3-none-any.whl", hash = "sha256:e8632a79ae1acda22ce0fc0d57e996dcd996fcb8fab6e4bfdf94c60ad7bfa0d8", size = 17558, upload-time = "2026-12-07T14:00:38.991Z" },
 ]
 
 [[package]]
@@ -4386,7 +4386,7 @@ requires-dist = [
     { name = "pyjwt", specifier = "==2.*" },
     { name = "python-benedict", specifier = "==0.41.*" },
     { name = "python-decouple", specifier = "==3.*" },
-    { name = "python-slugify", specifier = "==8.*" },
+    { name = "python-slugify", specifier = "==9.*" },
     { name = "pyyaml", specifier = "==6.*" },
     { name = "requests", specifier = "==2.*" },
     { name = "rich", specifier = "==15.*" },
