@@ -25,7 +25,7 @@ dependencies = [
   "whitenoise[brotli]==6.*",   # https://pypi.org/project/whitenoise/
   "gunicorn==27.*",            # https://pypi.org/project/gunicorn/
   "python-decouple==3.*",      # https://pypi.org/project/python-decouple/
-  "structlog==25.*",           # https://pypi.org/project/structlog/
+  "structlog==26.*",           # https://pypi.org/project/structlog/
   "django-colorfield==0.14.*", # https://pypi.org/project/django-colorfield/
   "pillow==13.*",              # https://pypi.org/project/Pillow/
   "django-model-utils==5.*",   # https://pypi.org/project/django-model-utils/
@@ -43,7 +43,7 @@ dependencies = [
   "python-benedict==0.41.*",               # https://pypi.org/project/python-benedict/
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==9.*",                         # https://pypi.org/project/deepdiff/
-  "django-countries==8.*",                 # https://pypi.org/project/django-countries/
+  "django-countries==9.*",                 # https://pypi.org/project/django-countries/
   "django-jsonsuit==0.5.*",                # https://pypi.org/project/django-jsonsuit/
   "jinja2==3.*",                           # https://pypi.org/project/Jinja2/
   "easydict==1.*",                         # https://pypi.org/project/easydict/
@@ -52,7 +52,7 @@ dependencies = [
   "mozilla-django-oidc==5.*",              # https://pypi.org/project/mozilla-django-oidc/
   "authlib==1.*",                          # https://pypi.org/project/authlib/
   "django-cleanup==9.*",                   # https://pypi.org/project/django-cleanup/
-  "rich==14.*",                            # https://pypi.org/project/rich/
+  "rich==15.*",                            # https://pypi.org/project/rich/
   "tzdata>=2025.3",                        # https://pypi.org/project/tzdata/
   "click==8.*",                            # https://pypi.org/project/click/
   "pyyaml==6.*",                           # https://pypi.org/project/PyYAML/
@@ -114,7 +114,7 @@ dev = [
   "django-stubs==6.*",             # https://pypi.org/project/django-stubs/ — type vocabulary for pyrefly's Django ORM inference (runtime half = django-stubs-ext, a prod dep)
   "pytest>=8,<10",                   # https://pypi.org/project/pytest/
   "pytest-django==4.*",            # 3 https://pypi.org/project/pytest-django/
-  "pytest-randomly==3.*",          # https://pypi.org/project/pytest-randomly/
+  "pytest-randomly==5.*",          # https://pypi.org/project/pytest-randomly/
   "django-test-migrations==1.*",   # https://pypi.org/project/django-test-migrations/
   "hypothesis==6.*",               # https://pypi.org/project/hypothesis/
   "pyrefly==1.5.2",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
@@ -125,8 +125,8 @@ dev = [
   "icecream==2.*",                 # https://pypi.org/project/icecream/
   "faker==40.*",                   # https://pypi.org/project/faker/
   "factory_boy==3.*",              # https://pypi.org/project/factory_boy/
-  "invoke==2.*",                   # https://pypi.org/project/invoke/
-  "environs>=13.0.0",              # https://pypi.org/project/environs/
+  "invoke==3.*",                   # https://pypi.org/project/invoke/
+  "environs>=15.0.0,<16",              # https://pypi.org/project/environs/
   "humanize==4.*",                 # https://pypi.org/project/humanize/
   "python-on-whales==0.*",         # https://pypi.org/project/python-on-whales/
   "git-cliff==2.*",                # https://pypi.org/project/git-cliff/
