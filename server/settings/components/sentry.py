@@ -34,12 +34,15 @@ import re
 from collections.abc import Callable
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as pkg_version
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import sentry_sdk
 from decouple import config
 from sentry_sdk.integrations.asyncio import AsyncioIntegration
 from sentry_sdk.integrations.logging import LoggingIntegration
+
+if TYPE_CHECKING:
+    from sentry_sdk._types import DataCollectionUserOptions, SpanJSON
 
 # k8s probes must never create trace transactions (sentry-sdk 2.72 has no
 # `ignore_transactions` option — a small traces_sampler is the supported
@@ -192,7 +195,7 @@ def _is_current_thread_executor_noise(event: dict[str, Any]) -> bool:
     return False
 
 
-def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] | None:
+def _before_send(event: dict[str, Any], _hint: dict[str, Any]) -> dict[str, Any] | None:
     """Sentry init hook: error events."""
     if _is_shielded_cancel_noise(event):
         return None  # client aborted the request; not actionable
@@ -201,13 +204,36 @@ def _before_send(event: dict[str, Any], hint: dict[str, Any]) -> dict[str, Any] 
     return _stamp_app_version(event)
 
 
-def _before_send_transaction(
-    event: dict[str, Any], hint: dict[str, Any]
-) -> dict[str, Any]:
-    """Sentry init hook: transaction events (spec: every event carries
+def _before_send_span(span: "SpanJSON", _hint: dict[str, Any]) -> "SpanJSON":
+    """Sentry init hook: spans (spec: every trace item carries
     release/environment/app_version — release and environment come from
-    init options, the tag from here)."""
-    return _stamp_app_version(event)
+    init options, the attribute from here). sentry-sdk 3.0 streams spans
+    instead of transactions and hands hooks the span's JSON; only ``name``
+    and ``attributes`` changes are applied, dropping is ``ignore_spans``' job
+    (health checks are already excluded by the sampler)."""
+    if _APP_VERSION:
+        span.setdefault("attributes", {})["app_version"] = _APP_VERSION
+    return span
+
+
+#: sentry-sdk 3.0 replaced the flat ``send_default_pii=False`` with the
+#: fine-grained ``data_collection`` option, whose *defaults collect more*
+#: (user identity, HTTP bodies, file paths). This is the migration guide's
+#: drop-in for the old ``send_default_pii=False`` behaviour: nothing
+#: user-identifying, no request/response bodies, no query parameters.
+_PII_TERMS = ["forwarded", "-ip", "remote-", "via", "-user"]
+_DATA_COLLECTION_OFF: "DataCollectionUserOptions" = {
+    "user_info": False,
+    "http_bodies": [],
+    "graphql": {"document": False, "variables": False},
+    "gen_ai": {"inputs": False, "outputs": False},
+    "mcp": {"inputs": False, "outputs": False},
+    "database_query_data": False,
+    "queues": False,
+    "http_headers": {"request": {"mode": "denylist", "terms": _PII_TERMS}},
+    "cookies": {"mode": "denylist", "terms": _PII_TERMS},
+    "url_query_params": {"mode": "denylist", "terms": _PII_TERMS},
+}
 
 
 def _traces_sampler(rate: float) -> Callable[[dict[str, Any]], float]:
@@ -250,12 +276,16 @@ def _init_error_tracking() -> None:
             default=os.environ.get("DJANGO_ENV", "development"),
         ),
         # GDPR-safe: no user identities, IPs, cookies or request bodies.
-        send_default_pii=False,
+        data_collection=_DATA_COLLECTION_OFF,
         integrations=[
-            # Same thresholds as the defaults; explicit for visibility.
+            # Same thresholds as before; explicit for visibility. 3.0 renamed
+            # the breadcrumb level to ``breadcrumb_level`` and made ``level``
+            # the *Sentry Logs* threshold (off by default in 2.x) — ``None``
+            # keeps logs off Sentry's Logs product.
             LoggingIntegration(
-                level=logging.INFO,  # breadcrumbs
+                breadcrumb_level=logging.INFO,  # breadcrumbs
                 event_level=logging.ERROR,  # error events from logger.error+
+                level=None,  # no "Sentry Logs" (unchanged from 2.x behaviour)
             ),
             # Not auto-enabled; needed for the ASGI runtime
             # (ASGI_ENABLED=1 / uvicorn workers).
@@ -263,7 +293,7 @@ def _init_error_tracking() -> None:
         ],
         traces_sampler=_traces_sampler(rate),
         before_send=_before_send,  # type: ignore  # sentry-sdk before_send stubs too narrow
-        before_send_transaction=_before_send_transaction,  # type: ignore  # ditto
+        before_send_span=_before_send_span,
     )
 
 
