@@ -112,7 +112,7 @@ dev = [
   "flake8-logging-format==2024.*", # https://pypi.org/project/flake8-logging-format/
   "nitpick==0.38.*",               # https://pypi.org/project/nitpick/
   "doc8==1.*",                     # https://pypi.org/project/doc8/
-  "pytest==8.*",                   # https://pypi.org/project/pytest/
+  "pytest>=8,<10",                   # https://pypi.org/project/pytest/
   "pytest-django==4.*",            # 3 https://pypi.org/project/pytest-django/
   "pytest-cov==6.*",               # https://pypi.org/project/pytest-cov/
   "django-coverage-plugin==3.*",   # https://pypi.org/project/django-coverage-plugin/
