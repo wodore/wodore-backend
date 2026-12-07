@@ -43,7 +43,7 @@ dependencies = [
   "python-benedict==0.41.*",               # https://pypi.org/project/python-benedict/
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==9.*",                         # https://pypi.org/project/deepdiff/
-  "django-countries==8.*",                 # https://pypi.org/project/django-countries/
+  "django-countries==9.*",                 # https://pypi.org/project/django-countries/
   "django-jsonsuit==0.5.*",                # https://pypi.org/project/django-jsonsuit/
   "jinja2==3.*",                           # https://pypi.org/project/Jinja2/
   "easydict==1.*",                         # https://pypi.org/project/easydict/
