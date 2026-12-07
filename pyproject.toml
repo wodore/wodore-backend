@@ -114,7 +114,7 @@ dev = [
   "django-stubs==6.*",             # https://pypi.org/project/django-stubs/ — type vocabulary for pyrefly's Django ORM inference (runtime half = django-stubs-ext, a prod dep)
   "pytest>=8,<10",                   # https://pypi.org/project/pytest/
   "pytest-django==4.*",            # 3 https://pypi.org/project/pytest-django/
-  "pytest-randomly==3.*",          # https://pypi.org/project/pytest-randomly/
+  "pytest-randomly==5.*",          # https://pypi.org/project/pytest-randomly/
   "django-test-migrations==1.*",   # https://pypi.org/project/django-test-migrations/
   "hypothesis==6.*",               # https://pypi.org/project/hypothesis/
   "pyrefly==1.5.2",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
