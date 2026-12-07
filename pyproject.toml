@@ -106,47 +106,28 @@ dev = [
   "django-migration-linter==5.*",  # https://pypi.org/project/django-migration-linter/
   "django-extra-checks==0.*",      # https://pypi.org/project/django-extra-checks/
   "django-stubs==6.*",             # https://pypi.org/project/django-stubs/ — type vocabulary for pyrefly's Django ORM inference (runtime half = django-stubs-ext, a prod dep)
-  "wemake-python-styleguide==1.*", # https://pypi.org/project/wemake-python-styleguide/
-  "flake8-pytest-style==2.*",      # https://pypi.org/project/flake8-pytest-style/
-  "flake8-django==1.*",            # https://pypi.org/project/flake8-django/
-  "flake8-logging-format==2024.*", # https://pypi.org/project/flake8-logging-format/
-  "nitpick==0.38.*",               # https://pypi.org/project/nitpick/
-  "doc8==1.*",                     # https://pypi.org/project/doc8/
   "pytest>=8,<10",                   # https://pypi.org/project/pytest/
   "pytest-django==4.*",            # 3 https://pypi.org/project/pytest-django/
-  "pytest-cov==6.*",               # https://pypi.org/project/pytest-cov/
-  "django-coverage-plugin==3.*",   # https://pypi.org/project/django-coverage-plugin/
   "pytest-randomly==3.*",          # https://pypi.org/project/pytest-randomly/
-  "pytest-timeout==2.*",           # https://pypi.org/project/pytest-timeout/
   "django-test-migrations==1.*",   # https://pypi.org/project/django-test-migrations/
   "hypothesis==6.*",               # https://pypi.org/project/hypothesis/
   "pyrefly==1.4.0",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
   "types-requests==2.*",           # https://pypi.org/project/types-requests/
   "typing-extensions==4.*",        # https://pypi.org/project/typing-extensions/
-  "black>=24.10",
   "ruff>=0.16.8",
-  "yamllint==1.*",                 # https://pypi.org/project/yamllint/
-  "safety==3.*",                   # https://pypi.org/project/safety/
-  "dotenv-linter==0.9.*",          # https://pypi.org/project/dotenv-linter/
-  "polint==0.5.*",                 # https://pypi.org/project/polint/
   "dennis==1.*",                   # https://pypi.org/project/dennis/
-  "dump-env==1.*",                 # https://pypi.org/project/dump-env/
   #"ipython==8.*", # https://pypi.org/project/ipython/
   "icecream==2.*",                 # https://pypi.org/project/icecream/
   "faker==33.*",                   # https://pypi.org/project/faker/
   "factory_boy==3.*",              # https://pypi.org/project/factory_boy/
-  "pyparsing==3.*",                # https://pypi.org/project/pyparsing/
-  "pydot==3.*",                    # https://pypi.org/project/pydot/
-  "werkzeug==3.*",                 # https://pypi.org/project/werkzeug/
-  "locust==2.*",                   # https://pypi.org/project/locust/
   "invoke==2.*",                   # https://pypi.org/project/invoke/
   "environs>=13.0.0",              # https://pypi.org/project/environs/
   "humanize==4.*",                 # https://pypi.org/project/humanize/
   "python-on-whales==0.*",         # https://pypi.org/project/python-on-whales/
   "git-cliff==2.*",                # https://pypi.org/project/git-cliff/
   "pre-commit==4.*",               # https://pypi.org/project/pre-commit/
+  "deptry==0.*",                   # https://pypi.org/project/deptry/ # unused/missing imports: `inv deps`
   "bump2version>=1.0.1",           # https://pypi.org/project/bump2version/
-  "mkdocs-autoapi>=0.3.2",
   "mkdocs-click>=0.8.1",
   "mkdocs-gen-files>=0.5.0",
   "mkdocs-literate-nav>=0.6.1",
@@ -194,9 +175,6 @@ markers = [
 [tool.docker]
 registry = "ghcr.io/wodore"
 
-[tool.black]
-line-length = 120
-target-version = ["py38", "py39", "py310", "py311", "py312"]
 
 [tool.ruff.lint.isort]
 section-order = [
@@ -314,35 +292,61 @@ extend-select = ["ASYNC", "DTZ"]
 
 #isort.required-imports = ["from __future__ import annotations"]
 
-[tool.coverage.report]
-exclude_lines = ["if TYPE_CHECKING:", "if typing\\.TYPE_CHECKING:"]
-[tool.coverage.html]
-show_contexts = true
-
-[tool.coverage.run]
-branch = true
-# `parallel` will cause each tox env to put data into a different file, so that we can combine them later
-parallel = true
-source = ["pytest_store", "tests"]
-dynamic_context = "test_function"
-
-[tool.coverage.paths]
-# treat these directories as the same when combining
-# the first item is going to be the canonical dir
-source = ["src/pytest_store", ".tox/*/lib/python*/site-packages/pytest_store"]
 
 [tool.deptry.per_rule_ignores]
+# deptry rules: DEP001 = imported but undeclared, DEP002 = declared but not
+# imported, DEP003 = imported but only a transitive dependency, DEP004 =
+# runtime import of a dev dependency.
+#
+# DEP002: used without an import — INSTALLED_APPS / middleware / storage /
+# hasher strings, server commands, data-only packages and plugins that
+# pytest / mkdocs / allauth load themselves.
+DEP002 = [
+  "argon2-cffi",                #PASSWORD_HASHERS string (auth_local.py)
+  "django-cors-headers",        #INSTALLED_APPS + middleware string
+  "django-cleanup",             #INSTALLED_APPS string
+  "django-countries",           #INSTALLED_APPS string
+  "django-extensions",          #INSTALLED_APPS string (management commands, template tags)
+  "django-http-referrer-policy",   #middleware string
+  "django-jsoneditor",          #INSTALLED_APPS ("jsoneditor") + widget string
+  "django-jsonsuit",            #widget / template strings
+  "django-permissions-policy",  #middleware string
+  "django-storages",            #STORAGES / DEFAULT_FILE_STORAGE backend strings
+  "fido2",                      #django-allauth passkeys import it when enabled
+  "gunicorn",                   #docker/django/start.sh command
+  "tzdata",                     #zoneinfo data on slim images
+  "uvicorn",                    #ASGI runtime of gunicorn's uvicorn worker
+  "uvicorn-worker",             #worker class in docker/django/start.sh
+  "whitenoise",                 #INSTALLED_APPS + middleware strings
+  "allure-pytest",              #pytest plugin (--alluredir in CI)
+  "bump2version",               #inv release (CLI)
+  "deptry",                     #inv deps (CLI)
+  "git-cliff",                  #inv release / changelog (CLI)
+  "mkdocs-click",               #mkdocs.yml plugin
+  "mkdocs-literate-nav",        #mkdocs.yml plugin
+  "mkdocs-material",            #mkdocs.yml theme (material) + blog/tags plugins
+  "mkdocs-open-in-new-tab",     #mkdocs.yml plugin
+  "mkdocs-section-index",       #mkdocs.yml plugin
+  "neoteroi-mkdocs",            #mkdocs.yml plugin (neoteroi.mkdocsoad)
+  "pre-commit",                 #inv lint (CLI)
+  "pytest-django",              #pytest plugin
+  "pytest-randomly",            #pytest plugin
+  "pyrefly",                    #inv check.types (CLI)
+  "ruff",                       #inv fix + pre-commit (CLI)
+  "termynal",                   #mkdocs.yml plugin
+]
+DEP003 = ["tomli"]        #server/apps/utils/api.py: Python < 3.11 fallback import, never taken on 3.12+
 DEP004 = [
-  "toml",
-  "rich",
-  "invoke",
-  "environs",
-  "humanize",
-  "python_on_whales",
-  "mkdocs_gen_files",
-] # only in dev
-DEP003 = ["server"] # transitive dependencies
-
+  "debug_toolbar",   #development settings
+  "environs",        #tasks/
+  "humanize",        #tasks/
+  "icecream",        #server/__init__.py: optional pretty tracebacks, guarded by try/except
+  "invoke",          #tasks/
+  "mkdocs_gen_files",   #tasks/ (docs)
+  "faker",           #demo / seeding management command (server/apps/contacts)
+  "pytest",          #in-app test modules (server/apps/*/tests.py)
+  "python_on_whales",   #tasks/ (docker)
+]
 
 [tool.pyrefly]
 # One engine for CLI, CI and editor LSP — see openspec change `pyrefly-type-checking`.

@@ -86,7 +86,7 @@ fi
 # Start the app server (gunicorn; WSGI default, uvicorn ASGI when
 # ASGI_ENABLED=1 — the app module and worker class live in the config):
 # Docs: https://gunicorn.org/en/stable/settings.html
-# Make sure it is in sync with `docker/django/ci.sh` check.
+# CI (`.github/workflows/main.yml`) starts the image the same way (ASGI_ENABLED=1).
 # PATH lookup (not the template's /usr/local/bin absolute): the uv venv
 # installs gunicorn into /code/.venv/bin, which is on PATH via ENV.
 exec gunicorn \
