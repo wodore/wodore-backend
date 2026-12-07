@@ -217,7 +217,7 @@ class TestMergeBothExist:
         # parent default + license re-pointed
         assert _accommodation().default.pk == self.restaurant.pk  # type: ignore[union-attr]  # SET_NULL FK: None after deletion
         self.license.refresh_from_db()
-        assert self.license.category_id == self.restaurant.pk
+        assert self.license.category_id == self.restaurant.pk  # pyrefly: ignore[missing-attribute]  # FK `<name>_id` (inference gap on this field)
 
         # kind re-pointed (no silent SET_NULL)
         self.place.refresh_from_db()

@@ -5,7 +5,7 @@ OpenSpec change: ``geoplace-parties`` (ISO 19115-1 ``CI_Party`` +
 the semantics via ``GeoPlaceParty`` role categories (``role.*``).
 """
 
-from typing import Any, override
+from typing import TYPE_CHECKING, Any, override
 
 from modeltrans.fields import TranslationField
 
@@ -18,6 +18,9 @@ from server.apps.external_links.models import ReviewStatus
 from server.core.managers import BaseMutlilingualManager
 from server.core.models import TimeStampedModel
 from server.core.utils import mint_short_slug
+
+if TYPE_CHECKING:
+    from django.db.models.fields.related_descriptors import RelatedManager
 
 from ._party_link import PartyLink
 
@@ -33,6 +36,10 @@ class Party(TimeStampedModel):
 
     i18n = TranslationField(fields=("name", "note"))
     objects = BaseMutlilingualManager()
+
+    # Reverse relation to `PartyLink` (explicit for type checkers without the
+    # django-stubs mypy plugin, which cannot infer `related_name` managers).
+    link_associations: "RelatedManager[PartyLink]"
 
     slug = models.SlugField(
         unique=True,

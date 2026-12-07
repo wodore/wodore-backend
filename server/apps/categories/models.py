@@ -59,6 +59,11 @@ class Category(ComputedFieldsModel, TimeStampedModel):
     i18n = TranslationField(fields=("name", "description"))
     objects = CategoryManager()
 
+    # Queryset annotations (not columns): `place_count` (categories API),
+    # `child_count` (basemaps map_seed).
+    place_count: int
+    child_count: int
+
     # Identification
     slug = models.SlugField(
         max_length=50,

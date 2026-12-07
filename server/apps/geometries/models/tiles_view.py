@@ -299,7 +299,9 @@ class GeoPlacesForTilesView(PostgresViewModel):
         db_table = "geoplaces_for_tiles"
 
     # Custom manager with helper methods
-    objects = GeoPlacesForTilesViewManager()  # pyrefly: ignore[missing-override-decorator]  # @override cannot decorate class-body assignments; Django manager idiom
+    objects = (
+        GeoPlacesForTilesViewManager()
+    )  # @override cannot decorate class-body assignments; Django manager idiom
 
     class ViewMeta:
         """

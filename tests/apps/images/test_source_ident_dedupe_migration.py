@@ -32,6 +32,8 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pytest_django.plugin import DjangoDbBlocker
 
+from tests.helpers import not_none
+
 from server.apps.geometries.models import GeoPlace, GeoPlaceImageAssociation
 from server.apps.huts.models import Hut, HutImageAssociation
 from server.apps.images.models import Image, ImageTag
@@ -241,7 +243,7 @@ class TestPinningWithLegacyTwins:
         assert stats.created == 0
         assert stats.updated == 1  # canonical (oldest) row refreshed — no crash
         older.refresh_from_db()
-        assert older.image_meta["provider_score"] == 80
+        assert not_none(older.image_meta)["provider_score"] == 80
         # The association stays a single link on the canonical row.
         assert HutImageAssociation.objects.filter(hut=hut).count() == 1
         assert HutImageAssociation.objects.get(hut=hut).image_id == older.id

@@ -9,6 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from tests.helpers import not_none
+
 from django.core.management import call_command
 
 from server.apps.categories.models import Category
@@ -91,19 +93,21 @@ class TestFullImport:
         assert icon.unicode == "26FA"
         assert icon.name == "tent"
         # CLDR subgroup reference, group one join up (design D4).
-        assert icon.category.slug == "place-other"
-        assert icon.category.parent.slug == "travel-places"
-        assert icon.category.parent.parent.slug == "emoji"
+        category = not_none(icon.category)
+        assert category.slug == "place-other"
+        parent = not_none(category.parent)
+        assert parent.slug == "travel-places"
+        assert not_none(parent.parent).slug == "emoji"
         # 3 styles per fluent icon: detailed/simple/mono (design D1).
         assert set(
             Symbol.objects.filter(slug="fluent-emoji-tent").values_list(
                 "style", flat=True
             )
         ) == {"color", "primitive", "mono"}
-        assert icon.symbol_color.style == "color"
-        assert icon.symbol_primitive.style == "primitive"
-        assert icon.symbol_mono.style == "mono"
-        assert icon.symbol_color.svg_file
+        assert not_none(icon.symbol_color).style == "color"
+        assert not_none(icon.symbol_primitive).style == "primitive"
+        assert not_none(icon.symbol_mono).style == "mono"
+        assert not_none(icon.symbol_color).svg_file
 
     def test_fe0f_stripped_hexcode_join(self):
         """emojibase '2764-FE0F' joins fluent metadata '2764'."""
@@ -177,7 +181,7 @@ class TestFullImport:
         subgroup = Category.objects.get(slug="place-other", parent=group)
         assert subgroup.i18n["name_de"] == "andere Orte"
         # Root has no parent; icons point at subgroups only.
-        assert group.parent.slug == "emoji"
+        assert not_none(group.parent).slug == "emoji"
         assert Category.objects.filter(slug="emoji", parent=None).count() == 1
 
 
@@ -193,9 +197,11 @@ class TestFlagImports:
         icon = Icon.objects.get(pack__slug="noto-emoji", slug="flag-switzerland")
         assert icon.unicode == "1F1E8-1F1ED"
         assert icon.name == "flag: Switzerland"
-        assert icon.category.slug == "country-flag"
-        assert icon.category.parent.slug == "flags"
-        assert icon.category.parent.parent.slug == "emoji"
+        category = not_none(icon.category)
+        assert category.slug == "country-flag"
+        parent = not_none(category.parent)
+        assert parent.slug == "flags"
+        assert not_none(parent.parent).slug == "emoji"
         assert set(
             Symbol.objects.filter(slug="noto-emoji-flag-switzerland").values_list(
                 "style", flat=True
@@ -206,7 +212,7 @@ class TestFlagImports:
         """England joins via its tag-sequence hexcode."""
         icon = Icon.objects.get(pack__slug="circle-flags", slug="flag-england")
         assert icon.unicode == "1F3F4-E0067-E0062-E0065-E006E-E0067-E007F"
-        assert icon.category.slug == "subdivision-flag"
+        assert not_none(icon.category).slug == "subdivision-flag"
 
     def test_flag_icons_ratio_variants(self):
         """4:3 and 1:1 are separate simple icons (square-suffixed slug)."""
@@ -222,7 +228,7 @@ class TestFlagImports:
                     "style", flat=True
                 )
             ) == {"primitive"}
-            assert icon.symbol_primitive.svg_file
+            assert not_none(icon.symbol_primitive).svg_file
             assert icon.symbol_color is None
 
     def test_circle_flags_single_style(self):
@@ -232,7 +238,7 @@ class TestFlagImports:
                 "style", flat=True
             )
         ) == {"primitive"}
-        assert icon.symbol_primitive.svg_file
+        assert not_none(icon.symbol_primitive).svg_file
         assert icon.symbol_color is None
 
     def test_flag_packs_orgs_and_shared_license(self):

@@ -5,6 +5,8 @@ source URL, mark the serving mode, and offer the one-click "Download raw"
 localization (spec: external-image-pinning, admin wiring).
 """
 
+from typing import Any
+
 import pytest
 from pytest_django import Settings
 
@@ -353,7 +355,7 @@ class TestServingCell:
         license_obj, _ = License.objects.get_or_create(
             slug="cc-by-sa-4-0", defaults={"no_publication": False}
         )
-        kwargs = dict(
+        kwargs: dict[str, Any] = dict(
             source_url_raw=RAW,
             license=license_obj,
         )

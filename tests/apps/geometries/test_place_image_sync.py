@@ -12,6 +12,8 @@ from typing import Any
 import pytest
 from pytest_django import Settings
 
+from tests.helpers import not_none
+
 from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.test import override_settings
@@ -150,7 +152,7 @@ class TestRunAsyncReleaseDb:
         result.author = "x" * 300
         pin_place_images(hut, [result])
         image = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
-        assert len(image.author) == 255
+        assert len(not_none(image.author)) == 255
 
     def test_source_url_over_old_column_length_pins(self, hut: Hut):
         """URLs longer than the old varchar(500) must not abort the run.
@@ -164,8 +166,9 @@ class TestRunAsyncReleaseDb:
         result = _result(score=50, url=long_url)
         pin_place_images(hut, [result])
         image = Image.objects.get(source_ident="wikicommons:File:Test.jpg")
-        assert image.source_url_raw.startswith("https://upload.wikimedia.org/")
-        assert len(image.source_url_raw) > 500
+        source_url = not_none(image.source_url_raw)
+        assert source_url.startswith("https://upload.wikimedia.org/")
+        assert len(source_url) > 500
 
     def test_sync_pins_geoplace(
         self, seed_data: dict[str, int], monkeypatch: pytest.MonkeyPatch
