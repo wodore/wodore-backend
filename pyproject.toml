@@ -109,7 +109,7 @@ svg-to-mono = "scripts.svg_to_mono:svg_to_mono"
 dev = [
   "django-debug-toolbar==8.*",     # https://pypi.org/project/django-debug-toolbar/
   "django-querycount==0.8.*",      # https://pypi.org/project/django-querycount/
-  "django-migration-linter==5.*",  # https://pypi.org/project/django-migration-linter/
+  "django-migration-linter==7.*",  # https://pypi.org/project/django-migration-linter/
   "django-extra-checks==0.*",      # https://pypi.org/project/django-extra-checks/
   "django-stubs==6.*",             # https://pypi.org/project/django-stubs/ — type vocabulary for pyrefly's Django ORM inference (runtime half = django-stubs-ext, a prod dep)
   "pytest>=8,<10",                   # https://pypi.org/project/pytest/
