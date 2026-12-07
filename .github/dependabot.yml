@@ -10,15 +10,16 @@ version: 2
 registries:
   # `uv lock` has to resolve every [tool.uv.sources] entry and
   # hut-services-private is a private Git repository. Dependabot only sees the
-  # repository it runs on, so without this credential every update died with
-  # `git_dependencies_not_reachable` (and no security update either). uv fetches
-  # the ssh:// source over HTTPS and asks the Git credential helper, which
-  # Dependabot seeds from this registry.
+  # repository it runs on, so without this credential every uv update died with
+  # `git_dependencies_not_reachable`. uv fetches the ssh:// source over HTTPS
+  # and asks the Git credential helper, which Dependabot seeds from here.
   #
   # HUT_SERVICES_PRIVATE_TOKEN is a Dependabot secret (Settings → Secrets and
   # variables → Dependabot): a fine-grained token with "Contents: Read-only" on
   # wodore/hut-services-private. With a token as password the username is
-  # arbitrary.
+  # arbitrary. Never reference a secret that does not exist: Dependabot then
+  # aborts every uv job with `422 Secret Not Found`, including the
+  # dependency-graph refresh that closes fixed alerts.
   github:
     type: git
     url: https://github.com
@@ -65,6 +66,12 @@ updates:
         versions: [">=0.17"]
       - dependency-name: "xmltodict"
         versions: [">=0.14"]
+      # Every flake8-django release after 1.1.1 caps flake8 below what
+      # wemake-python-styleguide 1.9 needs (1.1.4: <5, 1.1.5: <6, 1.2-1.4: <7;
+      # wemake needs >=7.1): uv cannot resolve them, so without this rule the
+      # uv job fails every week.
+      - dependency-name: "flake8-django"
+        versions: [">1.1.1"]
 
   # Node: package.json + yarn.lock (Tailwind CSS CLI for the admin styles,
   # yarn 1 via the `packageManager` field)
