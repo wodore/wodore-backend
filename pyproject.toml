@@ -23,7 +23,6 @@ dependencies = [
   "django-http-referrer-policy==1.*", # https://pypi.org/project/django-http-referrer-policy/
   "django-permissions-policy==4.*",   # https://pypi.org/project/django-permissions-policy/
   "whitenoise[brotli]==6.*",   # https://pypi.org/project/whitenoise/
-  "psycopg2-binary==2.*",      # https://pypi.org/project/psycopg2-binary/
   "gunicorn==25.*",            # https://pypi.org/project/gunicorn/
   "python-decouple==3.*",      # https://pypi.org/project/python-decouple/
   "structlog==25.*",           # https://pypi.org/project/structlog/
@@ -42,20 +41,16 @@ dependencies = [
   "django-admin-runner[django-q2,unfold]", # https://github.com/burgdev/django-admin-runner
   "msgspec==0.23.*",                       # https://pypi.org/project/msgspec/
   "python-benedict==0.41.*",               # https://pypi.org/project/python-benedict/
-  "asyncify==0.13.*",                      # https://pypi.org/project/asyncify/ # 0.12 needs python > 3.11
   "geojson-pydantic==1.*",                 # https://pypi.org/project/geojson-pydantic/
   "deepdiff==8.*",                         # https://pypi.org/project/deepdiff/
   "django-countries==8.*",                 # https://pypi.org/project/django-countries/
-  "unidecode==1.*",                        # https://pypi.org/project/unidecode/
   "django-jsonsuit==0.5.*",                # https://pypi.org/project/django-jsonsuit/
   "jinja2==3.*",                           # https://pypi.org/project/Jinja2/
   "easydict==1.*",                         # https://pypi.org/project/easydict/
-  "xmltodict>=0.13.0,<0.14.0",             # https://pypi.org/project/xmltodict/
   "dickens==2.*",                          # https://pypi.org/project/dickens/
   "psycopg[pool]==3.*",                          # https://pypi.org/project/psycopg/
   "mozilla-django-oidc==5.*",              # https://pypi.org/project/mozilla-django-oidc/
   "authlib==1.*",                          # https://pypi.org/project/authlib/
-  "load-dotenv==0.1.*",                    # https://pypi.org/project/load-dotenv/
   "django-cleanup==9.*",                   # https://pypi.org/project/django-cleanup/
   "rich==14.*",                            # https://pypi.org/project/rich/
   "tzdata>=2025.3",                        # https://pypi.org/project/tzdata/
@@ -66,11 +61,22 @@ dependencies = [
   "django-storages[s3]>=1.14.6",
   "django-pgtrigger>=4.17.0",
   "django-postgres-extra>=2.0.9", # currently djano6 fork used: https://github.com/armonge/django-postgres-extra/tree/feat/django-6
-  "svgutils>=0.3.4",
   "osmium>=3.7.0",                # https://pypi.org/project/osmium/
   "httpx>=0.25.0",                # https://pypi.org/project/httpx/
+  # Imported directly by `server/` (hut-services / django / dmr also require
+  # them): declare them, so a dropped transitive requirement cannot break us.
+  "requests==2.*",                # https://pypi.org/project/requests/
+  "asgiref==3.*",                 # https://pypi.org/project/asgiref/
+  "pydantic==2.*",                # https://pypi.org/project/pydantic/
+  "beautifulsoup4==4.*",          # https://pypi.org/project/beautifulsoup4/ (imported as bs4)
+  "python-slugify==8.*",          # https://pypi.org/project/python-slugify/ (imported as slugify)
+  "cryptography==51.*",           # https://pypi.org/project/cryptography/ (review signing keys, Fernet at rest)
+  "pyjwt==2.*",                   # https://pypi.org/project/PyJWT/ (imported as jwt: OIDC RSA algorithms)
+  "pydantic-string-url==1.*",     # https://pypi.org/project/pydantic-string-url/ (images models)
+  "numpy==2.*",                   # https://pypi.org/project/numpy/ (server/apps/images/assessment.py)
+  "typing-extensions==4.*",       # https://pypi.org/project/typing-extensions/ (runtime imports: override, deprecated, ...)
+  "lxml>=6.0.2",                  # https://pypi.org/project/lxml/ (scripts/svg_to_mono.py ships via the svg-to-mono console script)
   "opening-hours-py>=1.1.6",      # https://github.com/remi-dupre/opening-hours-rs/tree/master/opening-hours-py
-  "overpass>=0.7.2",
   "dateparser>=1.2.0",            # https://pypi.org/project/dateparser/
   "django-allauth>=65.19.4",
   "django-oauth-toolkit>=3.4.1",
@@ -113,7 +119,6 @@ dev = [
   "hypothesis==6.*",               # https://pypi.org/project/hypothesis/
   "pyrefly==1.4.0",                # https://pypi.org/project/pyrefly/ — type checker + LSP, exact pin (diagnostics move between minors)
   "types-requests==2.*",           # https://pypi.org/project/types-requests/
-  "typing-extensions==4.*",        # https://pypi.org/project/typing-extensions/
   "ruff>=0.16.8",
   "dennis==1.*",                   # https://pypi.org/project/dennis/
   #"ipython==8.*", # https://pypi.org/project/ipython/
@@ -127,6 +132,7 @@ dev = [
   "git-cliff==2.*",                # https://pypi.org/project/git-cliff/
   "pre-commit==4.*",               # https://pypi.org/project/pre-commit/
   "deptry==0.*",                   # https://pypi.org/project/deptry/ # unused/missing imports: `inv deps`
+  "toml==0.*",                     # https://pypi.org/project/toml/ # tasks/project.py
   "bump2version>=1.0.1",           # https://pypi.org/project/bump2version/
   "mkdocs-click>=0.8.1",
   "mkdocs-gen-files>=0.5.0",
@@ -138,7 +144,6 @@ dev = [
   "termynal>=0.12.2",
   "neoteroi-mkdocs>=1.1.3",
   "scour>=0.38.2",
-  "lxml>=6.0.2",
   "allure-pytest>=2.15.3",
   "schemathesis>=4.29.0",
   "respx>=0.23.1",
@@ -346,6 +351,7 @@ DEP004 = [
   "faker",           #demo / seeding management command (server/apps/contacts)
   "pytest",          #in-app test modules (server/apps/*/tests.py)
   "python_on_whales",   #tasks/ (docker)
+  "toml",             #tasks/project.py
 ]
 
 [tool.pyrefly]
