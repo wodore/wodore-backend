@@ -407,9 +407,6 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
                 "role": MapLayer.Role.overlay,
                 "name": spec.name,
                 "description": spec.description,
-                # Backend icon-library ref (pack/slug@mono) — the
-                # frontend toggle resolves it via GET /v1/icons.
-                "icon": spec.icon,
                 "slot": "ways",
                 "order": spec.order,
                 "min_zoom": spec.min_zoom,
@@ -468,7 +465,6 @@ LAYERS: list[dict[str, Any]] = [
             "availability per day (one overlay, both sources — frontend "
             "hutsStyle parity)."
         ),
-        "icon": "fluent-emoji/hut@mono",
         "slot": "ways",
         "order": 0,
         "min_zoom": 5,
@@ -554,9 +550,6 @@ LAYERS: list[dict[str, Any]] = [
             "served as MLT through Martin) — first overlay of the geoplaces "
             "family, the other POI groups follow the same pattern."
         ),
-        # Backend icon-library ref (pack/slug@mono) — the frontend
-        # toggle resolves it via GET /v1/icons (POI overlay family).
-        "icon": "fluent-emoji/hotel@mono",
         "slot": "ways",
         "order": 1,
         "min_zoom": 5,
@@ -618,7 +611,6 @@ LAYERS: list[dict[str, Any]] = [
             "Train, bus, tram, metro and ferry stops (Transitland vector "
             "tiles, served as MLT through Martin)."
         ),
-        "icon": "fluent-emoji/bus-stop@mono",
         "slot": "ways",
         "order": 2,
         "min_zoom": 11,
@@ -697,7 +689,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Hiking trails",
         "description": "Swiss hiking trail network (swisstopo).",
-        "icon": "fluent-emoji/hiking-boot@mono",
+        "categories": [{"slug": "hiking_trails", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "ways",
         "order": 3,
@@ -730,7 +722,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Mountain bike routes",
         "description": "MTB routes (Waymarked Trails).",
-        "icon": "fluent-emoji/person-mountain-biking@mono",
+        "categories": [{"slug": "mtb", "use": "primary"}],
         "slot": "ways",
         "order": 4,
         "style": lib.raster_style(
@@ -746,7 +738,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Cycling routes",
         "description": "Cycling routes (Waymarked Trails).",
-        "icon": "fluent-emoji/person-biking@mono",
+        "categories": [{"slug": "cycling", "use": "primary"}],
         "slot": "ways",
         "order": 5,
         "style": lib.raster_style(
@@ -764,7 +756,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Ski slopes",
         "description": "Ski slopes by difficulty (Waymarked Trails).",
-        "icon": "fluent-emoji/skis@mono",
+        "categories": [{"slug": "ski_slopes", "use": "primary"}],
         "slot": "ways",
         "order": 6,
         "min_zoom": 8,
@@ -784,7 +776,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Skitour routes",
         "description": "Skitour routes (swisstopo skitourenkarte).",
-        "icon": "fluent-emoji/skier@mono",
+        "categories": [{"slug": "ski_tours", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "ways",
         "order": 7,
@@ -805,7 +797,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Snowshoe routes",
         "description": "Snowshoe trails (swisstopo).",
-        "icon": "fluent-emoji/snowflake@mono",
+        "categories": [{"slug": "snowshoe_tours", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "ways",
         "order": 8,
@@ -826,7 +818,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Steep slopes (30°+)",
         "description": "Slope angles above 30° (swisstopo).",
-        "icon": "fluent-emoji/snow-capped-mountain@mono",
+        "categories": [{"slug": "steep_terrain", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "background",
         "order": 9,
@@ -847,7 +839,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Protected nature areas",
         "description": "Wildlife reserves and hunting bans (BAFU).",
-        "icon": "fluent-emoji/deer@mono",
+        "categories": [{"slug": "wildlife_protection", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "background",
         "order": 10,
@@ -869,7 +861,7 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.overlay,
         "name": "Livestock guard dogs",
         "description": "Pastures with livestock guard dogs (BAFU).",
-        "icon": "fluent-emoji/guide-dog@mono",
+        "categories": [{"slug": "alpine_pastures", "use": "primary"}],
         "icon_badge": "ch",
         "slot": "background",
         "order": 11,
@@ -1367,7 +1359,6 @@ class Command(BaseCommand):
             "role": parent["role"],
             "name": parent["name"],
             "description": parent.get("description", ""),
-            "icon": parent.get("icon", ""),
             "icon_badge": variant.get("icon_badge", parent.get("icon_badge", "")),
             "slot": slots.get(parent["slot"]) if parent.get("slot") else None,
             "order": parent.get("order", 0),

@@ -1460,10 +1460,6 @@ class AmenityOverlaySpec:
     subtree: str
     name: str
     description: str
-    #: Backend icon-library reference (``pack/slug@mono``) — the
-    #: frontend resolves it via GET /v1/icons (fluent-emoji carries a
-    #: mono style per icon).
-    icon: str
     min_zoom: int
     cluster_max_zoom: int
     max_label_zoom: int
@@ -1479,7 +1475,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "Restaurants, cafés and bars from the POI database "
             "(geoplaces vector tiles, server-clustered, MLT via Martin)."
         ),
-        icon="fluent-emoji/fork-and-knife@mono",
         min_zoom=5,
         cluster_max_zoom=7,
         max_label_zoom=11,
@@ -1493,7 +1488,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "database (geoplaces vector tiles, server-clustered, MLT "
             "via Martin)."
         ),
-        icon="fluent-emoji/hospital@mono",
         min_zoom=5,
         cluster_max_zoom=7,
         max_label_zoom=11,
@@ -1507,7 +1501,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "from the POI database (geoplaces vector tiles, "
             "server-clustered, MLT via Martin)."
         ),
-        icon="fluent-emoji/camping@mono",
         min_zoom=5,
         cluster_max_zoom=7,
         max_label_zoom=11,
@@ -1522,7 +1515,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "database (geoplaces vector tiles, server-clustered, MLT "
             "via Martin)."
         ),
-        icon="fluent-emoji/shopping-cart@mono",
         min_zoom=9,
         cluster_max_zoom=9,
         max_label_zoom=11,
@@ -1535,7 +1527,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "Shops and retail from the POI database (geoplaces vector "
             "tiles, server-clustered, MLT via Martin)."
         ),
-        icon="fluent-emoji/shopping-bags@mono",
         min_zoom=9,
         cluster_max_zoom=9,
         max_label_zoom=11,
@@ -1548,7 +1539,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "Attractions, museums and viewpoints from the POI database "
             "(geoplaces vector tiles, server-clustered, MLT via Martin)."
         ),
-        icon="fluent-emoji/castle@mono",
         min_zoom=9,
         cluster_max_zoom=9,
         max_label_zoom=11,
@@ -1562,7 +1552,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "POI database (geoplaces vector tiles, server-clustered, "
             "MLT via Martin)."
         ),
-        icon="fluent-emoji/hammer-and-wrench@mono",
         min_zoom=9,
         cluster_max_zoom=9,
         max_label_zoom=11,
@@ -1575,7 +1564,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "Banks and ATMs from the POI database (geoplaces vector "
             "tiles, server-clustered, MLT via Martin)."
         ),
-        icon="fluent-emoji/bank@mono",
         min_zoom=9,
         cluster_max_zoom=9,
         max_label_zoom=11,
@@ -1590,7 +1578,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "(geoplaces vector tiles, visible when zoomed in close, MLT "
             "via Martin)."
         ),
-        icon="fluent-emoji/toilet@mono",
         min_zoom=13,
         cluster_max_zoom=11,
         max_label_zoom=13,
@@ -1604,7 +1591,6 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "vector tiles, visible when zoomed in close, MLT via "
             "Martin)."
         ),
-        icon="fluent-emoji/automobile@mono",
         min_zoom=13,
         cluster_max_zoom=11,
         max_label_zoom=13,

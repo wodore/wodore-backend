@@ -559,6 +559,34 @@ def test_handle_looks_up_kind_files_by_category_slug(db: None, tmp_path: Path) -
     )
 
 
+def test_handle_owns_the_overlay_vocabulary_from_its_pack(
+    db: None, tmp_path: Path
+) -> None:
+    """The route/area overlays' categories live under a vocabulary root
+    (``overlays``, not under ``map``): their kind files in the overlays
+    pack own the rows and the pack's colors reach them; the root itself
+    ships no glyph."""
+    _ = db  # pytest-django DB gate
+    assets = tmp_path / "assets"
+    _write(assets / "zz-overlays/mono/zz-track.svg", ATM_SVG)
+    write_credits(
+        assets, "zz-overlays", _credits({"zz-track": _entry(CC0_ATM, "#1d4ed8")})
+    )
+    root = Category.objects.create(slug="zz-overlays")
+    Category.objects.create(slug="zz-track", parent=root)
+
+    out = _run(assets)
+
+    row = Symbol.objects.get(slug="zz-track", style="mono")
+    assert row.svg_file.read() == sanitize_svg(ATM_SVG.encode())
+    assert row.license.slug == "cc-zero-1.0"
+    kind = Category.objects.get(slug="zz-track", parent=root)
+    assert kind.symbol_mono == row and kind.color == "#1d4ed8"
+    root.refresh_from_db()
+    assert root.symbol_mono is None
+    assert _count(out, "Symbols created", 1)
+
+
 def test_handle_fails_loud_when_two_packs_ship_different_glyphs_for_one_row(
     db: None, tmp_path: Path
 ) -> None:

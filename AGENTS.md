@@ -536,6 +536,16 @@ per contract group: `accommodation`, `transport`, and the Temaki-based packs
   packs: "additionalProperties 'license'").
   `prettier` (pre-commit) rewraps `pack.json`; iconpilot saves it in its own
   layout again — that formatting churn is expected, values are what count.
+- **Map overlay menu icons come from categories**: `/v1/map/layers` serves `icon_url`
+  + `icon_color` — the mono glyph of the layer's category (its `primary`, else
+  first `legend`, else first `filter` `MapLayerCategory` link); `MapLayer.icon` is a
+  nullable icon-library override (`symbols.Icon`) that wins over every category.
+  The seed carries no icon-library strings any more (`icon_badge` is untouched).
+  The route/area overlays (trails, cycling, MTB, ski, snowshoe, steep slopes,
+  wildlife, guard-dog pastures) take theirs from the root vocabulary `overlays`
+  (migration `categories.0029`, glyphs from `iconpacks/overlays`) — a root on
+  purpose: everything below `map` is a POI category tree (`martin_sync` sprites,
+  kind contracts, the OSM import's group lookup).
 - Bulk file replacement on `Symbol` rows: never `svg_file.save(…, save=True)`
   followed by `instance.save()` on an existing row in a command — the project
   runs `django-cleanup` globally and its `post_save` hook deletes the previous
