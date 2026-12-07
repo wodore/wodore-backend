@@ -75,7 +75,7 @@ class TestFastDatabaseReadinessCheck:
             return pool
 
         check._pool_or_none = _pool  # type: ignore  # test stub replaces the pool accessor
-        check.check_status()
+        check.run()
         assert pool.open_calls == 1
         assert pool.putconn_calls == 1
 
@@ -87,7 +87,7 @@ class TestFastDatabaseReadinessCheck:
             return pool
 
         check._pool_or_none = _pool  # type: ignore  # test stub replaces the pool accessor
-        check.check_status()
+        check.run()
         assert pool.putconn_calls == 1
 
     def test_pool_path_fails_fast_when_checkout_exceeds_budget(self):
@@ -101,7 +101,7 @@ class TestFastDatabaseReadinessCheck:
         check._pool_or_none = _pool  # type: ignore  # test stub replaces the pool accessor
         started = time.monotonic()
         with pytest.raises(ServiceUnavailable) as excinfo:
-            check.check_status()
+            check.run()
         elapsed = time.monotonic() - started
         assert elapsed < 0.9, f"check took {elapsed:.2f}s, budget was 0.2s"
         assert "pool checkout exceeded" in str(excinfo.value)
@@ -109,34 +109,30 @@ class TestFastDatabaseReadinessCheck:
     def test_thread_path_fails_fast_when_db_does_not_answer(
         self, monkeypatch: pytest.MonkeyPatch
     ):
-        from health_check.contrib.db_heartbeat.backends import (
-            DatabaseHeartBeatCheck,
-        )
+        from server.core import db_health
 
-        def _slow(self: DatabaseHeartBeatCheck):
+        def _slow(alias: str):
             time.sleep(1.0)
 
-        monkeypatch.setattr(DatabaseHeartBeatCheck, "check_status", _slow)
+        monkeypatch.setattr(db_health, "_select_one", _slow)
         check = FastDatabaseReadinessCheck(budget_seconds=0.2)
         started = time.monotonic()
         with pytest.raises(ServiceUnavailable) as excinfo:
-            check.check_status()
+            check.run()
         elapsed = time.monotonic() - started
         assert elapsed < 0.9, f"check took {elapsed:.2f}s, budget was 0.2s"
         assert "not answering within" in str(excinfo.value)
 
     def test_thread_path_propagates_db_errors(self, monkeypatch: pytest.MonkeyPatch):
-        from health_check.contrib.db_heartbeat.backends import (
-            DatabaseHeartBeatCheck,
-        )
+        from server.core import db_health
 
-        def _broken(self: DatabaseHeartBeatCheck):
+        def _broken(alias: str):
             raise ServiceUnavailable("boom")
 
-        monkeypatch.setattr(DatabaseHeartBeatCheck, "check_status", _broken)
+        monkeypatch.setattr(db_health, "_select_one", _broken)
         check = FastDatabaseReadinessCheck(budget_seconds=2.0)
         with pytest.raises(ServiceUnavailable, match="boom"):
-            check.check_status()
+            check.run()
 
 
 class TestReadyEndpoint:
@@ -304,7 +300,7 @@ class TestPoolSaturationSampler:
             mock.patch.object(db_health.logger, "error", _record_warning(errors)),
         ):
             with pytest.raises(ServiceUnavailable, match="checkout exceeded"):
-                check.check_status()
+                check.run()
         assert len(errors) == 1
         rendered = errors[0][0] % errors[0][1]
         assert "stats=" in rendered
@@ -323,7 +319,7 @@ class TestPoolSaturationSampler:
 
         monkeypatch.setattr(db_health, "_sampler", db_health.PoolSaturationSampler())
         monkeypatch.setattr(db_health, "sample_pool_saturation", _capture)
-        # The check_status closure calls the module function by name —
+        # ``run`` calls the module function by name —
         # patch the module attribute the check resolves at call time.
         pool = _StatsPool(stats=self._healthy_stats())
         check = FastDatabaseReadinessCheck(budget_seconds=2.0)
@@ -333,6 +329,6 @@ class TestPoolSaturationSampler:
 
         monkeypatch.setattr(type(check), "_pool_or_none", _pool_of, raising=True)
         with caplog.at_level("WARNING"):
-            check.check_status()
+            check.run()
         assert captured["alias"] == "default"
         assert captured["stats"]["pool_available"] == 2
