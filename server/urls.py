@@ -49,7 +49,7 @@ urlpatterns = [
         HealthCheckView.as_view(
             checks=[
                 (PoolStatsDatabaseCheck, {}),
-                (Cache, {"cache_key": None}),
+                (Cache, {}),  # 4.x: per-probe isolated key by default
                 (Storage, {}),
             ],
         ),
