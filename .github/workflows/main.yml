@@ -46,6 +46,11 @@ jobs:
       - name: Type check (pyrefly)
         run: uv run pyrefly check
 
+      # Declared-but-unused and imported-but-undeclared dependencies
+      # (`[tool.deptry.per_rule_ignores]` lists the string-configured ones).
+      - name: Dependency hygiene (deptry)
+        run: uv run deptry .
+
       # Tests run in test.yml (requires PostGIS service)
 
   # check-docs:
