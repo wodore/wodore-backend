@@ -161,8 +161,10 @@ Defined in `docker-compose.yml` — development only, never used in production:
 per dependency, labeled `type:deps`; uv pull requests also carry `BUILD`
 because they touch `uv.lock`. Majors are ignored on purpose — bump the
 `==X.*` pins in `pyproject.toml` yourself. Deliberate caps and exact pins
-(`django-modern-rest <0.17`, `xmltodict <0.14`, `pyrefly ==1.4.0`) are listed
-under `ignore` there, keep both in sync.
+(`django-modern-rest <0.17`, `pyrefly ==1.4.0`) are listed under `ignore`
+there, keep both in sync. Linting is ruff only (pre-commit): the flake8 /
+wemake toolchain of the original template was removed as unused; `inv deps`
+(deptry) reports unused or undeclared imports.
 
 - **Private Git source**: `uv.lock` pins `wodore/hut-services-private`, which
   Dependabot can only read through the `HUT_SERVICES_PRIVATE_TOKEN`
