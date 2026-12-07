@@ -23,7 +23,7 @@ dependencies = [
   "django-http-referrer-policy==1.*", # https://pypi.org/project/django-http-referrer-policy/
   "django-permissions-policy==4.*",   # https://pypi.org/project/django-permissions-policy/
   "whitenoise[brotli]==6.*",   # https://pypi.org/project/whitenoise/
-  "gunicorn==25.*",            # https://pypi.org/project/gunicorn/
+  "gunicorn==27.*",            # https://pypi.org/project/gunicorn/
   "python-decouple==3.*",      # https://pypi.org/project/python-decouple/
   "structlog==25.*",           # https://pypi.org/project/structlog/
   "django-colorfield==0.14.*", # https://pypi.org/project/django-colorfield/
