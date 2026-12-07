@@ -17,7 +17,7 @@ dependencies = [
   #   broken on every merge since #400). The stub vocabulary (django-stubs)
   #   itself stays dev-only.
   "django-split-settings==1.*",       # https://pypi.org/project/django-split-settings/
-  "django-axes==8.*",                 # https://pypi.org/project/django-axes/
+  "django-axes==9.*",                 # https://pypi.org/project/django-axes/
   "django-csp==4.*",                  # https://pypi.org/project/django-csp/
   "django-health-check==3.*",         # https://pypi.org/project/django-health-check/
   "django-http-referrer-policy==1.*", # https://pypi.org/project/django-http-referrer-policy/
