@@ -160,8 +160,9 @@ Defined in `docker-compose.yml` — development only, never used in production:
 (`pyproject.toml`/`uv.lock`) and `npm` (Tailwind, yarn 1), one pull request
 per dependency, labeled `type:deps`; uv pull requests also carry `BUILD`
 because they touch `uv.lock`. Majors are ignored on purpose — bump the
-`==X.*` pins in `pyproject.toml` yourself. Deliberate caps and exact pins
-(`pyrefly ==1.4.0`) are listed under `ignore` there, keep both in sync. Linting is ruff only (pre-commit): the flake8 /
+`==X.*` pins in `pyproject.toml` yourself. The exact `pyrefly` pin (bump it
+deliberately, diagnostics move between minors) is listed under `ignore`
+there, keep both in sync. Linting is ruff only (pre-commit): the flake8 /
 wemake toolchain of the original template was removed as unused; `inv deps`
 (deptry) reports unused or undeclared imports.
 
