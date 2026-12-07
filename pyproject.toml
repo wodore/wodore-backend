@@ -86,7 +86,7 @@ dependencies = [
   "django-readers>=2.5.1",
   "uvicorn[standard]>=0.54.0",  # uvloop + httptools for the ASGI runtime (ASGI_ENABLED=1)
   "uvicorn-worker>=0.4.0",
-  "sentry-sdk>=2.72,<3",        # https://github.com/getsentry/sentry-python — error tracking (Sentry protocol; DSN-gated, openspec: add-error-tracking)
+  "sentry-sdk>=3.0.2,<4",        # https://github.com/getsentry/sentry-python — error tracking (Sentry protocol; DSN-gated, openspec: add-error-tracking)
   "phonenumbers>=8.13.55",
 ]
 
