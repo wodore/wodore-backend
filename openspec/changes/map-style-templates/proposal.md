@@ -47,9 +47,7 @@ overlay is off.
   `poi.icon_scale` (icon size) is linked to all ten full POI rows (the
   current frontend shows one control per overlay). No new "admin-only
   parameter" flag.
-- **Importance gating: two data-only hooks, shipped off.** `tile_extra_params`
-  (appends the tile function's existing `importance_threshold` /
-  `cluster_low_zoom_offset` to the tile URL — no frontend dependency) and
+- **Importance gating: two data-only hooks, shipped off.** `tile_extra_params` (appends the tile function's existing `importance_threshold` next to `cluster_max_zoom` to the tile URL — parameters the frontend forwards on cluster clicks, so no frontend dependency) and
   `raw_filter` (a zoom → importance `step` filter on the full profile's
   raw-icon layer — enable only after the frontend composes authored
   filters). The seed binds neither, so the served documents stay identical
@@ -59,26 +57,20 @@ overlay is off.
   presence row per POI family with an explicit `family` binding, composed
   into the wodore vector basemaps through the existing `presence_layers`
   opt-in; the per-family `wd-basemap-<family>-*` namespace keeps today's
-  frontend hiding working. One coordinated frontend change per family: the
-  hard-coded `PRESENCE_FAMILIES` list that keeps those overlays from fading
-  against their solid twin.
+  frontend hiding working. Two coordinated frontend edits per family: the hard-coded `PRESENCE_FAMILIES` list (those overlays must not fade against their solid twin) and the selection claims that make the passive icons clickable.
 - **Seed ownership by content fingerprint.** `map_seed` records what it
   wrote (`seed_digest` on templates and on layer rows — covering inline
   styles **and bindings**) and overwrites it on re-runs only while it is
   untouched since the last seed; customized content is reported and left
   alone, a detached row is never re-bound, unchanged rows are not written at
-  all (no token rotation per deploy), and `--force-styles` reclaims. A
-  reference fixture protects hand edits made on the POI overlays **before**
-  this change deploys.
+  all (no token rotation per deploy), and `--force-styles` reclaims. PR A's first run claims stored styles as every deploy does today and reports POI overlays that differ from a committed reference fixture, so a hand edit can be re-applied before the conversion.
 - **Validation, CI and admin follow the effective document.** Save gates,
   seed gates (two-phase: validate everything before the first style write),
   the `validate_map_styles` sweep, `dump_map_styles` (code-based, no
   database) and the sprite/font watcher read the bound document. The admin
   edits a template once (live preview of a bound instance) and can detach a
   layer into an inline custom style that survives re-seeds.
-- **Three deployable steps**: PR A mechanism (behaviour-neutral, ownership
-  starts protecting edits), PR B conversion of the POI overlays, PR C
-  presence. A schema-neutral materialize command plus a materializing
+- **Three deployable steps**: PR A mechanism (behaviour-neutral; ownership starts protecting edits with its first run), PR B conversion of the POI overlays, PR C presence. A schema-neutral materialize command plus a materializing
   reverse migration make each step revertible.
 - **No API version bump.** `/v1/map/layers` and `/v1/map/styles/{slug}.json`
   keep their shape and URLs; only the ETag / `style_version` inputs grow
@@ -96,9 +88,7 @@ overlay is off.
 
 ### Modified Capabilities
 
-- `map-layer-catalog`: *Layer registry* — the style source becomes exactly
-  one of inline `style`, `style_url`, or template + bindings (bound rows
-  carry no inline `version`; the row's profile must match the template's);
+- `map-layer-catalog`: *Layer registry* — the style source becomes exactly one of inline `style`, `style_url`, or template + bindings (bound rows carry no inline `version`; the row's profile must match the template's); the same block also catches up on the pre-existing `presence` role, which had no spec text;
   *Parameter registry* — the `layer.` token namespace is reserved and a
   parameter referenced from a template must be linked by every bound layer;
   *Seed and parity* — the seed no longer overwrites customized style content
@@ -145,9 +135,7 @@ overlay is off.
   ids (`wd-<group>[-clusters|-selected|-selected-icon]`), the same sprite
   ids, the tokenized fetch path for the newly parameterized rows. Open PR
   wodore-frontend-quasar#421 is independent (it consumes
-  `icon_url`/`icon_color`). **PR C needs one line per presence family** in
-  `utils/basemap-presence.ts` (`PRESENCE_FAMILIES`), landed before or with
-  the presence rows. Further frontend follow-ups identified, none required:
+  `icon_url`/`icon_color`). **PR C needs two small frontend edits per presence family** — `PRESENCE_FAMILIES` in `utils/basemap-presence.ts` (no fade against the solid twin) and the clickable presence layers in `src/selection/map-layer-ids.ts` + the amenity selection entry — landed before or with the presence rows. Further frontend follow-ups identified, none required:
   composing authored filters when type filters are applied (today
   `setFilter` replaces them — a prerequisite for the filter-based gate), a
   parameter-aware `minzoom` clamp before visibility zooms can become

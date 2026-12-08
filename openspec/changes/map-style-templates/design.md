@@ -59,7 +59,7 @@ Same four layers with the same ids modulo the plural `s`. The differences:
 | --- | --- | --- | --- |
 | `category_tree`, sprite collection | `accommodation` (≠ slug) | = slug | yes — string bindings |
 | fallback icon | `mono/amenity.accommodation.unknown` | `mono/amenity.<group>` | yes — `icon_root` |
-| icon-size ladder of the raw layer | 0.1 / 0.3 / 0.55 / 0.75 / 1.0 / 1.25 | 0.12 / 0.22 / 0.32 / 0.4 / 0.48 / 0.56 (scaled down 2026-12-07) | yes — a binding may hold the ladder expression |
+| icon-size ladder | clusters + `-selected-icon`: the POI stops × multiplier; raw layer 0.1 / 0.3 / 0.55 / 0.75 / 1.0 / 1.25 | 0.12 / 0.22 / 0.32 / 0.4 / 0.48 / 0.56 everywhere (scaled down 2026-12-07) | yes — a binding may hold the ladder expression |
 | icon size parameter | `{{accommodations.icon_scale}}` multiplier on the three icon ladders (`-clusters`, `-selected-icon`, raw layer) | baked | yes — a parameter token in the template |
 | collision exemption | `icon-overlap: always`, `icon-ignore-placement: true` on clusters + raw | absent | yes — **optional** binding (`null` removes the property) |
 
@@ -205,12 +205,15 @@ availability day strips. Neither is a candidate for the POI template.
 * **MapLibre GL JS runtime** (6.14.0 and the frontend's 6.20.0 dist read
   alike): a layer's filter is compiled once per layer and evaluated per
   feature with `new EvaluationParameters(this.zoom)`, where the worker's
-  `zoom` is `tile.tileID.overscaledZ`. For a source without
-  `reparseOverscaled` (ours — neither the seed nor the frontend sets it)
-  that is the **data tile's zoom**, so under overzoom it stays at the
-  source's `maxzoom` (14): a gate must flatten to 0 at or before z14 to
-  keep "every place from z14". With `reparseOverscaled: true` it would be
-  the integer view zoom instead.
+  `zoom` is `tile.tileID.overscaledZ`. A vector source always reparses
+  overzoomed tiles — `VectorTileSource` hard-codes `reparseOverscaled =
+  true`; it is not a style-spec property — so under overzoom the filter's
+  `["zoom"]` is the **floored view zoom**, not the data tile's zoom. A
+  filter gate may therefore key on stops above the source's `maxzoom`; the
+  documented example flattens at z14 by choice. (An earlier draft claimed
+  the opposite; corrected on review.)
+* **styl v0.0.6** (the CI binary, downloaded and run locally): accepts the
+  documented gated document and the resolved multiplier shapes; see D9.
 * **Martin**: comma lists merge sprite packs (`/sdf_sprite/restaurant,tourism.json`
   → 48 icons, both packs; the ten POI groups → one 24.8 KB sheet) and widen
   the tile filter (`category_tree=restaurant,tourism` → one tile, 736 B vs
@@ -377,12 +380,15 @@ Cost — measured with a prototype binder on the real document (5,955 bytes):
 every composed presence row (≈ 40 documents) ≈ 18 ms, the style endpoint one
 document. Bound documents are therefore **memoized in the shared cache**,
 version-keyed like every other cache in the module, by `(template pk,
-template document digest, digest of the effective binding values — built-ins
-∪ `style_bindings` —, BINDING_REVISION)`; only the first render after an edit
-pays the walk. The built-ins are part of the key because they come from the
-row, not from `style_bindings` (two presence rows with equal bindings and
-different `min_zoom` must not collide); the template is keyed by content
-digest rather than `modified` for the reason `style_version` does. The
+template document digest, digest of the effective binding values,
+BINDING_REVISION)` and with the style-body cache's TTL (`STYLE_CACHE_TTL`);
+only the first render after an edit pays the walk. The effective values are
+taken **after the schema defaults are applied**, so a changed default re-keys
+the memo and the token exactly like a changed binding; the built-ins are part
+of the key because they come from the row, not from `style_bindings` (two
+presence rows with equal bindings and different `min_zoom` must not collide);
+the template is keyed by content digest rather than `modified` for the reason
+`style_version` does. The
 style endpoint's render cache is untouched in shape.
 
 ### D3 — Bindings are admin-only, parameters are user-facing
@@ -415,7 +421,7 @@ style endpoint's render cache is untouched in shape.
 
   | Knob | User-facing? | Where | Why |
   | --- | --- | --- | --- |
-  | icon size | **yes** (full rows) | `poi.icon_scale` parameter; the multiplier `["*", 0.12, "{{poi.icon_scale}}"]` on every stop of the three icon ladders (`-clusters`, `-selected-icon`, raw layer — the accommodations precedent) | the owner's example; subset rows get **no** knob — `*` is not whitelisted and a `case` between ladders is rejected by the validator |
+  | icon size | **yes** (full rows) | `poi.icon_scale` parameter; the multiplier on every stop of the three icon ladders — raw layer `["*", 0.12, "{{poi.icon_scale}}"]`, count-scaled ladders `["*", 0.12, "{{poi.icon_scale}}", COUNT_SCALE]` (the `_cluster_icon_size(…, multiplier=…)` accommodations shape) | the owner's example; subset rows get **no** knob — `*` is not whitelisted and a `case` between ladders is rejected by the validator |
   | min / max zoom ("when to show") | **no, deferred** | `MapLayer.min_zoom` (binding `{{layer.min_zoom}}`) | `minzoom` accepts a number so a whole-node parameter token *would* resolve in both modes, but the frontend clamps `minzoom` up to the catalog floor (a user value below it is silently undone), a lower floor exposes cluster features below the server clustering ceiling, and per-group user ranges need per-link constraints that do not exist |
   | label toggle, label size, max zoom | candidates, deferred | — | same frontend dependencies; a follow-up once the clamp is parameter-aware |
   | halo ladders, text sizes, opacities, cluster ceiling, label zoom, sprite/icon identity | no | template literals / bindings | admin-only by design |
@@ -467,11 +473,7 @@ style endpoint's render cache is untouched in shape.
   image-sharing workaround the transport presence requires). Composition
   stays the explicit per-basemap opt-in `presence_layers`; the seed wires
   the chosen groups into the three wodore vector basemaps.
-  **Frontend coordination:** hiding is slug-derived and needs nothing, but
-  each new family must be added to `PRESENCE_FAMILIES`
-  (`utils/basemap-presence.ts`) — one line per family, deployed **before or
-  with** the presence rows, or the overlay fades against its solid twin
-  (Context). Runtime cost: one sprite pack per composed family at basemap
+  **Frontend coordination — two edits per family**, both deployed **before or with** the presence rows: hiding is slug-derived and needs nothing, but each new family must be added to `PRESENCE_FAMILIES` (`utils/basemap-presence.ts`) or the overlay fades against its solid twin (Context), and its presence layers (`<prefix>icons`, `<prefix>labels`, click floor − 1) must be claimed by the amenity selection entry (`src/selection/map-layer-ids.ts` + `entries/amenity`) or the passive icons render but are dead on tap — accommodations and transport are hard-coded there today (owner 2026-11-26: a click on a passive icon opens the same place the overlay's popup opens). The presence tile URL mirrors the overlay's (same `category_tree`, `fields`, `max_label_zoom`, `cluster_max_zoom`, `cache_ttl_days=1`, and the same `tile_extra_params`), so toggling the overlay reuses the tiles the presence already fetched and an A′-gated overlay agrees with its presence. Runtime cost: one sprite pack per composed family at basemap
   load (json + png + `@2x`, a few KB each) and one tile stream per family
   from its floor. Icons always draw, so the floor decides the density:
   restaurant (55.6k places) and health_and_emergency (21.8k) at z12 means
@@ -511,24 +513,30 @@ separate change.
 
 * **A′. The tile function's existing parameters, as bindings (recommended
   first experiment).** `get_geoplaces_for_tiles` already gates by
-  importance in its transition zone through `cluster_max_zoom`,
-  `importance_threshold` and `cluster_low_zoom_offset`: e.g.
-  `cluster_max_zoom=9&importance_threshold=65&cluster_low_zoom_offset=4`
-  shows places with importance ≥ 65 raw from z10 while the rest stay in
-  clusters until z13, and everything raw from z14 — **no frontend
-  dependency, both profiles, immune to the client's `setFilter`**. The
-  template appends an optional string binding `tile_extra_params` (default
-  `""`, so the seeded URLs are byte-identical to today's) to the tile URL.
-  Semantics differ from a filter: gated places stay **clustered** (cluster
-  icons keep standing in for them) instead of vanishing; a parameter value
-  is its own tile-cache namespace (cold once per change).
+  importance in its transition zone through `cluster_max_zoom` and
+  `importance_threshold`: e.g. `cluster_max_zoom=9&importance_threshold=65`
+  keeps everything clustered through z9, shows places with importance
+  ≥ 65 raw from z10 while the rest stay in clusters through z11 (the
+  transition zone is `cluster_max_zoom` + the default offset 2), and
+  everything raw from z12 — **no frontend dependency, both profiles,
+  immune to the client's `setFilter`**. The template appends an optional
+  string binding `tile_extra_params` (default `""`, so the seeded URLs
+  are byte-identical to today's) to the tile URL. **Only parameters the
+  frontend forwards on cluster clicks may be used**: its
+  `FORWARDABLE_CLUSTER_PARAMS` (`src/selection/cluster-behavior.ts`) is
+  `importance_threshold`, `cluster_max_zoom`, `cluster_radius_m`,
+  `cluster_ref_zoom`; `cluster_low_zoom_offset` is accepted by
+  `/v1/geoplaces/near` but not forwarded, so using it would desync a
+  clicked cluster's members (the invariant of openspec `geoplaces-near`)
+  until the frontend forwards it (follow-up). Semantics differ from a
+  filter: gated places stay **clustered** (cluster icons keep standing in
+  for them) instead of vanishing; a parameter value is its own tile-cache
+  namespace (cold once per change).
 * **A. Zoom × importance filter on the raw-icon layer (style-level).** The
   raw layer's `filter` is the binding `raw_filter` (type `json`) with
   today's count filter as the schema default; a gated layer binds e.g.
   `["all", ["==", ["get","count"], 1], [">=", ["get","importance"],
-  ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]]]`. Passes the pinned and
-  the frontend's validator and renders in MapLibre GL JS (tile-zoom
-  steps; capped at the source's `maxzoom` 14 for our sources — Context).
+  ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]]]`. Passes styl v0.0.6 and the maplibre validator (both pins) and renders in MapLibre GL JS in floored-view-zoom steps (Context).
   Limits: (1) the frontend's type filter **replaces** the authored filter on
   every `mapLayers` layer, so the gate is wiped after any type-filter
   interaction and on every reload with saved filter preferences — enabling
@@ -553,14 +561,15 @@ separate change.
 **Decision.** Ship **both data-only hooks, disabled**: `tile_extra_params`
 (A′) and `raw_filter` (A, default = today's count filter) in the
 `poi-overlay` schemas, nothing bound in the seed. **Try A′ first** on
-staging for one group (proposal: `health_and_emergency`) — it is a binding
-change with no frontend dependency; use A only where places should vanish
-rather than stay clustered, and only after the frontend filter-composition
-PR. Do **not** implement B in this change; treat C as the answer to kind
-prominence. The documented A example is `65 / 50 / 30 / 0` reached at z14;
-because our sources cap the filter zoom at 14, a gate that is still above 0
-at z14 would keep hiding places at every deeper zoom — the schema
-description says so, and the example is pinned by a test.
+staging for one group (proposal: `health_and_emergency`, `cluster_max_zoom`
+9 + `importance_threshold=65`) — it is a binding change with no frontend
+dependency and only forwarded parameters; use A only where places should
+vanish rather than stay clustered, and only after the frontend
+filter-composition PR. Do **not** implement B in this change; treat C as
+the answer to kind prominence. The documented A example is
+`65 / 50 / 30 / 0` with 0 from z14 — a choice: the filter zoom keeps
+stepping above the source's `maxzoom`, so a later stop could hide more;
+the example hides nothing once every place is raw, and a test pins it.
 
 ### D7 — Seed ownership by content fingerprint
 
@@ -595,22 +604,9 @@ description says so, and the example is pinned by a test.
   a customized style).
 * **Style-source kind is never changed behind the owner's back.** Stored
   inline + seed bound (a detached row): left untouched and reported as
-  *detached*, unless `--force-styles` re-attaches it. Stored bound + seed
-  inline (a rollback / redeploy): treated like a first run — claimed.
-* **Digest-less rows.** A row with no recorded digest (fresh database, or
-  the first run after PR A) is written and claimed — **except** when the
-  seed ships a reference fixture for that row and the stored document
-  differs from it: then it is customized and left alone. The twenty POI
-  documents get such a fixture (the parity fixture, D9), so a hand edit
-  made on staging or production **before** this change deploys survives the
-  converting run instead of being overwritten by the very deploy that fixes
-  the problem. Other inline rows keep today's first-run behaviour (edits
-  made before PR A's first run are overwritten once; stated in the release
-  notes).
-* **No-op writes are skipped.** When the seed's content equals the stored
-  content, the row is not written: `modified` does not move and no `?v=`
-  token rotates (today every deploy rewrites every row and rotates every
-  style URL — a cold CDN cache per deploy).
+  *detached*, unless `--force-styles` re-attaches it — its `style`, `version` and `styl_ignored_rules` are all left untouched. Stored bound + seed inline (a rollback / redeploy): treated like a first run — claimed.
+* **Digest-less rows.** A row with no recorded digest (fresh database, or the first run after PR A) is written and claimed **exactly as every deploy does today**, digest recorded; protection starts with that run. For the twenty POI overlays the run additionally reports rows whose stored document differs from the committed reference fixture (the parity fixture, D9) — "differs from the seed's reference: hand edit, or seeded by an older release?" — so an operator can tell the two apart and re-apply a hand edit before PR B converts. (An earlier draft refused to claim such rows; that would have silently skipped the conversion of every row seeded before the 2026-12-07 icon-size change — dropped on review.)
+* **No-op writes are skipped.** A `MapLayer` or `MapStyleTemplate` row is not saved when none of the seed's fields for it differ from the stored values (style content or any other seeded field); recording a digest on an otherwise unchanged row uses a query update, so `modified` does not move and no `?v=` token rotates (today every deploy rewrites every row and rotates every style URL — a cold CDN cache per deploy). The small registries (parameters, organizations, coverage, slots) keep today's behaviour.
 * **Comparison is *stored vs. last seed*, never *stored vs. new seed***, so
   seed-time dynamic content (the transport palette read from live category
   colours) keeps flowing while the row is untouched. A customized transport
@@ -620,8 +616,7 @@ description says so, and the example is pinned by a test.
   binding keys the **stored** template's schema declares, and reports any
   key the stored template needs that the seed no longer provides; it never
   removes a parameter link that the stored template's document references
-  (today `_sync_parameters` deletes links outside the seed list). Either
-  mismatch fails the seed **before any style is written** (two-phase:
+  (today `_sync_parameters` deletes links outside the seed list). The same token rule applies when adding links: a parameter is linked to a row only if the row's stored document — inline, or the stored template of a bound row — references its token, so a customized unconverted row never shows an inert control. Either mismatch fails the seed **before any style is written** (two-phase:
   validate every template × binding document that is about to be written,
   then write) rather than half-updating the catalog.
 * Non-style fields (name, description, `config`, legend, category links)
@@ -669,11 +664,7 @@ description says so, and the example is pinned by a test.
   * **PR C — presence.** `poi-presence` + rows for the approved families,
     with the frontend `PRESENCE_FAMILIES` one-liner landed first or
     together.
-* **Deploy order (each PR)**: `migrate` → `map_seed`. No `martin_sync` or
-  Martin restart — tiles and sprite packs are unchanged, and the packs of
-  newly composed presence families already exist because the overlays use
-  them. Between `migrate` and `map_seed` the rows keep serving their inline
-  documents (both style sources are valid for the new code).
+* **Deploy order (each PR)**: `migrate` → `map_seed`. No `martin_sync` or Martin restart — tiles and sprite packs are unchanged, and the packs of newly composed presence families already exist because the overlays use them. PR A's first run overwrites hand edits made before it on every seeded style, as every deploy does today — export or compare customized styles first (`map_export_fixtures` covers basemaps; a shell dump covers the rest). PR A lands as two commits (A1 schema, binder, effective reads, caching; A2 ownership + admin/editor) in one PR, so each half can be reviewed on its own. Between `migrate` and `map_seed` the rows keep serving their inline documents (both style sources are valid for the new code).
 * **Rollback** — ordered, because the constraints disagree in between: the
   three-way constraint rejects the previous code's seed (it would set
   `style` on rows that still carry `style_template`), and the old
@@ -684,10 +675,7 @@ description says so, and the example is pinned by a test.
      `style` (template `version` and ignore list), `style_template` and
      `style_bindings` cleared; the three-way constraint still holds.
   2. Deploy the previous image (it ignores the extra columns).
-  3. `app map_seed` (previous code) — rewrites the materialized documents
-     with its own and unlinks the presence rows it does not know; those
-     `*-presence` rows stay behind as unused rows (the seed never deletes
-     rows) and can be deleted by hand.
+  3. Optional and **destructive**: `app map_seed` (previous code) rewrites every style with its own definitions — the previous code has no ownership rule, so customized templates and rows are lost (export them first). It is only needed to return to the pre-change seed state exactly; otherwise skip it and delete the orphan `*-presence` rows by hand (the seed never deletes rows).
   4. Later, from a one-off job running this change's image while the old
      pods serve: `app migrate basemaps 0018`.
   The reverse of migration 0019 keeps a materializing backward step as a
@@ -735,30 +723,14 @@ description says so, and the example is pinned by a test.
   code-side templates with the seed's bindings — one file per seed-defined
   bound row (still 20 POI files) and the bound presence blocks — so styl and
   the pinned maplibre validator see exactly what a fresh seed serves. A
-  template customized in a database is validated at its save only, exactly
-  like a customized inline style today.
-* **Serve-time guard**: a bound layer document that still contains a
-  binding token (an authoring error that escaped the gates) is treated like
-  an env-gated layer — not servable, logged; a bound **presence block** with
-  a leftover token is left out of the composition with a warning and the
-  basemap still serves (today a block without layers is skipped the same
-  way).
-* **Parity fixture and test**: the twenty current documents are generated
-  from `seed_lib` (pure, no database) and committed before the switch;
-  `bind(template, bindings)` must equal them — subset documents exactly,
-  full documents modulo the icon-size multiplier (every stop value `v` of
-  the three icon ladders becomes `["*", v, 1]`, nothing else differs).
-  Integral floats are normalized by the binder (`minzoom: 5`, not `5.0` —
-  `MapLayer.min_zoom` is a `FloatField`). `test_amenity_overlays.py` binds
-  first and keeps every contract it pins today.
-* **Gate sample**: the documented gated document (A example bound for
-  `health_and_emergency`) is committed under `fixtures/styles/` so both CI
-  validators check the gate shape on every run (the dump alone shows the
-  gate off).
+  template customized in a database is validated at its save only, exactly like a customized inline style today. `poi-presence` reaches the dump through the composed basemap documents of the families that bind it.
+* **Serve-time guard**: any binder error while producing a bound document — a leftover binding token, a missing required key, a `null` in an inline or key position, a key collision (authoring errors that escaped the gates) — makes the layer unservable like an env-gated one, with one warning naming the layer and the reason; a bound **presence block** that fails to bind is left out of the composition with a warning and the basemap still serves (today a block without layers is skipped the same way). Binding keys stored on a row that the stored template does not declare are ignored at bind time (they are rejected at save and seed).
+* **Parity fixture and test**: the twenty current documents are generated from `seed_lib` (pure, no database) and committed before the switch, with a `MANIFEST.sha256` beside them; `bind(template, bindings)` must equal them, compared as canonical JSON text (so `5` ≠ `5.0` is caught): subset documents exactly, full documents modulo the icon-size multiplier — every scalar stop `v` of the raw layer's `icon-size` becomes `["*", v, 1]`, every count-scaled stop `["*", v, COUNT_SCALE]` of `-clusters` and `-selected-icon` becomes `["*", v, 1, COUNT_SCALE]` (the `_cluster_icon_size(…, multiplier=…)` accommodations shape), nothing else differs. Integral floats are normalized by the binder (`minzoom: 5`, not `5.0` — `MapLayer.min_zoom` is a `FloatField`). `test_amenity_overlays.py` binds first and keeps every contract it pins today, with two mechanical changes: the count scale moves from index 2 to index 3 of a stop value, and the seed-entry identity assertions become template/binding assertions.
+* **Gate sample**: the documented gated document (A example bound for `health_and_emergency`, parameter tokens resolved) is committed under `fixtures/styles/` so both CI validators check the gate shape on every run (the dump alone shows the gate off). Probed 2026-12-08: styl v0.0.6 `validate` and `@maplibre/maplibre-gl-style-spec` 26.4.4 and 26.11.0 all accept it (and the resolved multiplier shapes).
 
 ### D10 — Template syntax
 
-* Token: `{{layer.<key>}}`, lowercase key. **Whole-node** tokens are
+* Token: `{{layer.<key>}}`, key grammar `[a-z0-9_]+` (snake_case). **Whole-node** tokens are
   replaced by any JSON value (scalar or subtree — a binding may hold an
   expression, like an `opacity-curve` default); **inline** occurrences
   inside longer strings and **object keys** take scalars only.
@@ -768,8 +740,7 @@ description says so, and the example is pinned by a test.
   node; in an inline or key position it is an error.
 * Everything else comes from `style_bindings`, validated against the
   template's `bindings_schema` (unknown key → error; missing required key →
-  error; type checked; `default` applied when absent). "Optional" means
-  "has a default"; `default: null` is valid for any type (it is type-less).
+  error; type checked; `default` applied when absent). "Optional" means "has a default"; `default: null` is valid for any type (it is type-less), and a bound `null` is valid only where the schema declares that default; `min`/`max` apply to `number` only. Templates have no `spec` dimension — spec variants of a bound row bind the same template row (the POI overlays have a single `medium` variant today).
 * **`null` removes the node** — the property or array element disappears.
   This is how optional structure is expressed without conditionals — e.g.
   the collision exemption (`"icon-overlap": "{{layer.icon_overlap}}"`).
@@ -827,18 +798,44 @@ description says so, and the example is pinned by a test.
   | `max_label_zoom` | 11 | 11 | 13 |
   | `min_zoom` (row column) | 5 | 9 | 13 |
 
-### D11 — Admin
+### D11 — Admin and the live editor
 
-* **Template change page**: document editor (the repo-wide JSON widget),
-  `bindings_schema` editor, profile, `version`, `styl_ignored_rules`,
-  read-only "bound layers" list with links, read-only state
-  *seeded / customized (differs from the last seed)*, live preview of a
-  selected bound instance.
-* **Layer change page**: inline rows unchanged; bound rows show the
-  template, a bindings editor (JSON widget), the bound document
-  pretty-printed read-only, the serving URL and the preview, and a
-  **Detach from template** action.
-* **Parameter registry**: the reserved-prefix validation.
+The MapLayer change form today is a live editor: a CodeMirror JSON editor
+for `style`, a basemap picker, a parameters panel and a MapLibre preview. On
+every change (debounced) the browser POSTs the **unsaved** document to
+`preview-live/`; the server lints it (styl, subset walker), resolves it
+through the serve-time pipeline (env tokens; parameter tokens with the
+panel's overrides winning over the row's values), composes it on the chosen
+basemap and returns the resolved style for the map (`preview.py`,
+`change_form.html`). Templates keep exactly that model — the server does the
+binding, the browser only renders:
+
+* **Template page.** CodeMirror on the template `document` (the
+  `{{layer.x}}` tokens are visible as you type), a **"Preview as"** picker
+  listing the bound layers (group × profile), a **Variables panel** — one
+  row per key of `bindings_schema`: type, default and the subject's value,
+  editable, like today's parameters panel — the basemap picker and the
+  map. Each change POSTs the template text, the subject and the variable
+  overrides; the server binds the template with the subject's bindings
+  (overrides winning), lints the **bound** document, resolves and composes
+  it. A token the subject does not provide is a lint error naming the token.
+  A template with no bound layer previews against the schema defaults.
+  Variable values tried here are preview-only until saved on the layer
+  (an "apply to this layer" action is a nicety, not required).
+* **Bound layer page.** No inline style editor. Instead: the template
+  reference, a bindings editor (the variables), the bound document
+  pretty-printed read-only, the basemap picker and the map. Each change
+  POSTs the row id and the edited bindings; the server binds, lints,
+  resolves and composes — the same "edit → see the map" loop as today, one
+  level up.
+* **What it does not do.** Editing the rendered document inside the
+  template editor: the bound result is read-only, because there is no
+  reverse mapping from a bound document back to template + bindings. A
+  permanent tweak for one group is a binding change on its row; a
+  structural one-off is **Detach** (the bound document becomes the row's
+  own inline style, editable as today).
+* Permissions and failure modes: the template preview requires `basemaps.change_mapstyletemplate` (the layer preview keeps `basemaps.change_maplayer`) — the endpoint resolves env secrets, so read-only staff get 403 as today. Lint findings of a bound document are reported by path (only JSON parse errors have template-editor line numbers). Deleting a referenced template is refused with a readable admin error, not a 500. Opting a **new, unsaved** row into a parameterized template stays a two-step save (parameter links exist only once the row has a pk) — pre-existing, unchanged.
+* Read-only extras on the template page: the bound layers with links and the derived seed state.
 
 ## Risks / Trade-offs
 
@@ -857,10 +854,7 @@ description says so, and the example is pinned by a test.
 - [POI sprite packs or template-only external URLs drop out of the
   watcher/verifier] → both read effective documents; tests assert a URL
   that exists only in a template is probed.
-- [Seed claims an edit made before the deploy] → for the twenty POI
-  documents never (reference fixture); for other inline rows once, at PR
-  A's first run — identical to today's behaviour, called out in the release
-  notes.
+- [Seed claims an edit made before the deploy] → once, at PR A's first run, for every seeded style — identical to today's behaviour; the runbook exports/compares customized styles first, and POI rows that differ from the reference fixture are reported so a hand edit can be re-applied before PR B converts.
 - [A customized row misses a code-side fix] → the seed reports every
   customized row; `--force-styles` reclaims deliberately; the admin shows the
   state.
@@ -880,14 +874,14 @@ description says so, and the example is pinned by a test.
 - [A lane on an older branch inherits bound rows from the template
   snapshot] → its POI overlays have no document; run the materialize
   command with a current image or rebase (D8).
-- [Presence: the overlay fades against its solid twin] → each new family is
-  added to the frontend's `PRESENCE_FAMILIES` before or with PR C (D5).
+- [Presence: fading overlays, dead taps] → two frontend edits per family (`PRESENCE_FAMILIES`, selection claims) land before or with PR C (D5).
+  - [A′ desyncs cluster clicks] → only the cluster params the frontend forwards may be used; a seed test asserts the tile URL's cluster params are a subset of `FORWARDABLE_CLUSTER_PARAMS`; `cluster_low_zoom_offset` waits for a frontend follow-up.
+  - [A schema default edit serves a stale body] → the memo and `style_version` digest the effective values after defaults are applied; tested.
+  - [Rollback step 3 destroys customizations] → optional and labelled destructive; export first.
 - [Presence density] → always-draw icons from the floor; families and
   floors are an owner decision verified visually on staging; explicit
   `presence_layers` opt-in per basemap.
-- [The importance gate is wiped by the frontend type filter] → both hooks
-  are off by default; A′ needs no frontend; A is enabled only after the
-  frontend filter-composition PR.
+- [The importance gate is wiped by the frontend type filter] → both hooks are off by default; A′ is enabled by a binding change alone; A is enabled only after the frontend filter-composition PR.
 - [User-facing icon size exists on full rows only, and as ten per-overlay
   controls] → the subset twin has no knob (today's accommodations-twin
   precedent); a single cross-overlay control needs the frontend's global
@@ -928,9 +922,7 @@ description says so, and the example is pinned by a test.
    entries unchanged except `parameters` on the ten full POI rows (PR B)
    and the new presence links (PR C); the ten style documents equal to the
    pre-deploy snapshot modulo the multiplier; immutable caching on a
-   matching `?v=`; a template edit rotates `style_version` and the catalog
-   ETag; a hand edit of a template and of a binding survives `map_seed`; a
-   detached row survives `map_seed`; composed basemaps carry the presence
+   matching `?v=`; a template edit rotates `style_version` and the catalog ETag; a no-op re-deploy rotates nothing; PR A's first run reports how many POI rows differ from the reference fixture; a hand edit of a template and of a binding survives `map_seed`; a detached row survives `map_seed` with its `version` and ignore list; composed basemaps carry the presence
    blocks in serve order and the overlays of those families toggle without
    the fade; `dump_map_styles` output passes both validators.
 5. **Rollback**: D8 order — materialize (this image) → previous image →
@@ -955,25 +947,30 @@ description says so, and the example is pinned by a test.
    (recommended first set: restaurant, health_and_emergency,
    outdoor_services), and at which icon floors given the density (proposal
    z12 for icons, z15 for names — to be judged visually on staging)? All
-   ten? None yet? The frontend `PRESENCE_FAMILIES` one-liner has to land
-   first or together — agreed? Is the combined single-source block (needs a
-   frontend PR) a wanted follow-up?
+   ten? None yet? Two frontend edits per family (the no-fade list and the
+   selection claims that make the passive icons clickable) have to land
+   first or together — who owns that PR? Is the combined single-source
+   block (needs a frontend PR) a wanted follow-up?
 5. **Importance gate** — both data-only hooks shipped but disabled
-   (recommended): try the tile-parameter variant (`cluster_max_zoom` +
-   `importance_threshold` + `cluster_low_zoom_offset`; no frontend
-   dependency, gated places stay clustered) first, for
-   `health_and_emergency`? The filter variant only after the frontend
+   (recommended): try the tile-parameter variant first
+   (`cluster_max_zoom` 9 + `importance_threshold=65`, the parameters the
+   frontend forwards on cluster clicks; gated places stay clustered), for
+   `health_and_emergency`? `cluster_low_zoom_offset` only after the
+   frontend forwards it? The filter variant only after the frontend
    composes authored filters? Confirm the new `min_importance` parameter
    stays deferred.
 6. **Seed ownership** — fingerprint rule on templates, inline styles
    **and bindings**; detached rows are never re-attached without
-   `--force-styles`; `config`, names and legends stay seed-owned
-   (recommended) — agreed? Is a per-row "revert to seed" admin action
-   wanted in this change?
+   `--force-styles` and keep their `version`/ignore list; `config`, names
+   and legends stay seed-owned; PR A's first run overwrites edits made
+   before it (as every deploy does today) and reports POI rows that
+   differ from the reference fixture — acknowledged, with an export of
+   customized styles before that run? Is rollback step 3 (the previous
+   code's `map_seed`, which destroys customizations) wanted at all?
+   (recommended: not by default) — agreed?
 7. **API surface** — no `style_template` field in `/v1/map/layers`
    (recommended; additively addable later) — agreed?
-8. **Slicing and rollout** — three PRs (mechanism → conversion → presence)
-   as in D8 — agreed? Does staging/prod run `map_seed` automatically at
+8. **Slicing and rollout** — three steps (mechanism → conversion → presence; the mechanism as two commits) on this branch — agreed? Does staging/prod run `map_seed` automatically at
    deploy (burginfra), or is it a manual step? Who adds the new presence
    families to the frontend's `PRESENCE_FAMILIES`, and in which PR order?
 9. **Name** — the change is filed as `map-style-templates` (the mechanism)
