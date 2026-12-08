@@ -1595,7 +1595,7 @@ wheels = [
 [[package]]
 name = "hut-services"
 version = "0.5.1"
-source = { git = "https://github.com/wodore/hut-services?branch=main#3e159cd7f25fc116ac0fbc529e74bcd643505b89" }
+source = { git = "https://github.com/wodore/hut-services?branch=main#5367b85c3ccd2e1bf492376d1ab0bb314e1f8d63" }
 dependencies = [
     { name = "bs4" },
     { name = "dateparser" },
