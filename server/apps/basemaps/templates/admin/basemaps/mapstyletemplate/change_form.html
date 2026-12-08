@@ -1,0 +1,101 @@
+{% extends "admin/change_form.html" %}
+{% load i18n %}
+{% comment %}
+  Style template change form — the live template editor (design D11 of
+  openspec map-style-templates; the shared JS lives in
+  ``_editor_js.html``):
+
+  * CodeMirror over the template ``document`` (the {{layer.key}} tokens
+    are visible as you type) and over ``bindings_schema``;
+  * a "Preview as" picker listing the layers bound to this template
+    (``-- defaults --`` when none does);
+  * a variables panel — one row per schema key: type, default and the
+    subject's value, editable (preview-only overrides; nothing is saved
+    until the curator saves the layer's bindings);
+  * the basemap picker and the MapLibre map: every change POSTs the
+    template text, the schema, the subject and the overrides; the
+    server binds (overrides winning), lints the BOUND document (findings
+    by JSON path — an unprovided token is an error naming it), resolves
+    and composes it;
+  * the bound document read-only — there is no reverse mapping from a
+    bound node back to the template text, so it is never edited here.
+
+  The bound layers (with links — a read-only inline tab) and the derived
+  seed state (a readonly field) are part of the form itself.
+{% endcomment %}
+
+{% block extrastyle %}
+  {{ block.super }}
+  <link rel="stylesheet" href="https://unpkg.com/codemirror@5.65.18/lib/codemirror.css" />
+  <link rel="stylesheet" href="https://unpkg.com/codemirror@5.65.18/theme/material-darker.css" />
+  <link rel="stylesheet" href="https://unpkg.com/codemirror@5.65.18/addon/fold/foldgutter.css" />
+  <link rel="stylesheet" href="https://unpkg.com/codemirror@5.65.18/addon/hint/show-hint.css" />
+  <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@6.14.0/dist/maplibre-gl.css" />
+  {% include "admin/basemaps/_editor_css.html" %}
+{% endblock %}
+
+{% block after_field_sets %}
+  {{ block.super }}
+
+  {# three columns: template document | schema + bound document | map
+     (on the add form the editor starts from an empty document) #}
+  <div id="wd-style-editor-root" style="display:none">
+    <div class="wd-style-grid wd-three">
+      <div class="wd-editor-col">
+        <div class="wd-toolbar">
+          <strong>{% trans "Template JSON" %}</strong>
+          <span class="wd-status" id="wd-json-status"></span>
+          <button type="button" id="wd-collapse-btn">{% trans "Layers" %}</button>
+          <button type="button" id="wd-keys-btn">{% trans "Keys" %}</button>
+          <button type="button" id="wd-expand-btn">{% trans "Expand" %}</button>
+          <button type="button" id="wd-export-btn">{% trans "Export" %}</button>
+          <label class="wd-btn" for="wd-import-file">{% trans "Import" %}</label>
+          <input type="file" id="wd-import-file" accept=".json" style="display:none" />
+        </div>
+        {# CM appends INTO its host — the host must be the growing flex child #}
+        <div class="wd-cm-host"></div>
+        <input type="color" id="wd-color-input" style="position:fixed;left:-200px;top:0;width:1px;height:1px;opacity:0" tabindex="-1" />
+      </div>
+      <div class="wd-editor-col">
+        <div class="wd-toolbar">
+          <strong>{% trans "Bindings schema" %}</strong>
+          <span class="wd-status" id="wd-schema-status">{% trans "the keys the document may use" %}</span>
+        </div>
+        <div class="wd-cm-host wd-secondary" id="wd-schema-host"></div>
+        <div class="wd-toolbar">
+          <strong>{% trans "Bound document" %}</strong>
+          <span class="wd-status">{% trans "read-only — the template bound for the preview subject" %}</span>
+        </div>
+        <div class="wd-cm-host wd-secondary wd-readonly" id="wd-bound-host"></div>
+      </div>
+      <div class="wd-map-col">
+        <div class="wd-toolbar wd-wrap">
+          <strong>{% trans "Preview" %}</strong>
+          <label for="wd-subject-select">{% trans "Preview as:" %}</label>
+          <select id="wd-subject-select">
+            <option value="">— {% trans "schema defaults" %} —</option>
+            {% for layer in wd_bound_layers %}
+            <option value="{{ layer.pk }}">{{ layer.slug }} [{{ layer.spec }}/{{ layer.profile }}]{% if not layer.is_active %} ({% trans "inactive" %}){% endif %}</option>
+            {% endfor %}
+          </select>
+          <label for="wd-basemap-select">{% trans "Basemap:" %}</label>
+          <select id="wd-basemap-select"><option value="">— {% trans "standalone" %} —</option></select>
+          <span class="wd-status" id="wd-zoom">z–</span>
+          <span class="wd-status" id="wd-preview-status"></span>
+        </div>
+        {# the variables panel: one row per schema key, preview-only overrides #}
+        <div class="wd-params" id="wd-vars" style="display:none"></div>
+        {# the preview subject's parameters, if any #}
+        <div class="wd-params" id="wd-params" style="display:none"></div>
+        <div class="wd-map-canvas" id="wd-map-canvas"></div>
+      </div>
+    </div>
+    <div class="wd-lint-panel" id="wd-lint-panel"></div>
+  </div>
+
+  {{ wd_pretty_document|default:'{}'|json_script:"wd-document-data" }}
+  {{ wd_pretty_schema|default:'{}'|json_script:"wd-schema-data" }}
+  {{ wd_editor|json_script:"wd-editor-config" }}
+  {% include "admin/basemaps/_editor_promote.html" %}
+  {% include "admin/basemaps/_editor_js.html" %}
+{% endblock %}

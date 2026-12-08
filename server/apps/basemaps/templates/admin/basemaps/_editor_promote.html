@@ -1,0 +1,139 @@
+{% comment %}
+  Tab promotion shared by the basemaps live editors: Unfold renders the
+  "tab" fieldsets as SECOND-level tabs inside the General tab; this
+  script (classic, synchronous — it runs BEFORE Alpine initializes, so
+  the moved containers and added nav links get bound by Alpine's first
+  scan) turns them into top-level tabs and adds an "Editor" tab holding
+  the live editor root (``#wd-style-editor-root``, placed by the change
+  form after the field sets).
+
+  Config comes from ``#wd-editor-config`` (``json_script`` in the change
+  form, rendered BEFORE this include):
+
+    promote:      [{field: input id inside the fieldset, tab: tab id, label: nav label}]
+    editor_after: tab id — the editor tab goes right after it
+
+  Fieldsets are located by a field they CONTAIN, not by their slug: the
+  slug is derived from the translated heading (``fieldset-stil`` in
+  German), the field id is stable in every language.
+{% endcomment %}
+<script>
+(function () {
+  "use strict";
+  var configEl = document.getElementById("wd-editor-config");
+  var editorRoot = document.getElementById("wd-style-editor-root");
+  if (!configEl || !editorRoot) return;
+  var cfg;
+  try { cfg = JSON.parse(configEl.textContent); } catch (e) { return; }
+
+  var nav = document.getElementById("tabs-items");
+  var fieldsetsArea = document.querySelector('div[x-data][x-show="activeTab == \'general\'"]');
+  if (!nav || !fieldsetsArea) return;
+
+  var generalLink = nav.querySelector('a[href="#general"]');
+  if (!generalLink) return;
+
+  var wrapOf = function (fieldId) {
+    var field = document.getElementById(fieldId);
+    return field ? field.closest(".tab-wrapper") : null;
+  };
+  var promote = (cfg.promote || []).map(function (p) {
+    return {tab: p.tab, label: p.label, wrap: wrapOf(p.field)};
+  });
+  if (!promote.some(function (p) { return p.wrap; })) return;
+
+  // Unfold's fieldset.html binds x-show="activeTab == 'general'" on
+  // every non-stacked fieldset MODULE — the promoted tabs live outside
+  // the General tab, so their modules must drop it or they stay
+  // display:none (empty panels).
+  promote.forEach(function (p) {
+    if (!p.wrap) return;
+    var module = p.wrap.querySelector(":scope > fieldset.module");
+    if (module) module.removeAttribute("x-show");
+  });
+  var oldNav = fieldsetsArea.querySelector("nav");
+  if (oldNav) oldNav.remove();
+
+  // Settings + Editor as SEPARATE top-level tabs (no second tab
+  // level) — the URL hash stays free for the map view state
+  // (#editor@lat,lng,zoom), parsed below and by the editor init.
+  var editorContainer = null;
+  var after = fieldsetsArea;
+  var insertAfter = function (el, ref) {
+    ref.parentNode.insertBefore(el, ref.nextSibling);
+    return el;
+  };
+  var makeEditorContainer = function () {
+    editorContainer = document.createElement("div");
+    // Unfold's getCurrentTab() only resolves hashes whose tab has a
+    // "<slug>-group" element (inline groups carry these natively) —
+    // without the id, #editor deep links never activate the tab
+    editorContainer.id = "editor-group";
+    editorContainer.setAttribute("x-show", "activeTab == 'editor'");
+    // Alpine no longer manages the ROOT (the wrapper carries the
+    // x-show) — drop the initial inline display:none or the root
+    // stays invisible inside the visible container
+    editorRoot.removeAttribute("x-show");
+    editorRoot.style.display = "";
+    editorRoot.dataset.wdPromoted = "1";
+    editorContainer.appendChild(editorRoot);
+  };
+  promote.forEach(function (p) {
+    if (!p.wrap) return;
+    // the first promoted fieldset's x-show is replaced below; the
+    // wrapper moves out of the General tab container, after it
+    p.wrap.id = p.tab + "-group";
+    p.wrap.setAttribute("x-show", "activeTab == '" + p.tab + "'");
+    after = insertAfter(p.wrap, after);
+    if (cfg.editor_after === p.tab) {
+      makeEditorContainer();
+      after = insertAfter(editorContainer, after);
+    }
+  });
+
+  // Top-level nav links: General, the promoted tabs, the Editor tab
+  // right after its fieldset, then Unfold's own inline tabs
+  var makeLink = function (label, slug) {
+    var a = document.createElement("a");
+    a.href = "#" + slug;
+    a.setAttribute("x-on:click", "activeTab = '" + slug + "'");
+    a.setAttribute("x-bind:class", "{'active': activeTab == '" + slug + "'}");
+    a.textContent = label;
+    return a;
+  };
+  var navLinks = [];
+  promote.forEach(function (p) {
+    if (!p.wrap) return;
+    navLinks.push(makeLink(p.label, p.tab));
+    if (editorContainer && cfg.editor_after === p.tab) {
+      navLinks.push(makeLink(cfg.editor_label || "Editor", "editor"));
+    }
+  });
+  generalLink.after.apply(generalLink, navLinks);
+
+  // Map-view hash: #<tab>@lat,lng,zoom — stash the full form for
+  // the editor module, then strip the @-part so Unfold's tab
+  // detection (exact hash match) keeps working.
+  var hashMatch = /^#([a-z-]+)@/.exec(window.location.hash);
+  if (hashMatch) {
+    window.__wdMapView = window.location.hash;
+    window.location.hash = "#" + hashMatch[1];
+  }
+
+  // Surface validation errors: Unfold's own tab error badges lived on
+  // the removed nav. Switch to the first promoted tab carrying an
+  // .errorlist (hash pre-Alpine → body x-init picks it up).
+  var errTarget = null;
+  var withErrors = promote.find(function (p) {
+    return p.wrap && p.wrap.querySelector(".errorlist");
+  });
+  if (withErrors) {
+    errTarget = withErrors.tab;
+  } else if (editorRoot.querySelector(".errorlist")) {
+    errTarget = "editor";
+  }
+  if (errTarget && !window.location.hash) {
+    window.location.hash = "#" + errTarget;
+  }
+})();
+</script>

@@ -381,6 +381,7 @@ UNFOLD: dict[str, Any] = {
         {
             "models": [
                 "basemaps.maplayer",
+                "basemaps.mapstyletemplate",
                 "basemaps.mapparameter",
                 "basemaps.mapcoverage",
                 "basemaps.mapslot",
@@ -392,6 +393,13 @@ UNFOLD: dict[str, Any] = {
                     "link": reverse_lazy("admin:basemaps_maplayer_changelist"),
                     "permission": lambda request: request.user.has_perm(
                         "basemaps.view_maplayer"
+                    ),
+                },
+                {
+                    "title": _("Style templates"),
+                    "link": reverse_lazy("admin:basemaps_mapstyletemplate_changelist"),
+                    "permission": lambda request: request.user.has_perm(
+                        "basemaps.view_mapstyletemplate"
                     ),
                 },
                 {

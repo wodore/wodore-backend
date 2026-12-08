@@ -775,6 +775,11 @@ _ACCOMMODATION_COUNT_FILTER = ["==", ["get", "count"], 1]
 _ACCOMMODATION_CLUSTER_FILTER = [">", ["get", "count"], 1]
 
 
+#: Absolute zoom ladders shared with the accommodations overlay — a
+#: marker is the same size at the same zoom whatever the overlay's
+#: floor (MapLibre clamps below the first stop). Scaled down 2026-12-07
+#: (owner): the 48px art at ~0.3-0.5 — ~15px at z11, ~19px at z13, ~23px
+#: at z16 — instead of 26-48px, with the halo ladder below tracking it.
 _AMENITY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
     (7, 0.12),
     (9, 0.22),
@@ -1524,110 +1529,228 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
     ),
 }
 
-#: Absolute zoom ladders shared with the accommodations overlay — a
-#: marker is the same size at the same zoom whatever the overlay's
-#: floor (MapLibre clamps below the first stop). Scaled down 2026-12-07
-#: (owner): the 48px art at ~0.3-0.5 — ~15px at z11, ~19px at z13, ~23px
-#: at z16 — instead of 26-48px, with the halo ladder below tracking it.
+# ── Shared style templates (openspec map-style-templates, D3–D6/D10) ──
+#
+# The ten POI overlays no longer carry twenty inline documents from a
+# per-group builder: ONE template per profile — ``poi-overlay`` full and
+# subset — holds the layer grammar with ``{{layer.<key>}}`` binding
+# tokens, and each layer row carries its group's values
+# (``MapLayer.style_bindings``, validated against the template's
+# ``bindings_schema``). Binding runs server-side (``basemaps.binding``):
+# the seed, the CI dump and the parity test bind the same code-side
+# documents defined here. The bound documents equal the pre-conversion
+# inline documents (``fixtures/style_parity/``) — subset exactly, full
+# modulo the ``{{poi.icon_scale}}`` multiplier on the three icon-size
+# ladders (the one user-facing knob, design D3).
+
+#: Template slugs (``MapStyleTemplate.slug``; one row per profile).
+POI_OVERLAY_TEMPLATE = "poi-overlay"
+POI_PRESENCE_TEMPLATE = "poi-presence"
+
+#: The user-facing icon-size knob of the full POI overlays — one
+#: ``MapParameter`` (number 0.5–2, step 0.1, default 1, the
+#: ``huts.icon_scale`` shape) linked by the ten full rows; the multiplier
+#: on every stop of the three icon ladders. The subset twins link
+#: nothing: the whitelist has no ``*``, and a ``case`` between ladders is
+#: rejected by the validator (their ladders are baked).
+POI_ICON_SCALE_PARAM = "poi.icon_scale"
+POI_ICON_SCALE_TOKEN = "{{poi.icon_scale}}"
+
+#: Tile URL of the POI overlays and their passive presence — ONE template
+#: for both, so toggling an overlay reuses the tiles the presence already
+#: fetched (same URL = same cache entry). The tile URL carries the group
+#: and its band; ``tile_extra_params`` (default empty) appends the
+#: importance gate's tile-parameter hook (design D6 A′).
+POI_TILE_URL_TEMPLATE: str = (
+    "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt"
+    "?category_tree={{layer.category_tree}}"
+    "&fields=color,parent_color,parent_slug,"
+    "category_identifier,importance,count,name,slug,"
+    "elevation"
+    "&max_label_zoom={{layer.max_label_zoom}}"
+    "&cluster_max_zoom={{layer.cluster_max_zoom}}"
+    "&cache_ttl_days=1"
+    "{{layer.tile_extra_params}}"
+)
+
+#: Cluster parameters the frontend forwards on cluster clicks
+#: (``FORWARDABLE_CLUSTER_PARAMS``, ``src/selection/cluster-behavior.ts``).
+#: The geoplaces tile function reads more (``cluster_low_zoom_offset``),
+#: but a ``tile_extra_params`` binding may only name these: a clicked
+#: cluster's members are fetched by ``GET /v1/geoplaces/near`` with
+#: exactly the forwarded set, so a value the frontend does not forward
+#: desyncs the click from the tiles (openspec ``geoplaces-near``). The
+#: seed fails on any other parameter (design D6, risk "A′ desyncs
+#: cluster clicks").
+FORWARDABLE_CLUSTER_PARAMS: frozenset[str] = frozenset(
+    {"importance_threshold", "cluster_max_zoom", "cluster_radius_m", "cluster_ref_zoom"}
+)
+
+#: The raw-icon layer's filter today: raw places only (server-side
+#: clusters carry ``count > 1``). The schema default of ``raw_filter``.
+POI_RAW_COUNT_FILTER: list[Any] = ["==", ["get", "count"], 1]
+
+#: The documented importance gate (design D6 A, spec "Optional importance
+#: gate"): importance ≥ 65 until z11, ≥ 50 until z13, ≥ 30 until z14,
+#: nothing from z14 on (the last ``step`` output is 0 — a choice: the
+#: filter's zoom is the floored view zoom, so later stops remain
+#: possible). Pinned by
+#: ``fixtures/styles/poi-overlay-gated-sample--medium--full.json``.
+POI_IMPORTANCE_GATE_FILTER: list[Any] = [
+    "all",
+    ["==", ["get", "count"], 1],
+    [
+        ">=",
+        ["get", "importance"],
+        ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0],
+    ],
+]
 
 
-def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
-    """The geoplaces overlay document for one amenity subtree.
+def tile_extra_params_problem(value: object) -> str | None:
+    """Why a ``tile_extra_params`` binding cannot be used (``None`` = it can).
 
-    The accommodations overlay's visual grammar (see
-    :func:`accommodations_style`), parameterized by the subtree's
-    importance band: ``min_zoom`` (source + layers + catalog floor),
-    ``cluster_max_zoom`` (server clustering ceiling) and
-    ``max_label_zoom`` (names ride the tiles from there). No
-    ``icon_scale`` parameter — the ladder is baked (see
-    ``_work/261103_amenity_overlays.md``).
+    The value is appended verbatim to the tile URL after
+    ``cache_ttl_days=1``: it must be empty or an ``&``-prefixed query
+    suffix (``&importance_threshold=65``) whose every parameter is one
+    the frontend forwards on cluster clicks (:data:`FORWARDABLE_CLUSTER_PARAMS`)
+    and not one the tile URL template already carries (``cluster_max_zoom``
+    has its own binding — a second occurrence would be ambiguous). The
+    returned message names the offending parameter; the seed gate turns it
+    into a ``CommandError``.
     """
-    subtree = spec.subtree
-    source_id = f"wd-{subtree}"
-    sprite_id = f"wd-sdf-{subtree}"
-    fallback = f"{sprite_id}:mono/amenity.{subtree}"
-    count_filter: list[Any] = ["==", ["get", "count"], 1]
-    cluster_filter: list[Any] = [">", ["get", "count"], 1]
+    if not isinstance(value, str):
+        return f"must be a string, got {type(value).__name__}"
+    if not value:
+        return None
+    if not value.startswith("&"):
+        return f"{value!r} must start with '&' (it is appended to the URL query)"
+    for part in value[1:].split("&"):
+        name, sep, raw = part.partition("=")
+        if not sep or not name or not raw:
+            return f"{part!r} is not a &name=value parameter"
+        if name not in FORWARDABLE_CLUSTER_PARAMS:
+            return (
+                f"{name!r} is not a cluster parameter the frontend forwards "
+                "on cluster clicks (allowed: "
+                f"{', '.join(sorted(FORWARDABLE_CLUSTER_PARAMS))})"
+            )
+        if name in POI_TILE_URL_TEMPLATE:
+            return (
+                f"{name!r} is already carried by the tile URL template — set it "
+                "through its own binding"
+            )
+    return None
 
-    def ladder(stops: list[tuple[int, float]]) -> list[Any]:
-        flat: list[Any] = []
-        for zoom, size in stops:
-            flat.extend((zoom, size))
-        return ["interpolate", ["linear"], ["zoom"], *flat]
 
-    # One glyph at every zoom — the mono shape, SDF-tinted with the
-    # kind's color; no primitive band (owner decision 2026-12-07).
-    icon_ladder = [
+def _poi_ladder(stops: list[tuple[int, float]], scaled: bool = False) -> list[Any]:
+    """Zoom ladder with (``scaled``) the icon-scale multiplier on every
+    stop value — ``["*", v, "{{poi.icon_scale}}"]``, the accommodations
+    shape (``_cluster_icon_size`` adds the count scale for clusters)."""
+    if not scaled:
+        return _size_ladder(stops)
+    flat: list[Any] = []
+    for zoom, size in stops:
+        flat.extend((zoom, ["*", size, POI_ICON_SCALE_TOKEN]))
+    return ["interpolate", ["linear"], ["zoom"], *flat]
+
+
+def _poi_icon_ladder() -> list[Any]:
+    """One glyph at every zoom — the mono shape, SDF-tinted with the kind's
+    color, coalescing to the group ROOT icon when a leaf icon is missing
+    (``icon_root`` is the sprite id every icon name starts with)."""
+    return [
         "coalesce",
         [
             "image",
-            ["concat", f"{sprite_id}:mono/amenity.", ["get", "category_identifier"]],
+            [
+                "concat",
+                "{{layer.icon_root}}:mono/amenity.",
+                ["get", "category_identifier"],
+            ],
         ],
-        ["image", fallback],
+        ["image", "{{layer.icon_root}}:mono/amenity.{{layer.slug}}"],
     ]
+
+
+def poi_overlay_template() -> dict[str, Any]:
+    """``poi-overlay`` [full] — the geoplaces overlay grammar.
+
+    The accommodations overlay's visual grammar (see
+    :func:`accommodations_style`) with every per-group fact as a
+    ``{{layer.<key>}}`` binding: source ``wd-<slug>``, sprite id
+    ``icon_root`` (``wd-sdf-<group>``) → ``/sdf_sprite/<collection>``,
+    the tile URL's ``category_tree`` / band zooms / optional extra
+    params, the floors from the row's ``min_zoom``. Design D10 keeps this
+    document as its excerpt. Two admin-only hooks are shipped disabled
+    (design D6): ``tile_extra_params`` (default empty) and the raw
+    layer's ``raw_filter`` (default the count filter); the collision
+    exemption ``icon-overlap`` / ``icon-ignore-placement`` on the clusters
+    and raw layers are optional structure — a ``null`` binding removes the
+    property (today's documents carry none). The icon-size ladders carry
+    the user-facing ``{{poi.icon_scale}}`` multiplier on every stop.
+    """
+    source_id = "wd-{{layer.slug}}"
+    cluster_filter: list[Any] = [">", ["get", "count"], 1]
+    scaled_clusters = _cluster_icon_size(
+        _AMENITY_ICON_SIZE_STOPS, multiplier=POI_ICON_SCALE_TOKEN
+    )
     return {
         "version": 8,
-        "name": subtree,
+        "name": "{{layer.slug}}",
         "sources": {
             source_id: {
                 "type": "vector",
-                # Same contract as wd-accommodations: inline MLT tiles
-                # with the subtree filter; maxzoom 14 — symbols re-place
-                # from z14 ancestors on deeper zooms.
-                "tiles": [
-                    (
-                        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt"
-                        f"?category_tree={subtree}"
-                        "&fields=color,parent_color,parent_slug,"
-                        "category_identifier,importance,count,name,slug,"
-                        "elevation"
-                        f"&max_label_zoom={spec.max_label_zoom}"
-                        f"&cluster_max_zoom={spec.cluster_max_zoom}"
-                        "&cache_ttl_days=1"
-                    )
-                ],
+                # Same contract as wd-accommodations: inline MLT tiles with
+                # the group filter; maxzoom 14 — symbols re-place from z14
+                # ancestors on deeper zooms.
+                "tiles": [POI_TILE_URL_TEMPLATE],
                 "encoding": "mlt",
-                "minzoom": spec.min_zoom,
+                "minzoom": "{{layer.min_zoom}}",
                 "maxzoom": 14,
                 "promoteId": "slug",
             },
         },
         "sprite": [
             {
-                "id": sprite_id,
-                "url": f"{{{{env:MARTIN_TILE_URL}}}}/sdf_sprite/{subtree}",
+                "id": "{{layer.icon_root}}",
+                "url": "{{env:MARTIN_TILE_URL}}/sdf_sprite/{{layer.sprite_collection}}",
             }
         ],
         "glyphs": GLYPHS,
         "layers": [
             {
-                # Server-side clusters (count>1): the SAME per-kind icon
-                # as individuals — no count labels, slightly bigger with
-                # member count (1.1× at 2 → 1.8× at ≥ 12; membership
-                # comes from GET /v1/geoplaces/near on click) until the
-                # raw icons graduate at cmz+2 (+1 for the z10+ style
-                # flip).
+                # Server-side clusters (count>1): the SAME per-kind icon as
+                # individuals — no count labels, slightly bigger with member
+                # count (1.1× at 2 → 1.8× at ≥ 12; membership comes from
+                # GET /v1/geoplaces/near on click) until the raw icons
+                # graduate at cmz+2 (+1 for the z10+ style flip).
                 "id": f"{source_id}-clusters",
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
-                "minzoom": spec.min_zoom,
+                "minzoom": "{{layer.min_zoom}}",
                 "filter": cluster_filter,
                 "layout": {
-                    "icon-image": icon_ladder,
-                    "icon-size": _cluster_icon_size(_AMENITY_ICON_SIZE_STOPS),
+                    "icon-image": _poi_icon_ladder(),
+                    "icon-size": scaled_clusters,
                     # NO allow-overlap: MapLibre declutters; sort-key is
-                    # ASCENDING (lower wins) so importance is NEGATED —
-                    # the most-important cluster survives collisions.
+                    # ASCENDING (lower wins) so importance is NEGATED — the
+                    # most-important cluster survives collisions.
                     "symbol-sort-key": ["-", 0, ["get", "importance"]],
+                    # Optional collision exemption (null removes the
+                    # property) — the accommodations overlay's z11+
+                    # exemption, bindable per group.
+                    "icon-overlap": "{{layer.icon_overlap}}",
+                    "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
                 },
                 "paint": {
                     "icon-color": ["coalesce", ["get", "color"], "#718096"],
                     # HALO LADDER, not a constant: halo width is ABSOLUTE
-                    # pixels and does NOT scale with icon-size (#478) —
-                    # a constant on the small low-zoom cluster icons
-                    # rendered as a solid white plate behind the glyph.
-                    "icon-halo-width": ladder(_AMENITY_HALO_STOPS),
+                    # pixels and does NOT scale with icon-size (#478) — a
+                    # constant on the small low-zoom cluster icons rendered
+                    # as a solid white plate behind the glyph.
+                    "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
                     "icon-halo-blur": 0,
                     # hover: ONLY the halo recolors (category color)
                     "icon-halo-color": _hover_halo_color(),
@@ -1635,12 +1758,12 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                 },
             },
             {
-                # SELECTION PLATE (design review): solid white plate with
-                # a category-color ring — the Leaflet active-shield
-                # equivalent. Doubles as the hover affordance (faint
-                # plate; the frontend drives hover/selected feature
-                # states). Circles never collide, so the plate can sit
-                # above the symbol layers and lift the marker visually.
+                # SELECTION PLATE (design review): solid white plate with a
+                # category-color ring — the Leaflet active-shield
+                # equivalent. Doubles as the hover affordance (faint plate;
+                # the frontend drives hover/selected feature states).
+                # Circles never collide, so the plate can sit above the
+                # symbol layers and lift the marker visually.
                 "id": f"{source_id}-selected",
                 "type": "circle",
                 "source": source_id,
@@ -1657,11 +1780,9 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                         1,
                         0,
                     ],
-                    # stroke opacity MUST be gated separately — it
-                    # defaults to 1 and renders for EVERY feature
-                    # regardless of circle-opacity (the 2026-11-07
-                    # blue-ring storm: hundreds of thin rings covered
-                    # the map at city zooms).
+                    # stroke opacity MUST be gated separately — it defaults
+                    # to 1 and renders for EVERY feature regardless of
+                    # circle-opacity (the 2026-11-07 blue-ring storm).
                     "circle-stroke-opacity": [
                         "case",
                         ["boolean", ["feature-state", "selected"], False],
@@ -1683,9 +1804,9 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                         16,
                         2.5,
                     ],
-                    # radius ≈ rendered glyph half + 3px (24 × the icon
-                    # size ladder + 3); × count scale so selected
-                    # clusters plate correctly (count=1 → 1.0)
+                    # radius ≈ rendered glyph half + 3px (24 × the icon size
+                    # ladder + 3); × count scale so selected clusters
+                    # plate correctly (count=1 → 1.0)
                     "circle-radius": [
                         "interpolate",
                         ["linear"],
@@ -1707,26 +1828,26 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
             },
             {
                 # SELECTED ICON on top of the plate: decluttering could
-                # otherwise hide the selected icon behind an empty
-                # plate. Allow-overlap + a filter that matches nothing
-                # by default (raw features always carry a non-empty
-                # slug); the frontend sets it to
-                # ["==", ["get", "slug"], "<selected>"] on click.
+                # otherwise hide the selected icon behind an empty plate.
+                # Allow-overlap + a filter that matches nothing by default
+                # (raw features always carry a non-empty slug); the
+                # frontend sets it to ["==", ["get", "slug"], "<selected>"]
+                # on click.
                 "id": f"{source_id}-selected-icon",
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
                 "filter": ["==", ["get", "slug"], ""],
                 "layout": {
-                    "icon-image": icon_ladder,
-                    "icon-size": _cluster_icon_size(_AMENITY_ICON_SIZE_STOPS),
+                    "icon-image": _poi_icon_ladder(),
+                    "icon-size": scaled_clusters,
                     "icon-allow-overlap": True,
                     "icon-ignore-placement": True,  # never evict basemap labels
                 },
                 "paint": {
                     "icon-color": ["coalesce", ["get", "color"], "#718096"],
                     "icon-halo-color": "#ffffff",
-                    "icon-halo-width": ladder(_AMENITY_HALO_STOPS),
+                    "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
                     "icon-halo-blur": 0,
                 },
             },
@@ -1735,18 +1856,21 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
-                "minzoom": spec.min_zoom,
-                "filter": count_filter,
+                "minzoom": "{{layer.min_zoom}}",
+                # The raw-icon layer's filter — the importance gate's
+                # style-level hook binds here (default: today's count
+                # filter, see POI_RAW_COUNT_FILTER).
+                "filter": "{{layer.raw_filter}}",
                 "layout": {
                     # Raw places only (count==1); names are '' server-side
-                    # below max_label_zoom so the text simply never
-                    # renders there.
+                    # below max_label_zoom so the text simply never renders
+                    # there.
                     "text-field": ["get", "name"],
-                    "text-size": ladder(_AMENITY_TEXT_SIZE_STOPS),
+                    "text-size": _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
                     "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
                     "text-anchor": "bottom",
-                    # NO allow-overlap: collision-aware declutter;
-                    # sort-key ASCENDING → importance negated
+                    # NO allow-overlap: collision-aware decluttering; sort-key
+                    # ASCENDING → importance negated
                     "text-allow-overlap": False,
                     "symbol-sort-key": ["-", 0, ["get", "importance"]],
                     "text-overlap": "never",
@@ -1754,15 +1878,19 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                     # labels relocate instead of dropping when crowded
                     "text-variable-anchor": ["bottom", "top", "right", "left"],
                     "text-radial-offset": 0.6,
-                    "icon-image": icon_ladder,
-                    "icon-size": ladder(_AMENITY_ICON_SIZE_STOPS),
+                    "icon-image": _poi_icon_ladder(),
+                    "icon-size": _poi_ladder(_AMENITY_ICON_SIZE_STOPS, scaled=True),
                     "visibility": "visible",
+                    # Optional collision exemption (null removes the
+                    # property)
+                    "icon-overlap": "{{layer.icon_overlap}}",
+                    "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
                 },
                 "paint": {
-                    # SDF runtime tinting: category color from the tiles,
-                    # white border around it (huts parity). Hover (paint
-                    # props only — feature-state is illegal in layout):
-                    # full opacity + halo +1px.
+                    # SDF runtime tinting: category color from the tiles, white
+                    # border around it (huts parity). Hover (paint props only
+                    # — feature-state is illegal in layout): full opacity +
+                    # halo +1px.
                     "icon-color": ["coalesce", ["get", "color"], "#718096"],
                     "icon-halo-color": _hover_halo_color(),
                     "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
@@ -1780,7 +1908,13 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
                         16,
                         1,
                     ],
-                    "text-opacity": ["step", ["zoom"], 0, spec.max_label_zoom, 1],
+                    "text-opacity": [
+                        "step",
+                        ["zoom"],
+                        0,
+                        "{{layer.max_label_zoom}}",
+                        1,
+                    ],
                     "text-color": "#224E3B",
                     "text-halo-width": 1.2,
                     "text-halo-color": "rgba(242, 247, 244, 0.9)",
@@ -1807,99 +1941,84 @@ def amenity_overlay_style(spec: AmenityOverlaySpec) -> dict[str, Any]:
     }
 
 
-def amenity_overlay_style_subset(spec: AmenityOverlaySpec) -> dict[str, Any]:
-    """Build the subset twin of an amenity overlay (Leaflet).
+def poi_overlay_template_subset() -> dict[str, Any]:
+    """``poi-overlay`` [subset] — the Leaflet-class twin.
 
     Same surgery as the accommodations twin (:func:
-    `_accommodations_style_subset`): cluster nodes as the STATIC
-    fallback sprite at ~1.35× the raw icon size (count-independent —
-    the whitelist has no ``*`` to scale by count), the raw symbol as
-    the same static sprite — no count labels, no text, no
-    feature-state selection circle.
+    `_accommodations_style_subset`): cluster nodes as the STATIC fallback
+    sprite at ~1.35× the raw icon size (count-independent — the whitelist
+    has no ``*`` to scale by count), the raw symbol as the same static
+    sprite — no count labels, no text, no feature-state selection circle,
+    no ``promoteId``. The icon-size ladders are BAKED (no knob: the
+    whitelist has no multiplication, and a ``case`` between ladders is
+    rejected by the validator) and the raw filter stays the static count
+    filter (no ``all`` / ``>=`` in the whitelist).
     """
-    subtree = spec.subtree
-    source_id = f"wd-{subtree}"
-    # REGULAR pack id (not wd-sdf-*): the subset consumer is
-    # Leaflet-class — it rasterizes sprite sheets as plain images, and
-    # SDF packs are distance fields that render as noise there. The
-    # regular /sprite/<subtree> pack carries the same icon names
-    # (mono/amenity.<subtree> root fallback included).
-    sprite_id = f"wd-{subtree}"
-    fallback = f"{sprite_id}:mono/amenity.{subtree}"
-    count_filter: list[Any] = ["==", ["get", "count"], 1]
+    source_id = "wd-{{layer.slug}}"
+    # REGULAR pack id (wd-<group>, bound as icon_root): the subset
+    # consumer is Leaflet-class — it rasterizes sprite sheets as plain
+    # images, and SDF packs are distance fields that render as noise
+    # there. The regular /sprite/<group> pack carries the same icon names
+    # (mono/amenity.<group> root fallback included).
+    fallback = "{{layer.icon_root}}:mono/amenity.{{layer.slug}}"
     cluster_filter: list[Any] = [">", ["get", "count"], 1]
-
-    def ladder(stops: list[tuple[int, float]]) -> list[Any]:
-        flat: list[Any] = []
-        for zoom, size in stops:
-            flat.extend((zoom, size))
-        return ["interpolate", ["linear"], ["zoom"], *flat]
-
-    full = amenity_overlay_style(spec)
+    icon_color: list[Any] = ["case", ["has", "color"], ["get", "color"], "#718096"]
     return {
         "version": 8,
-        "name": subtree,
+        "name": "{{layer.slug}}",
         "sources": {
             source_id: {
-                key: value
-                for key, value in full["sources"][source_id].items()
-                if key != "promoteId"
-            }
+                "type": "vector",
+                "tiles": [POI_TILE_URL_TEMPLATE],
+                "encoding": "mlt",
+                "minzoom": "{{layer.min_zoom}}",
+                "maxzoom": 14,
+            },
         },
         "sprite": [
             {
-                "id": sprite_id,
-                "url": f"{{{{env:MARTIN_TILE_URL}}}}/sprite/{subtree}",
+                "id": "{{layer.icon_root}}",
+                "url": "{{env:MARTIN_TILE_URL}}/sprite/{{layer.sprite_collection}}",
             }
         ],
         "glyphs": GLYPHS,
         "layers": [
             {
                 # Cluster icons (count-independent here — the subset
-                # whitelist has no ``*`` to scale by count; ~1.35× the
-                # raw size at every zoom).
+                # whitelist has no ``*`` to scale by count; ~1.35× the raw
+                # size at every zoom).
                 "id": f"{source_id}-clusters",
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
-                "minzoom": spec.min_zoom,
+                "minzoom": "{{layer.min_zoom}}",
                 "filter": cluster_filter,
                 "layout": {
                     "icon-image": fallback,
-                    "icon-size": ladder(_AMENITY_CLUSTER_ICON_SIZE_STOPS),
+                    "icon-size": _size_ladder(_AMENITY_CLUSTER_ICON_SIZE_STOPS),
                     "icon-allow-overlap": True,
                     "icon-ignore-placement": True,  # never evict basemap labels
                 },
-                "paint": {
-                    "icon-color": [
-                        "case",
-                        ["has", "color"],
-                        ["get", "color"],
-                        "#718096",
-                    ],
-                    "icon-opacity": 0.85,
-                },
+                "paint": {"icon-color": deepcopy(icon_color), "icon-opacity": 0.85},
             },
             {
                 "id": source_id,
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
-                "minzoom": spec.min_zoom,
-                "filter": count_filter,
+                "minzoom": "{{layer.min_zoom}}",
+                # Static count filter: the importance gate's ``raw_filter``
+                # hook is full-profile only (no ``all`` / ``>=`` in the
+                # whitelist).
+                "filter": deepcopy(POI_RAW_COUNT_FILTER),
                 "layout": {
                     "icon-image": fallback,
-                    "icon-size": ladder(_AMENITY_ICON_SIZE_STOPS),
+                    "icon-size": _size_ladder(_AMENITY_ICON_SIZE_STOPS),
                     "icon-allow-overlap": True,
                     "icon-ignore-placement": True,  # never evict basemap labels
                 },
                 "paint": {
-                    "icon-color": [
-                        "case",
-                        ["has", "color"],
-                        ["get", "color"],
-                        "#718096",
-                    ],
+                    "icon-color": deepcopy(icon_color),
                     "icon-opacity": [
                         "interpolate",
                         ["linear"],
@@ -1920,17 +2039,441 @@ def amenity_overlay_style_subset(spec: AmenityOverlaySpec) -> dict[str, Any]:
     }
 
 
-#: Full overlay documents (fallback palette baked at import; the seed
-#: re-uses the builders directly — huts/accommodations pattern).
-AMENITY_OVERLAY_STYLES: dict[str, dict[str, Any]] = {
-    spec.subtree: amenity_overlay_style(spec) for spec in AMENITY_OVERLAYS.values()
+#: Per-group binding values of the ten POI overlays — the former
+#: ``AmenityOverlaySpec`` band fields as DATA (design D10): the group is
+#: the category tree and its sprite collection, the icon names start with
+#: the group's sprite id, and the two band zooms ride the tile URL and
+#: the label step. The floor stays the row's ``min_zoom`` column
+#: (built-in ``{{layer.min_zoom}}``); name/description/order stay catalog
+#: fields on the row.
+POI_BINDINGS: dict[str, dict[str, Any]] = {
+    spec.subtree: {
+        "category_tree": spec.subtree,
+        "sprite_collection": spec.subtree,
+        "icon_root": f"wd-sdf-{spec.subtree}",
+        "cluster_max_zoom": spec.cluster_max_zoom,
+        "max_label_zoom": spec.max_label_zoom,
+    }
+    for spec in AMENITY_OVERLAYS.values()
 }
 
-#: Subset twins — derived once at import so drift fails the seed gate
-#: loudly (huts/accommodations pattern).
-AMENITY_OVERLAY_STYLES_SUBSET: dict[str, dict[str, Any]] = {
-    spec.subtree: amenity_overlay_style_subset(spec)
-    for spec in AMENITY_OVERLAYS.values()
+
+def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
+    """The seed bindings of one POI group for a profile (a copy).
+
+    Full and subset rows carry the same group facts; only ``icon_root``
+    differs — the SDF pack id ``wd-sdf-<group>`` on the full profile, the
+    regular pack id ``wd-<group>`` on the subset twin.
+    """
+    values = dict(POI_BINDINGS[group])
+    if profile == "subset":
+        values["icon_root"] = f"wd-{group}"
+    return values
+
+
+#: Families that get a passive basemap presence (owner decision
+#: 2026-12-08: tier A — the groups with the early floors), with the icon
+#: floor and the label floor to be judged visually on staging before they
+#: are fixed (design D5, Open Questions 4). A coordinated release with the
+#: frontend, which keeps two hard-coded lists per family
+#: (``PRESENCE_FAMILIES``, the amenity selection entry's presence
+#: layers): the family is added to both before or with the backend rows.
+POI_PRESENCE_FAMILIES: tuple[str, ...] = (
+    "restaurant",
+    "health_and_emergency",
+    "outdoor_services",
+)
+POI_PRESENCE_ICON_FLOOR: int = 12
+POI_PRESENCE_LABEL_ZOOM: int = 15
+
+
+def poi_presence_bindings(family: str) -> dict[str, Any]:
+    """The seed bindings of one family's presence row (a copy).
+
+    The family's own facts (``family``, ``sprite_collection``,
+    ``label_min_zoom``) plus the group's band values from
+    :data:`POI_BINDINGS` (``category_tree``, ``cluster_max_zoom``,
+    ``max_label_zoom`` — minus ``icon_root``): the presence tile URL takes
+    the same bindings as the overlay's, so both request identical tiles."""
+    values = {
+        key: value for key, value in POI_BINDINGS[family].items() if key != "icon_root"
+    }
+    values.update(
+        family=family,
+        sprite_collection=family,
+        label_min_zoom=POI_PRESENCE_LABEL_ZOOM,
+    )
+    return values
+
+
+def poi_presence_template() -> dict[str, Any]:
+    """``poi-presence`` [full] — the POI families' passive basemap presence.
+
+    The accommodations presence grammar (:func:`accommodations_presence_style`)
+    with the family as an explicit binding (the row slug ends in
+    ``-presence``, design D5): source ``wd-basemap-<family>``, layer ids
+    ``wd-basemap-<family>-{selected,icons,labels}`` — the always-replace
+    namespace the frontend derives from the overlay's slug and hides while
+    the interactive overlay is on — and a sprite entry that REUSES the
+    overlay's sprite id ``wd-sdf-<family>`` under the same URL (MapLibre
+    admits one sprite id per URL; same id + same URL is left alone). The
+    tile URL is the overlay template's (:data:`POI_TILE_URL_TEMPLATE` —
+    same bindings incl. ``tile_extra_params``), so toggling the overlay
+    reuses the tiles the presence already fetched and an importance-gated
+    overlay agrees with its presence. Icons always draw and never claim
+    space from the row's ``min_zoom``; names claim and declutter each
+    other from ``label_min_zoom``. Full profile only (SDF halo paints,
+    ``symbol-sort-key``); composition stays the explicit
+    ``presence_layers`` opt-in per basemap and never applies to subset
+    basemap rows.
+    """
+    # the always-replace namespace (frontend twin: presenceLayerPrefix
+    # derives ``wd-basemap-<overlay slug>-`` from the overlay's slug)
+    namespace = "wd-basemap-{{layer.family}}-"
+    source = "wd-basemap-{{layer.family}}"
+    sprite_id = "wd-sdf-{{layer.family}}"
+    icons_floor: int | str = "{{layer.min_zoom}}"
+    labels_floor: int | str = "{{layer.label_min_zoom}}"
+    return {
+        "version": 8,
+        "name": "{{layer.family}}-presence",
+        "glyphs": GLYPHS,
+        "sprite": [
+            {
+                "id": sprite_id,
+                "url": "{{env:MARTIN_TILE_URL}}/sdf_sprite/{{layer.sprite_collection}}",
+            }
+        ],
+        "sources": {
+            source: {
+                "type": "vector",
+                "tiles": [POI_TILE_URL_TEMPLATE],
+                "encoding": "mlt",
+                # the presence's own floor: nothing is requested below it
+                "minzoom": icons_floor,
+                "maxzoom": 14,
+                # same stable identity as the interactive overlay
+                "promoteId": "slug",
+            }
+        },
+        "layers": [
+            _presence_plate(
+                layer_id=f"{namespace}selected",
+                source=source,
+                source_layer=GEOPLACES_SOURCE,
+                minzoom=icons_floor,
+                # the icons layer's own unclustered filter
+                filt=["<=", ["get", "count"], 1],
+                # the overlay plate's ring: the icon's category color
+                # (feature-state color), the fixed fallback
+                ring=[
+                    "case",
+                    ["to-boolean", ["feature-state", "color"]],
+                    ["feature-state", "color"],
+                    "#2673bf",
+                ],
+                # the overlay plate's ladder is cut for its large icons;
+                # these are 0.3 → 0.38, so ~28 px per unit of icon-size
+                # (the transport plate's ratio) gives the ring
+                radius=(POI_PRESENCE_ICON_FLOOR, 8.5, 16, 11, 20, 13),
+            ),
+            {
+                "//#id": "mono icons in the category color — ALWAYS drawn "
+                "(allow-overlap + ignore-placement: never culled by its "
+                "neighbours, never claiming space either — the "
+                "accommodations presence's exemption, mirrored). Names live "
+                "in the label layer",
+                "id": f"{namespace}icons",
+                "type": "symbol",
+                "source": source,
+                "source-layer": GEOPLACES_SOURCE,
+                "minzoom": icons_floor,
+                "filter": ["<=", ["get", "count"], 1],
+                "layout": {
+                    # mono only at every zoom — the SDF sheet tints with
+                    # icon-color; a missing leaf icon coalesces to the
+                    # family ROOT icon (the overlay's fallback)
+                    "icon-image": [
+                        "coalesce",
+                        [
+                            "image",
+                            [
+                                "concat",
+                                f"{sprite_id}:mono/amenity.",
+                                ["get", "category_identifier"],
+                            ],
+                        ],
+                        ["image", f"{sprite_id}:mono/amenity.{{{{layer.family}}}}"],
+                    ],
+                    "icon-size": [
+                        "interpolate",
+                        ["linear"],
+                        ["zoom"],
+                        POI_PRESENCE_ICON_FLOOR,
+                        0.3,
+                        16,
+                        0.38,
+                    ],
+                    "icon-allow-overlap": True,
+                    "icon-ignore-placement": True,
+                },
+                "paint": {
+                    "icon-color": ["coalesce", ["get", "color"], "#718096"],
+                    "icon-halo-color": "#ffffff",
+                    "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+                    "icon-halo-blur": 0,
+                },
+            },
+            {
+                "//#id": "names — importance-sorted so the notable places "
+                "win; they claim their space (minor labels yield) and "
+                "declutter each other; no icon is ever evicted by a name "
+                "(icons always draw)",
+                "id": f"{namespace}labels",
+                "type": "symbol",
+                "source": source,
+                "source-layer": GEOPLACES_SOURCE,
+                "minzoom": labels_floor,
+                "filter": ["<=", ["get", "count"], 1],
+                "layout": {
+                    "text-field": ["coalesce", ["get", "name"], ""],
+                    "text-font": [
+                        "Barlow Semi Condensed Regular",
+                        "Noto Sans Regular",
+                    ],
+                    "text-size": [
+                        "interpolate",
+                        ["linear"],
+                        ["zoom"],
+                        15,
+                        10,
+                        17,
+                        12,
+                    ],
+                    "text-anchor": "left",
+                    "text-offset": [0.9, 0],
+                    # ascending sort with negated importance → the MOST
+                    # important places first → they win collision
+                    "symbol-sort-key": ["-", 0, ["get", "importance"]],
+                },
+                "paint": {
+                    "text-color": "hsla(220, 14%, 42%, 1)",
+                    "text-halo-blur": 0.5,
+                    "text-halo-color": "rgba(242, 247, 244, 0.9)",
+                    "text-halo-width": 1,
+                },
+            },
+        ],
+    }
+
+
+# The importance-gate hooks' schema descriptions (spec "Optional importance
+# gate" — the four facts the schemas must state).
+_TILE_EXTRA_PARAMS_DESCRIPTION = (
+    "Appended verbatim to the tile URL after cache_ttl_days=1 — the "
+    "importance gate's tile-parameter hook (design D6 A′), e.g. "
+    '"&importance_threshold=65" with cluster_max_zoom 9: everything stays '
+    "clustered through z9, places of importance ≥ 65 are raw from z10 while "
+    "the rest stay clustered (gated places stay CLUSTERED instead of "
+    "vanishing). Needs NO frontend change — but may only set cluster "
+    "parameters the frontend forwards on cluster clicks: "
+    "importance_threshold, cluster_max_zoom, cluster_radius_m, "
+    "cluster_ref_zoom (cluster_low_zoom_offset would desync a clicked "
+    "cluster's members until the frontend forwards it); the seed rejects any "
+    "other parameter. Choose thresholds per group against the real importance "
+    "distribution. Empty = off."
+)
+_RAW_FILTER_DESCRIPTION = (
+    "Filter of the raw-icon layer (today: raw places only, count == 1) — the "
+    "importance gate's style-level hook (design D6 A). An admin may bind a "
+    "zoom × importance gate such as "
+    '["all", ["==", ["get", "count"], 1], [">=", ["get", "importance"], '
+    '["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]]]: importance ≥ 65 until '
+    "z11, ≥ 50 until z13, ≥ 30 until z14, nothing from z14 on. The example "
+    "flattens at z14 BY CHOICE — a filter's zoom is the FLOORED VIEW zoom "
+    "(MapLibre reparses overzoomed vector tiles), so stops above the "
+    "source's maxzoom remain possible. Hides icons only; tiles are "
+    "unchanged. REPLACED CLIENT-SIDE by the frontend's type filter on the "
+    "layers listed in the filter config (map.setFilter) until a frontend "
+    "change composes authored filters. Choose thresholds per group against "
+    "the real importance distribution. The documented example is pinned by "
+    "fixtures/styles/poi-overlay-gated-sample--medium--full.json."
+)
+
+
+#: ``bindings_schema`` per template (``basemaps.binding``: ``{key: {type,
+#: default?, min?, max?, description?}}``; "optional" means "has a
+#: default", ``default: null`` is type-less and a bound ``null`` removes
+#: the node). Required keys carry the per-group facts the seed binds.
+STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
+    (POI_OVERLAY_TEMPLATE, "full"): {
+        "category_tree": {
+            "type": "string",
+            "description": (
+                "Category subtree the tiles are filtered by "
+                "(``category_tree=`` of the geoplaces tile URL)"
+            ),
+        },
+        "sprite_collection": {
+            "type": "string",
+            "description": (
+                "Sprite pack collection of the group (``/sdf_sprite/<collection>``)"
+            ),
+        },
+        "icon_root": {
+            "type": "string",
+            "description": (
+                "Sprite id of the group's pack — the style's sprite entry id "
+                "and the prefix of every icon name (``wd-sdf-<group>``)"
+            ),
+        },
+        "cluster_max_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 18,
+            "description": (
+                "Server-side clustering ceiling of the tile URL (the "
+                "transition zone above it graduates high-importance places raw)"
+            ),
+        },
+        "max_label_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 24,
+            "description": (
+                "Zoom the tile URL carries names from and the label step turns on"
+            ),
+        },
+        "tile_extra_params": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
+        },
+        "raw_filter": {
+            "type": "json",
+            "default": deepcopy(POI_RAW_COUNT_FILTER),
+            "description": _RAW_FILTER_DESCRIPTION,
+        },
+        "icon_overlap": {
+            "type": "string",
+            "default": None,
+            "description": (
+                "Optional ``icon-overlap`` of the cluster and raw layers (e.g. "
+                '"always" — the accommodations overlay\'s exemption); null '
+                "removes the property (MapLibre declutters)"
+            ),
+        },
+        "icon_ignore_placement": {
+            "type": "boolean",
+            "default": None,
+            "description": (
+                "Optional ``icon-ignore-placement`` of the cluster and raw layers "
+                "(true: icons never evict basemap labels); null removes the property"
+            ),
+        },
+    },
+    (POI_OVERLAY_TEMPLATE, "subset"): {
+        "category_tree": {
+            "type": "string",
+            "description": (
+                "Category subtree the tiles are filtered by "
+                "(``category_tree=`` of the geoplaces tile URL)"
+            ),
+        },
+        "sprite_collection": {
+            "type": "string",
+            "description": (
+                "Sprite pack collection of the group (``/sprite/<collection>`` — "
+                "the regular, non-SDF pack)"
+            ),
+        },
+        "icon_root": {
+            "type": "string",
+            "description": (
+                "Sprite id of the group's pack — the style's sprite entry id "
+                "and the prefix of the icon name (``wd-<group>``)"
+            ),
+        },
+        "cluster_max_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 18,
+            "description": (
+                "Server-side clustering ceiling of the tile URL (the "
+                "transition zone above it graduates high-importance places raw)"
+            ),
+        },
+        "max_label_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 24,
+            "description": (
+                "Zoom the tile URL carries names from (the subset twin draws no text)"
+            ),
+        },
+        "tile_extra_params": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
+        },
+    },
+    (POI_PRESENCE_TEMPLATE, "full"): {
+        "family": {
+            "type": "string",
+            "description": (
+                "The overlay family (group slug): source ``wd-basemap-<family>``, "
+                "layer ids ``wd-basemap-<family>-*`` (the always-replace "
+                "namespace the frontend hides while the overlay is on) and the "
+                "sprite id ``wd-sdf-<family>``"
+            ),
+        },
+        "sprite_collection": {
+            "type": "string",
+            "description": (
+                "Sprite pack collection of the family (``/sdf_sprite/<collection>`` — "
+                "the overlay's pack, under the overlay's sprite id)"
+            ),
+        },
+        "label_min_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 24,
+            "description": (
+                "Zoom the family's names appear from (icons always draw from the "
+                "row's min_zoom)"
+            ),
+        },
+        # the tile URL's bindings — the SAME keys and values as the overlay's,
+        # so presence and overlay request identical tiles
+        "category_tree": {
+            "type": "string",
+            "description": (
+                "Category subtree the tiles are filtered by "
+                "(``category_tree=`` of the geoplaces tile URL) — the overlay's value"
+            ),
+        },
+        "cluster_max_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 18,
+            "description": (
+                "Server-side clustering ceiling of the tile URL — the overlay's value"
+            ),
+        },
+        "max_label_zoom": {
+            "type": "number",
+            "min": 0,
+            "max": 24,
+            "description": (
+                "Zoom the tile URL carries names from — the overlay's value"
+            ),
+        },
+        "tile_extra_params": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
+        },
+    },
 }
 
 
@@ -2754,14 +3297,15 @@ def _presence_plate(
     layer_id: str,
     source: str,
     source_layer: str,
-    minzoom: int,
+    minzoom: int | str,
     filt: list[Any],
     ring: Any,
     radius: tuple[float, ...],
 ) -> dict[str, Any]:
     """Selection plate of a PASSIVE presence icon (owner 2026-11-27: a
     selected presence icon gets the same ring a selected overlay icon
-    gets — the toggle itself stays off).
+    gets — the toggle itself stays off). ``minzoom`` is the icon floor —
+    or, in a style template, its ``{{layer.…}}`` token.
 
     The overlay plate's own contract (see the transport overlay's
     ``_selected_plate`` and the accommodations overlay twin): white
@@ -3336,3 +3880,18 @@ def swisstopo_pixelkarte_style() -> dict[str, Any]:
 def tile_server_url() -> str:
     """The Martin origin used for placeholder resolution at serve time."""
     return resolve_setting("MARTIN_TILE_URL")
+
+
+# ── The code-side template documents ─────────────────────────────────
+#
+# Assembled LAST in the module: the builders above share helpers with the
+# inline styles (``_presence_plate``, the ladders) that are defined
+# further down. Keyed ``(slug, profile)`` like the ``MapStyleTemplate``
+# rows. Pure (no database): the seed upserts them, the CI dump binds them
+# with the seed's bindings, the parity test binds them against the
+# committed fixtures (``fixtures/style_parity/``).
+STYLE_TEMPLATES: dict[tuple[str, str], dict[str, Any]] = {
+    (POI_OVERLAY_TEMPLATE, "full"): poi_overlay_template(),
+    (POI_OVERLAY_TEMPLATE, "subset"): poi_overlay_template_subset(),
+    (POI_PRESENCE_TEMPLATE, "full"): poi_presence_template(),
+}

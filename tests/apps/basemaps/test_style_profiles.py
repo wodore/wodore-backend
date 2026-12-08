@@ -1268,6 +1268,8 @@ class TestSeedTagging:
         assert "filters" in huts.config
 
     def test_seed_gate_rejects_non_subset_style(self) -> None:
+        """The seed gate raises ``CommandError`` naming the row (the
+        walker's message rides along) and writes nothing."""
         command = Command()
         parent = {
             "slug": "bad",
@@ -1277,8 +1279,9 @@ class TestSeedTagging:
             "profile": MapLayer.Profile.subset,
             "version": SUBSET_REVISION,
         }
-        with pytest.raises(StyleValidationError):
+        with pytest.raises(CommandError, match=r"bad \[medium/subset\]: "):
             command._seed_layer(parent, parent, {}, {}, {}, MapCoverage())
+        assert not MapLayer.objects.filter(slug="bad").exists()
 
     def test_seed_gate_requires_version_for_inline(self) -> None:
         command = Command()
@@ -1292,6 +1295,46 @@ class TestSeedTagging:
         }
         with pytest.raises(CommandError, match="rules version"):
             command._seed_layer(parent, parent, {}, {}, {}, MapCoverage())
+        assert not MapLayer.objects.filter(slug="noversion").exists()
+
+    def test_seed_gate_writes_an_inline_row_once(self) -> None:
+        """The direct call still plans, gates and writes: the row exists
+        afterwards with its rules version and a recorded digest."""
+        command = Command()
+        parent = {
+            "slug": "direct",
+            "role": MapLayer.Role.overlay,
+            "name": "Direct",
+            "style": deepcopy(SUBSET_RASTER),
+            "profile": MapLayer.Profile.subset,
+            "version": SUBSET_REVISION,
+        }
+        created, updated = command._seed_layer(
+            parent, parent, {}, {}, {}, MapCoverage()
+        )
+        assert (created, updated) == (1, 0)
+        row = MapLayer.objects.get(slug="direct", spec="medium", profile="subset")
+        assert row.version == SUBSET_REVISION
+        assert row.seed_state() == "seeded"
+        created, updated = command._seed_layer(
+            parent, parent, {}, {}, {}, MapCoverage()
+        )
+        assert (created, updated) == (0, 0)  # nothing differed: no write
+
+    def test_seed_gate_needs_the_seed_templates_first(self) -> None:
+        """A bound definition cannot be written before its template row
+        exists — the command seeds templates first; a direct call
+        refuses."""
+        from server.apps.basemaps.management.commands.map_seed import LAYERS
+
+        command = Command()
+        parent = deepcopy(next(e for e in LAYERS if e["slug"] == "restaurant"))
+        (variant,) = parent["variants"]
+        with pytest.raises(CommandError, match="does not exist yet"):
+            command._seed_layer(parent, parent, {}, {}, {}, MapCoverage())
+        with pytest.raises(CommandError, match="does not exist yet"):
+            command._seed_layer(variant, parent, {}, {}, {}, MapCoverage())
+        assert not MapLayer.objects.filter(slug="restaurant").exists()
 
 
 @pytest.mark.django_db
@@ -1312,6 +1355,158 @@ class TestSweepCommand:
         MapLayer.objects.filter(slug="cycling").update(version="")
         with pytest.raises(CommandError):
             call_command("validate_map_styles")
+
+    # ── template-bound rows (openspec map-style-templates D9) ─────────
+
+    def _bound_pair(self) -> tuple[Any, MapLayer]:
+        """A minimal template and one row bound to it (built with the ORM —
+        the seed still writes the POI rows inline in PR A)."""
+        from server.apps.basemaps.models import MapStyleTemplate
+
+        template = MapStyleTemplate.objects.create(
+            slug="sweep-template",
+            profile="full",
+            version="26.4.4",
+            document={
+                "version": 8,
+                "sources": {
+                    "wd-{{layer.slug}}": {"type": "vector", "tiles": ["https://t/x"]}
+                },
+                "layers": [
+                    {
+                        "id": "{{layer.slug}}",
+                        "type": "circle",
+                        "source": "wd-{{layer.slug}}",
+                        "source-layer": "x",
+                        "paint": {"circle-radius": "{{layer.radius}}"},
+                    }
+                ],
+            },
+            bindings_schema={"radius": {"type": "number", "default": 3}},
+        )
+        row = MapLayer.objects.create(
+            slug="sweep-bound",
+            spec="medium",
+            profile="full",
+            role="overlay",
+            min_zoom=5.0,
+            style_template=template,
+            style_bindings={},
+        )
+        return template, row
+
+    def _sweep(self) -> tuple[str, str]:
+        """Run the sweep; return its stdout and stderr (the CommandError
+        propagates after every failure was written)."""
+        stdout, stderr = io.StringIO(), io.StringIO()
+        call_command("validate_map_styles", stdout=stdout, stderr=stderr)
+        return stdout.getvalue(), stderr.getvalue()
+
+    def test_sweep_covers_bound_rows_on_their_effective_document(self) -> None:
+        template, row = self._bound_pair()
+        stdout, stderr = self._sweep()
+        assert stderr == ""
+        assert "all 1 style(s) valid (1 template-bound" in stdout
+
+        # a stored binding key the template does not declare (ORM write —
+        # ``clean()`` bypassed) fails the sweep naming the layer and the key
+        MapLayer.objects.filter(pk=row.pk).update(style_bindings={"bogus": 1})
+        _stdout, stderr = self._sweep_failing()
+        assert "sweep-bound [medium/full]" in stderr and "bogus" in stderr
+
+        # a required key the row lacks → the bound document cannot be produced
+        MapLayer.objects.filter(pk=row.pk).update(style_bindings={})
+        type(template).objects.filter(pk=template.pk).update(
+            bindings_schema={"radius": {"type": "number"}}
+        )
+        _stdout, stderr = self._sweep_failing()
+        assert "sweep-bound [medium/full]: bound document cannot be produced" in stderr
+        assert "radius" in stderr
+
+        # a profile the template does not have
+        type(template).objects.filter(pk=template.pk).update(
+            bindings_schema={"radius": {"type": "number", "default": 3}}
+        )
+        MapLayer.objects.filter(pk=row.pk).update(style_bindings={}, profile="subset")
+        _stdout, stderr = self._sweep_failing()
+        assert "sweep-bound [medium/subset]: profile mismatch" in stderr
+
+        # the template's rules version is the bound documents'
+        MapLayer.objects.filter(pk=row.pk).update(profile="full")
+        type(template).objects.filter(pk=template.pk).update(version="")
+        _stdout, stderr = self._sweep_failing()
+        assert (
+            "sweep-bound [medium/full]: bound rows take their rules version" in stderr
+        )
+
+    def _sweep_failing(self) -> tuple[str, str]:
+        """Run the sweep expecting it to fail; return its stdout and stderr."""
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with pytest.raises(CommandError):
+            call_command("validate_map_styles", stdout=stdout, stderr=stderr)
+        return stdout.getvalue(), stderr.getvalue()
+
+    def test_sweep_takes_the_styl_ignore_list_from_the_template(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from server.apps.basemaps.management.commands import (
+            validate_map_styles as sweep,
+        )
+
+        def fake_styl(_style: dict[str, Any], ignored_rules: Any = None) -> Any:
+            ignored = set(ignored_rules or ())
+            errors = [] if "E003" in ignored else ["E003 sources.x: missing tiles"]
+            return validation.StylResult(errors, [])
+
+        monkeypatch.setattr(sweep, "run_styl", fake_styl)
+        template, row = self._bound_pair()
+        type(template).objects.filter(pk=template.pk).update(
+            styl_ignored_rules=["E003"]
+        )
+        _make("inline-ignored", style=deepcopy(SUBSET_RASTER), version="1.0")
+        MapLayer.objects.filter(slug="inline-ignored").update(
+            styl_ignored_rules=["E003"]
+        )
+        stdout, stderr = self._sweep()
+        assert stderr == "" and "styl ran on 2" in stdout
+        # without the template's ignore list the bound document fails
+        type(template).objects.filter(pk=template.pk).update(styl_ignored_rules=None)
+        _stdout, stderr = self._sweep_failing()
+        assert "sweep-bound [medium/full]: styl: E003" in stderr
+        assert "inline-ignored" not in stderr
+
+    def test_export_fixtures_exports_the_effective_document(
+        self, tmp_path: Any
+    ) -> None:
+        """A template-bound basemap exports the document a client fetches —
+        the template bound to the row's values; a row that cannot bind is
+        reported and skipped."""
+        template, row = self._bound_pair()
+        basemap = MapLayer.objects.create(
+            slug="sweep-base",
+            spec="high",
+            profile="full",
+            role="basemap",
+            style_template=template,
+            style_bindings={},
+        )
+        call_command("map_export_fixtures", out=str(tmp_path), stdout=io.StringIO())
+        written = json.loads((tmp_path / "sweep-base.json").read_text())
+        effective = basemap.effective_style()
+        assert effective is not None and written == effective
+        assert written["layers"][0]["id"] == "sweep-base"  # bound, not the template
+        assert "{{layer." not in json.dumps(written)
+        assert not (tmp_path / "sweep-bound.json").exists()  # overlays are not exported
+
+        type(template).objects.filter(pk=template.pk).update(
+            bindings_schema={"radius": {"type": "number"}}
+        )
+        (tmp_path / "sweep-base.json").unlink()
+        stdout = io.StringIO()
+        call_command("map_export_fixtures", out=str(tmp_path), stdout=stdout)
+        assert not (tmp_path / "sweep-base.json").exists()
+        assert "skipped sweep-base" in stdout.getvalue()
+        assert "radius" in stdout.getvalue()
 
 
 @pytest.mark.django_db
@@ -1970,9 +2165,20 @@ class TransportBasemapBlockTests(SimpleTestCase):
         )
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
+        # the five seeded families in serve (slug) order — the three POI
+        # rows are template-bound and bound here from the code-side template
         assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
             "accommodations-presence",
+            "health_and_emergency-presence",
+            "outdoor_services-presence",
+            "restaurant-presence",
             "transport-stops-presence",
+        ]
+        poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
+        assert [layer["id"] for layer in poi["layers"]] == [
+            "wd-basemap-restaurant-selected",
+            "wd-basemap-restaurant-icons",
+            "wd-basemap-restaurant-labels",
         ]
         fake: list[dict[str, Any]] = [
             {
@@ -2049,6 +2255,8 @@ class TransportBasemapBlockTests(SimpleTestCase):
             lib.accommodations_presence_style()
         )
         documents["<transport_presence_style>"] = lib.transport_presence_style()
+        # the code-side templates ride in vars(lib) already (STYLE_TEMPLATES
+        # is keyed (slug, profile); its values are the documents)
         for name, value in sorted(documents.items()):
             if not (isinstance(value, dict) and "layers" in value) and not (
                 isinstance(value, dict)
@@ -2068,14 +2276,18 @@ class TransportBasemapBlockTests(SimpleTestCase):
                     name,
                     path,
                 )
-        # Twelve plates take the category colour: the accommodations
-        # overlay plate, the ten amenity plates and the accommodations
-        # presence plate. The thirteenth condition — the huts overlay's
-        # plate — is corrected for consistency only: its tile source has
-        # no ``color`` property (only type_standard_color /
-        # type_reduced_color), so the frontend writes ``color: null`` and
-        # that plate keeps the fixed fallback.
-        assert checked == 13, checked
+        # Five plates take the category colour: the accommodations
+        # overlay plate, the accommodations presence plate, and — since
+        # the ten amenity overlays share ONE template — the POI overlay
+        # template's plate and the POI presence template's plate
+        # (STYLE_TEMPLATES is walked too: its values are documents). The
+        # sixth condition — the huts overlay's plate — is corrected for
+        # consistency only: its tile source has no ``color`` property
+        # (only type_standard_color / type_reduced_color), so the frontend
+        # writes ``color: null`` and that plate keeps the fixed fallback.
+        # (Before the conversion the ten amenity plates counted one by
+        # one: 13 in total.)
+        assert checked == 5, checked
 
     def test_keeper_band_covers_the_liberty_basemap(self) -> None:
         """The fallback basemap (wd-outdoor-base-ofm-hill, Liberty-derived)
@@ -2305,6 +2517,27 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert "openmaptiles" in out["sources"]
 
 
+#: The presence stack directly below the keeper-label band of the wodore
+#: vector basemaps: five blocks in slug order, three layers each (the
+#: selection plate sits below its icon; the labels claim their space).
+#: The three POI families (restaurant, health_and_emergency,
+#: outdoor_services — openspec map-style-templates PR C) are template-bound
+#: rows composed like the hand-authored two.
+PRESENCE_STACK: list[str] = [
+    "wd-basemap-accommodations-selected",
+    "wd-basemap-accommodations-icons",
+    "wd-basemap-accommodations-labels",
+    *[
+        f"wd-basemap-{family}-{suffix}"
+        for family in ("health_and_emergency", "outdoor_services", "restaurant")
+        for suffix in ("selected", "icons", "labels")
+    ],
+    "wd-basemap-transit-stations-selected",
+    "wd-basemap-transit-stations",
+    "wd-basemap-transit-stations-label",
+]
+
+
 @pytest.mark.django_db
 class TestTransportBasemapServing:
     """Serve-time composition: the endpoint serves the composed basemap
@@ -2330,20 +2563,13 @@ class TestTransportBasemapServing:
         keeper = next(
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
-        # both blocks land at the band: accommodations first (slug
-        # order), then transport — no longer interleaved by the old
-        # first-text-layer fallback. Each block: selection plate, icon,
-        # name (the plate sits below its icon).
-        assert ids[keeper - 6 : keeper] == [
-            "wd-basemap-accommodations-selected",
-            "wd-basemap-accommodations-icons",
-            "wd-basemap-accommodations-labels",
-            "wd-basemap-transit-stations-selected",
-            "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
-        ]
+        # every block lands at the band in slug order — accommodations,
+        # the three template-bound POI families, transport — no longer
+        # interleaved by the old first-text-layer fallback. Each block:
+        # selection plate, icon(s), name (the plate sits below its icon).
+        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
         # a street name is BELOW the block: it yields to a station icon
-        assert ids.index("road_minor_label") < keeper - 6
+        assert ids.index("road_minor_label") < keeper - len(PRESENCE_STACK)
         icon = layers[keeper - 2]
         assert icon["id"] == "wd-basemap-transit-stations"
         assert icon["layout"]["icon-allow-overlap"] is True
@@ -2399,16 +2625,9 @@ class TestTransportBasemapServing:
         keeper = next(
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
-        # the slot moved nothing: both blocks still sit directly below
+        # the slot moved nothing: every block still sits directly below
         # the band, in seed (slug) order
-        assert ids[keeper - 6 : keeper] == [
-            "wd-basemap-accommodations-selected",
-            "wd-basemap-accommodations-icons",
-            "wd-basemap-accommodations-labels",
-            "wd-basemap-transit-stations-selected",
-            "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
-        ]
+        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
 
     def test_admin_preview_replaces_the_family_presence(self) -> None:
         """The admin live preview strips the previewed overlay's PASSIVE
@@ -2570,14 +2789,7 @@ class TestTransportBasemapServing:
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
         assert ids[keeper] == "peak-rank1"
-        assert ids[keeper - 6 : keeper] == [
-            "wd-basemap-accommodations-selected",
-            "wd-basemap-accommodations-icons",
-            "wd-basemap-accommodations-labels",
-            "wd-basemap-transit-stations-selected",
-            "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
-        ]
+        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
         above = set(ids[keeper + 1 :])
         for minor in (
             "highway-name-major",
@@ -2585,7 +2797,10 @@ class TestTransportBasemapServing:
             "water_name_point_label",
             "contour-labels",
         ):
-            assert ids.index(minor) < keeper - 6, (minor, ids.index(minor))
+            assert ids.index(minor) < keeper - len(PRESENCE_STACK), (
+                minor,
+                ids.index(minor),
+            )
         for major in ("label_village", "label_town", "label_city", "peak-minor"):
             assert major in above, major
 

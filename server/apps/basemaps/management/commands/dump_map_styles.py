@@ -1,11 +1,18 @@
-"""Dump the seed's inline style documents to files (styl CI input).
+"""Dump the seed's style documents to files (styl CI input).
 
-The CI ``map-style-spec`` job validates every inline ``full`` seed style
-against the real MapLibre style spec with the ``styl`` Rust binary
+The CI ``map-style-spec`` job validates every seed ``full``/``subset``
+style against the real MapLibre style spec with the ``styl`` Rust binary
 (github.com/navidnabi/styl). styl reads files, not Python objects —
 this command walks the ``map_seed`` LAYERS definitions (no DB rows
 needed; runs before any migrate) and writes one JSON per
 ``{slug}--{spec}--{profile}.json`` variant into the target directory.
+
+Template-bound entries (openspec ``map-style-templates``) are BOUND here
+from the code-side templates (``seed_lib.STYLE_TEMPLATES`` /
+``STYLE_TEMPLATE_SCHEMAS``) with the entry's ``style_bindings`` — a
+fresh seed serves exactly these documents, so both validators see what
+production serves; file names are unchanged (still one file per bound
+row). Presence blocks composed into the basemaps are bound the same way.
 
 Skip rules (single source of truth: the seed definitions):
 
@@ -16,7 +23,7 @@ Skip rules (single source of truth: the seed definitions):
   lives in the workflow.
 
 ``profile=subset`` variants ARE dumped: a subset document is a full
-  style by construction, and the CI ``map-style-spec`` job validates
+style by construction, and the CI ``map-style-spec`` job validates
 every dumped file with BOTH the ``styl`` binary and the authoritative
 ``@maplibre/maplibre-gl-style-spec`` validator (the exact package the
 frontend gates styles with — the 2026-11-06 staging incident shipped
@@ -33,6 +40,7 @@ from typing import Any, override
 
 from django.core.management.base import BaseCommand, CommandError
 
+from server.apps.basemaps import binding
 from server.apps.basemaps import seed_lib as lib
 from server.apps.basemaps.management.commands.map_seed import LAYERS, PARAMETERS
 from server.apps.basemaps.models import MapLayer
@@ -55,30 +63,90 @@ def _effective_styl_ignored(variant: dict[str, Any], parent: dict[str, Any]) -> 
     return variant.get("styl_ignored_rules", parent.get("styl_ignored_rules"))
 
 
-def _presence_blocks(layers: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
-    """The presence entries of the seed's LAYERS table as ``(slug, style)``
-    pairs — in the SERVE path's order (api.basemap_composition orders the
-    linked rows by slug) and keyed by slug: a style document's ``name`` is
-    optional in the style spec, so a block without one must not drop out
-    of the validated document, and the two families must stack exactly as
-    production stacks them."""
-    return sorted(
-        (entry["slug"], entry["style"])
-        for entry in layers
-        if entry.get("role") == MapLayer.Role.presence
-        and isinstance(entry.get("style"), dict)
-        and entry["style"].get("layers")
+def _bind(
+    slug: str,
+    min_zoom: Any,
+    max_zoom: Any,
+    template_slug: str,
+    profile: str,
+    bindings: dict[str, Any],
+) -> dict[str, Any]:
+    """The code-side template ``template_slug``/``profile`` bound for one
+    seed row's values — the document a fresh seed serves for the row."""
+    key = (template_slug, profile)
+    if key not in lib.STYLE_TEMPLATES:
+        msg = (
+            f"{slug}: binds style template {template_slug!r} [{profile}], which "
+            "seed_lib.STYLE_TEMPLATES does not define"
+        )
+        raise CommandError(msg)
+    schema = lib.STYLE_TEMPLATE_SCHEMAS.get(key)
+    values = binding.effective_values(
+        schema,
+        bindings,
+        binding.builtin_binding_values(slug, min_zoom, max_zoom),
     )
+    try:
+        return binding.bind_style(lib.STYLE_TEMPLATES[key], values)
+    except binding.BindingError as exc:
+        msg = f"{slug} [{profile}]: template {template_slug!r} cannot be bound: {exc}"
+        raise CommandError(msg) from exc
+
+
+def _document(
+    parent: dict[str, Any], variant: dict[str, Any], profile: str
+) -> dict[str, Any] | None:
+    """The seed document of one entry/variant, as a fresh seed serves it:
+    the inline ``style``, the code-side template bound with the entry's
+    bindings — or ``None`` for an external ``style_url`` row. A variant
+    that declares its own style source owns it outright (the seed's
+    rule)."""
+    own = any(key in variant for key in ("style", "style_url", "style_template"))
+    owner = variant if own else parent
+    if "style_template" in owner:
+        bindings = owner.get("style_bindings")
+        if not isinstance(bindings, dict):
+            msg = f"{parent['slug']}: a template-bound entry needs its style_bindings"
+            raise CommandError(msg)
+        return _bind(
+            parent["slug"],
+            variant.get("min_zoom", parent.get("min_zoom")),
+            variant.get("max_zoom", parent.get("max_zoom")),
+            str(owner["style_template"]),
+            profile,
+            bindings,
+        )
+    style = owner.get("style")
+    return deepcopy(style) if isinstance(style, dict) else None
+
+
+def _presence_blocks(layers: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
+    """The presence entries of the seed's LAYERS table as ``(slug,
+    document)`` pairs — in the SERVE path's order (api.basemap_composition
+    orders the linked rows by slug) and keyed by slug: a style document's
+    ``name`` is optional in the style spec, so a block without one must
+    not drop out of the validated document, and the families must stack
+    exactly as production stacks them. Template-bound blocks are bound
+    from the code-side template; a block without layers is not a block."""
+    blocks: list[tuple[str, dict[str, Any]]] = []
+    for entry in layers:
+        if entry.get("role") != MapLayer.Role.presence:
+            continue
+        document = _document(entry, entry, entry.get("profile", MapLayer.Profile.full))
+        if isinstance(document, dict) and document.get("layers"):
+            blocks.append((entry["slug"], document))
+    return sorted(blocks)
 
 
 class Command(BaseCommand):
-    """Write every inline seed style (resolved) to an output directory."""
+    """Write every seed style (bound or inline, parameter-resolved) to files."""
 
     help = (
-        "Dump inline map seed styles (ALL profiles, parameter tokens "
-        "resolved to their defaults) to JSON files for external "
-        "validation (styl + @maplibre/maplibre-gl-style-spec); writes "
-        "_skipped.txt with the styl-ignored slugs. "
+        "Dump the seed's map styles (ALL profiles, template-bound rows "
+        "bound from the code-side templates, parameter tokens resolved to "
+        "their defaults) to JSON files for external validation (styl + "
+        "@maplibre/maplibre-gl-style-spec); writes _skipped.txt with the "
+        "styl-ignored slugs. No database needed. "
         "Usage: dump_map_styles --out DIR"
     )
 
@@ -105,11 +173,10 @@ class Command(BaseCommand):
         for parent in LAYERS:
             variants = [parent, *parent.get("variants", [])]
             for variant in variants:
-                style = (
-                    variant.get("style")
-                    if "style" in variant or "style_url" in variant
-                    else parent.get("style")
+                profile = str(
+                    variant.get("profile", parent.get("profile", MapLayer.Profile.full))
                 )
+                style = _document(parent, variant, profile)
                 if style is None:
                     continue
                 if parent.get("role") == MapLayer.Role.basemap and blocks:
@@ -122,19 +189,16 @@ class Command(BaseCommand):
                         parent.get("presence_layers"),
                     )
                     if wanted is None:
-                        chosen = [style for _slug, style in blocks]
+                        chosen = [block for _slug, block in blocks]
                     else:
                         # wanted carries the presence row SLUGS
-                        chosen = [style for slug, style in blocks if slug in wanted]
+                        chosen = [block for slug, block in blocks if slug in wanted]
                     if chosen:
                         anchors = variant.get("anchors", parent.get("anchors"))
                         style = lib.compose_basemap_style(
-                            deepcopy(style), chosen, anchors=anchors
+                            style, chosen, anchors=anchors
                         )
-                profile = variant.get(
-                    "profile", parent.get("profile", MapLayer.Profile.full)
-                )
-                spec = variant.get("spec", MapLayer.Spec.medium)
+                spec = str(variant.get("spec", MapLayer.Spec.medium))
                 if _effective_styl_ignored(variant, parent) == ["*"]:
                     skipped.append(parent["slug"])
                     self.stdout.write(
@@ -152,5 +216,5 @@ class Command(BaseCommand):
                 written += 1
         (out / "_skipped.txt").write_text("\n".join(sorted(set(skipped))))
         if not written:
-            raise CommandError("no inline seed styles found to dump")
+            raise CommandError("no seed styles found to dump")
         self.stdout.write(self.style.SUCCESS(f"{written} style(s) dumped to {out}"))

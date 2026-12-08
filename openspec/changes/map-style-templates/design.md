@@ -531,7 +531,12 @@ separate change.
   until the frontend forwards it (follow-up). Semantics differ from a
   filter: gated places stay **clustered** (cluster icons keep standing in
   for them) instead of vanishing; a parameter value is its own tile-cache
-  namespace (cold once per change).
+  namespace (cold once per change). **Enabling A′ is a binding on three
+  rows per family**: the family's full overlay row, its subset twin AND
+  its `<family>-presence` row — the presence tile URL mirrors the
+  overlay's (D5) so the two share the tile cache and agree in the
+  transition zone; set on the overlay rows alone, the presence stays
+  ungated and the passive icons disagree with the overlay.
 * **A. Zoom × importance filter on the raw-icon layer (style-level).** The
   raw layer's `filter` is the binding `raw_filter` (type `json`) with
   today's count filter as the schema default; a gated layer binds e.g.
@@ -590,7 +595,9 @@ the example hides nothing once every place is raw, and a test pins it.
 **Decision — option C.**
 
 * **What is fingerprinted.** On a template row: `seed_digest` over the
-  canonical JSON of `document` (a customized template is left untouched
+  canonical JSON of `{"document": …, "bindings_schema": …}` — a schema-only
+  edit (a new default, a widened `max`) is a customization too and is
+  reported instead of being silently reverted (a customized template is left untouched
   **as a whole row** — document, `bindings_schema`, `version`, ignore list —
   schema and version describe the document they were seeded with). On a
   layer row: `seed_digest` over the canonical JSON of the row's seeded
@@ -834,6 +841,12 @@ binding, the browser only renders:
   permanent tweak for one group is a binding change on its row; a
   structural one-off is **Detach** (the bound document becomes the row's
   own inline style, editable as today).
+* **Known limitation — no admin path binds an EXISTING inline row.** The
+  add form offers the template source for new rows only; an inline row
+  that should become bound is bound by `map_seed --force-styles` (when
+  the seed's definition for it is bound — the conversion path, D7) or
+  stays inline. Detach is the one-direction admin action; a "bind to
+  template" action on the layer row is a follow-up.
 * Permissions and failure modes: the template preview requires `basemaps.change_mapstyletemplate` (the layer preview keeps `basemaps.change_maplayer`) — the endpoint resolves env secrets, so read-only staff get 403 as today. Lint findings of a bound document are reported by path (only JSON parse errors have template-editor line numbers). Deleting a referenced template is refused with a readable admin error, not a 500. Opting a **new, unsaved** row into a parameterized template stays a two-step save (parameter links exist only once the row has a pk) — pre-existing, unchanged.
 * Read-only extras on the template page: the bound layers with links and the derived seed state.
 

@@ -49,6 +49,33 @@ by the ETag — version-keyed, self-busting):
   or missing ``?v=`` keeps the catalog policy: current, correct
   content, just revalidated; the current token is always visible in the
   ``X-Map-Style-Version`` response header.
+
+Template-bound layers (openspec ``map-style-templates``, design D2/D8/D9)
+are served through the same contract: every read of a row's document
+is a read of its EFFECTIVE document — inline ``style``, or the bound
+template (:meth:`MapLayer.effective_style`, memoized in the shared
+cache) — so the style endpoint, the catalog token, the presence
+composition, the cache keys and the metadata are identical in shape for
+both kinds. Three things follow:
+
+* the token, the render-cache key, the per-style digest, the detail
+  ETag and the presence-composition inputs fold the bound template's
+  identity (``_binding_inputs``: pk + ``modified`` + document digest,
+  digest of the effective binding values, ``binding.BINDING_REVISION``),
+  and the catalog version aggregates the template rows — an edit to a
+  template reaches every layer bound to it without any row being
+  touched;
+* the serve-time guard: a bound document that cannot be produced (any
+  :class:`binding.BindingError`) — or a produced document that still
+  carries a ``{{layer.…}}`` token (the net beneath the binder, which
+  rejects token-carrying values) — makes the layer unservable exactly
+  like an env-gated one — absent from the layers/detail/catalog views,
+  404 on the style endpoint, one warning per layer naming the reason —
+  and a presence block that cannot be bound is left out of the
+  composition (the basemap still serves);
+* binding values never reach a client: ``mode=tokenized`` keeps
+  parameter tokens only, and no catalog payload serializes
+  ``style_bindings``.
 """
 
 from __future__ import annotations
@@ -86,6 +113,7 @@ from server.apps.basemaps.seed_lib import (
 )
 from server.apps.translations import LanguageQuery, override
 
+from . import binding, validation
 from .models import (
     MapLayer,
     MapLayerAttribution,
@@ -97,8 +125,14 @@ from .models import (
     MapLegendSection,
     MapParameter,
     MapSlot,
+    MapStyleTemplate,
 )
-from .resolution import resolve_style, style_endpoint_url, substitute_env
+from .resolution import (
+    missing_env_names,
+    resolve_style,
+    style_endpoint_url,
+    substitute_env,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -322,6 +356,10 @@ def _catalog_version_models() -> tuple[type, ...]:
         MapLayerCategory,
         MapLayerParameter,
         MapLayerAttribution,
+        # Style templates: a template edit changes every bound layer's
+        # document (and token) without touching the layer rows — the
+        # catalog ETag must follow it (map-style-templates D8)
+        MapStyleTemplate,
         Category,
         EnvVar,
         Organization,
@@ -369,6 +407,13 @@ def catalog_version() -> str:
 
         parts.append(f"epoch:{_style_bodies_epoch()}")
         parts.append(f"assets:{version_digest(asset_versions())}")
+        # Code-side content revisions folded into every token: the binder's
+        # (template-bound rows) and the presence composition's (basemaps).
+        # A bump rotates the tokens without touching a row — without them
+        # here a revalidating client or edge would keep the catalog that
+        # hands out the old ``?v=`` (immutable at the edge for a year).
+        parts.append(f"binding:{binding.BINDING_REVISION}")
+        parts.append(f"composition:{STYLE_COMPOSITION_REVISION}")
         for kind in MapParameter.Kind:
             served = kind.serve_time_value()
             if served is not None:
@@ -378,6 +423,93 @@ def catalog_version() -> str:
     return str(
         cache.get_or_set(CATALOG_VERSION_CACHE_KEY, compute, CATALOG_VERSION_TTL)
     )
+
+
+def _binding_inputs(layer: MapLayer) -> list[str]:
+    """Cache and token inputs of a template-bound row (D8).
+
+    Empty for inline and external rows. A bound document is a pure
+    function of three things, and each is folded in as a string:
+
+    * the template row — pk, ``modified`` and a CONTENT digest of its
+      document (content-derived, because ``modified`` proved unreliable
+      as a change signal in this stack);
+    * the row's effective binding values — built-ins ∪ schema defaults ∪
+      ``style_bindings``, digested AFTER the defaults so a changed
+      default or built-in rotates exactly like a changed binding, and
+      only the edited row rotates when a binding changes;
+    * ``binding.BINDING_REVISION`` — the binder's semantics are a content
+      input (the ``STYLE_COMPOSITION_REVISION`` pattern).
+
+    Consumed by ``style_version``, the style-body cache key and digest,
+    and ``_layer_version`` (the detail ETag). Requires the template to
+    be loaded (``select_related("style_template")`` — every feeding
+    queryset does).
+    """
+    template = layer.style_template
+    if template is None:
+        return []
+    template_input = (
+        f"template:{template.pk}:{template.modified.isoformat()}:"
+        f"{binding.template_document_digest(template)}"
+    )
+    bindings_input = f"bindings:{binding.binding_values_digest(layer)}"
+    revision_input = f"binding:{binding.BINDING_REVISION}"
+    return [template_input, bindings_input, revision_input]
+
+
+def _has_owned_document(layer: MapLayer) -> bool:
+    """True when the layer serves a document of ours — inline or
+    template-bound (``style_version`` has something to version); false
+    for external ``style_url`` rows and rows without a style source."""
+    return layer.style is not None or layer.style_template is not None
+
+
+def _produced_document(layer: MapLayer) -> tuple[dict[str, Any] | None, str | None]:
+    """The layer's produced document and, when it may not be served, why.
+
+    ``(document, None)`` — the inline ``style``, the bound template, or
+    ``None`` for an external row. ``(None, reason)`` when the document
+    must not reach a client:
+
+    * a bound document that cannot be produced — any
+      :class:`binding.BindingError` (a leftover or malformed token, a
+      missing required binding, ``null`` or a non-scalar inline or in a
+      key, a key collision, a binding value carrying a token);
+    * a produced document that STILL carries a ``{{layer.<key>}}`` token.
+      The binder rejects token-carrying values, so this is the residual
+      case: a document memoized before it did, or an inline row written
+      behind the save gate. The spec is absolute — no binding token is
+      ever served — so the guard is a second net beneath the binder.
+
+    The reason is deterministic for a row state (the caller uses it as a
+    warning memo key).
+    """
+    try:
+        document = layer.effective_style()
+    except binding.BindingError as exc:
+        return None, f"its bound document cannot be produced: {exc}"
+    if isinstance(document, dict):
+        leftover = sorted(validation.unknown_binding_tokens(document))
+        if leftover:
+            kind = "bound document" if layer.is_bound else "style"
+            return None, (
+                f"its {kind} still carries binding token(s): "
+                + ", ".join(f"{{{{layer.{key}}}}}" for key in leftover)
+            )
+    return document, None
+
+
+def _owned_document(layer: MapLayer) -> dict[str, Any] | None:
+    """The layer's effective document, or ``None`` when there is none.
+
+    Inline ``style`` as stored, the bound template, ``None`` for
+    external rows — and ``None`` for a row whose document may not be
+    served (the serve-time guard, :func:`_unservable_reason`, reports
+    the reason; callers that only need the document treat the row as
+    document-less, as it is unservable anyway).
+    """
+    return _produced_document(layer)[0]
 
 
 def _layer_version(slug: str) -> str:
@@ -390,6 +522,12 @@ def _layer_version(slug: str) -> str:
     after an asset publish or registry edit (stale token ⇒ missed
     immutable caching, never wrong content: the style endpoint
     verifies the token before stamping immutable).
+
+    Template-bound rows fold ``_binding_inputs`` (a template edit
+    reaches the token without any row change) and basemap rows the
+    presence-composition inputs — the same list ``style_version``
+    consumes — so a presence edit or rewire rotates the basemap's
+    detail ETag together with its token.
     """
     from django.db.models import Max
 
@@ -400,11 +538,15 @@ def _layer_version(slug: str) -> str:
     parts.append(_style_bodies_epoch())
     parts.append(version_digest(asset_versions()))
     serve_time: dict[str, str] = {}
-    for layer in MapLayer.objects.filter(slug=slug).prefetch_related(
-        "layer_parameters__parameter",
-        "layer_categories__category__symbol_mono",
-        "icon__symbol_mono",
-        "icon__symbol_color",
+    for layer in (
+        MapLayer.objects.filter(slug=slug)
+        .select_related("style_template")
+        .prefetch_related(
+            "layer_parameters__parameter",
+            "layer_categories__category__symbol_mono",
+            "icon__symbol_mono",
+            "icon__symbol_color",
+        )
     ):
         serve_time.update(layer.serve_time_parameter_values())
         # the entry embeds icon_url/icon_color — a swapped glyph, a new
@@ -412,6 +554,9 @@ def _layer_version(slug: str) -> str:
         parts.append(
             "|".join(_layer_icon(layer, list(layer.layer_categories.all()))[2])
         )
+        parts.extend(_binding_inputs(layer))
+        if layer.role == MapLayer.Role.basemap and _has_owned_document(layer):
+            parts.extend(basemap_composition(layer)[1])
     if serve_time:
         parts.append(repr(sorted(serve_time.items())))
     return "|".join(parts)
@@ -429,9 +574,18 @@ def _detail_version(_request: HttpRequest, slug: str = "", **_: Any) -> str:
 
 
 def _style_url(
-    layer: MapLayer, token: str | None = None, profile: str | None = None
+    layer: MapLayer,
+    token: str | None = None,
+    profile: str | None = None,
+    *,
+    document: dict[str, Any] | None,
 ) -> str:
     """Serving URL of the resolved variant's style document.
+
+    ``document`` is the row's produced effective document
+    (:func:`_owned_document`) — produced ONCE by the caller and read by
+    the version token too: every production is a memo read plus a
+    leftover-token walk of the whole document (review SF4).
 
     Owned styles carry the layer's ``?v=`` version token (immutable,
     self-busting at every cache that keys the query string — the hub
@@ -441,18 +595,24 @@ def _style_url(
     — appended only when the request carried one (#331 byte-compat;
     style-profiles-subset D3).
     """
-    if layer.style is not None:
-        url = style_endpoint_url(layer.slug, layer.spec, profile=profile)
-        if token is None:
-            _blocks, block_inputs = basemap_composition(layer)
-            token = style_version(layer, extra_inputs=block_inputs, blocks=_blocks)
-        if token:
-            separator = "&" if "?" in url else "?"
-            url = f"{url}{separator}v={token}"
-        return url
-    # Externally authored: resolve env tokens server-side (API keys
-    # live in backend config and never reach the client as params).
-    return substitute_env(layer.style_url or "")
+    if not _has_owned_document(layer):
+        # Externally authored: resolve env tokens server-side (API keys
+        # live in backend config and never reach the client as params).
+        return substitute_env(layer.style_url or "")
+    if document is None:
+        # A bound row that cannot be served (serve-time guard): nothing
+        # of ours to point at — the catalog never serializes it.
+        return ""
+    url = style_endpoint_url(layer.slug, layer.spec, profile=profile)
+    if token is None:
+        _blocks, block_inputs = basemap_composition(layer)
+        token = style_version(
+            layer, extra_inputs=block_inputs, blocks=_blocks, document=document
+        )
+    if token:
+        separator = "&" if "?" in url else "?"
+        url = f"{url}{separator}v={token}"
+    return url
 
 
 def style_version(
@@ -463,21 +623,29 @@ def style_version(
     now: datetime | None = None,
     extra_inputs: list[str] | None = None,
     blocks: list[dict[str, Any]] | None = None,
+    document: dict[str, Any] | None = None,
 ) -> str | None:
     """URL version token for one layer's style documents (``?v=``).
 
     ``None`` for externally authored styles — nothing of ours to
-    version. The token is the identity of the style CONTENT behind
-    the URL: it folds every input the rendered bodies depend on (the
-    row's ``modified``, the asset-version groups the style consumes,
-    the env-registry epoch) and, for layers with volatile parameters
-    (``Kind.is_volatile`` — e.g. the runtime ``date``), the serve-time
-    value: the resolved body bakes it in, so its immutable URL must
-    rotate on the value's clock (this over-rotates the tokenized twin,
-    which is harmless: a fresh URL, never a stale body). Mode-agnostic
-    on purpose: tokenized and resolved variants share the token —
-    they are distinct URLs (``mode`` query) with distinct cache
-    entries, re-keyed by the same inputs.
+    version — and for a bound row whose document cannot be produced
+    (unservable; see ``_servable``). The token is the identity of the
+    style CONTENT behind the URL: it folds every input the rendered
+    bodies depend on (the row's ``modified``, the asset-version groups
+    the style consumes, the env-registry epoch) and, for layers with
+    volatile parameters (``Kind.is_volatile`` — e.g. the runtime
+    ``date``), the serve-time value: the resolved body bakes it in, so
+    its immutable URL must rotate on the value's clock (this
+    over-rotates the tokenized twin, which is harmless: a fresh URL,
+    never a stale body). Mode-agnostic on purpose: tokenized and
+    resolved variants share the token — they are distinct URLs
+    (``mode`` query) with distinct cache entries, re-keyed by the same
+    inputs.
+
+    Template-bound rows additionally fold ``_binding_inputs`` (template
+    identity + document digest, effective binding values digest,
+    binder revision): a template edit rotates every bound layer's token
+    while its row is untouched, a binding edit rotates only that layer.
 
     ``blocks`` are the presence blocks composed into this basemap's
     body (``basemap_composition``): their asset URLs — tile versions
@@ -488,9 +656,17 @@ def style_version(
     the body render in a request (see ``get_map_style``) so an
     immutable stamp can never pair a token with a body it does not
     describe. ``now`` pins the volatile clocks for tests.
+
+    ``document`` is the row's own produced document (before any basemap
+    composition) when the caller already has it — the style endpoint
+    passes the one it serves instead of producing it again.
     """
-    if layer.style is None:
-        return None
+    if document is None:
+        if not _has_owned_document(layer):
+            return None
+        document = _owned_document(layer)
+        if document is None:
+            return None
 
     from .tile_assets import asset_versions, consumed_versions, version_digest
 
@@ -498,7 +674,7 @@ def style_version(
         versions = asset_versions()
     if epoch is None:
         epoch = _style_bodies_epoch()
-    consumed = consumed_versions(layer.style, versions)
+    consumed = consumed_versions(document, versions)
     # The composed body bakes the presence blocks' tile URLs — their
     # ``&v=<asset version>`` included — into the same document, so the
     # blocks' consumed asset versions are inputs of that body too. Folded
@@ -524,6 +700,10 @@ def style_version(
             # the endpoint merged in — a block change rotates every
             # basemap URL that carries it (owner 2026-11-17)
             *(extra_inputs or []),
+            # template identity, binding values, binder revision —
+            # a template edit rotates every bound layer, a binding edit
+            # only its own row (map-style-templates D8)
+            *_binding_inputs(layer),
         )
     )
     return hashlib.sha256(source.encode()).hexdigest()[:12]
@@ -537,8 +717,14 @@ def _resolved_entry(layer: MapLayer, profile: str | None = None) -> dict[str, An
     the pre-profile URL); the entry always reports the resolved row's
     own ``profile``/``version``.
     """
+    # The effective document is produced ONCE per entry: the version
+    # token and the style URL read the same copy (each production is a
+    # memo read plus a leftover-token walk of the whole document).
+    document = _owned_document(layer)
     _blocks, block_inputs = basemap_composition(layer)
-    token = style_version(layer, extra_inputs=block_inputs, blocks=_blocks)
+    token = style_version(
+        layer, extra_inputs=block_inputs, blocks=_blocks, document=document
+    )
     coverage_bbox = None
     if layer.coverage and layer.coverage.bbox:
         coverage_bbox = list(layer.coverage.bbox)
@@ -602,8 +788,11 @@ def _resolved_entry(layer: MapLayer, profile: str | None = None) -> dict[str, An
         "preview_url": layer.preview_url or None,
         "spec": layer.spec,
         "profile": layer.profile,
-        "version": layer.version or None,
-        "style_url": _style_url(layer, token, profile),
+        # The effective rules version: the row's own for inline
+        # documents, the TEMPLATE's for bound ones — identical values
+        # before and after a conversion (map-style-templates D8)
+        "version": layer.rules_version or None,
+        "style_url": _style_url(layer, token, profile, document=document),
         "style_version": token,
         "modified": layer.modified.isoformat(),
         "config": _catalog_config(layer),
@@ -751,35 +940,84 @@ def _category_projection(category: Any, use: str, order: int) -> dict[str, Any]:
     return projection
 
 
-#: (slug, missing names) pairs already warned about in this process —
-#: registry edits reset the memo (see ``_registry_changed``).
-_env_gated_warned: set[tuple[str, tuple[str, ...]]] = set()
+#: (slug, reason) pairs already warned about in this process — the
+#: serve-time guard logs each unservable layer once per reason; registry
+#: edits and template/layer edits that change the reason re-warn, and a
+#: registry edit resets the memo entirely (see ``_registry_changed``).
+_gated_warned: set[tuple[str, str]] = set()
 
 
-def _env_servable(layers: list[MapLayer]) -> list[MapLayer]:
-    """Drop layers whose ``{{env:…}}`` tokens the env registry cannot resolve.
+def _unservable_reason(
+    layer: MapLayer,
+    produced: tuple[dict[str, Any] | None, str | None] | None = None,
+) -> str | None:
+    """Why this deployment cannot serve the layer, or ``None`` when it can.
 
-    A layer referencing an unresolved environment variable would ship
-    a style URL (or style document) with the literal token — unusable
-    upstream. Such layers are treated as not present in this
-    deployment: hidden from every catalog view, 404 on the style
-    endpoint. Availability follows the env registry (``envvars``) and
-    flips at runtime when an operator edits it.
+    Three gates with one treatment (the layer is treated as not present):
+
+    * the document cannot be produced — any
+      :class:`binding.BindingError` on a template-bound row (a leftover
+      or malformed token, a missing required binding, ``null`` or a
+      non-scalar inline or in a key, a key collision, a binding value
+      carrying a token: authoring errors that escaped the save and seed
+      gates; map-style-templates D9). Checked first so a broken binding
+      is reported as such, not as the env problem its unbound inputs
+      might mimic;
+    * the produced document still carries a ``{{layer.…}}`` token — the
+      net beneath the binder (it rejects token-carrying values; a
+      document memoized before it did is the residual case). No binding
+      token is ever served;
+    * ``{{env:…}}`` tokens the env registry cannot resolve — the style
+      URL (or document) would carry the literal token, unusable
+      upstream. Availability follows the registry and flips at runtime
+      when an operator edits it.
+
+    The result is deterministic for a row state, so the caller can use
+    it as a warning memo key.
+
+    ``produced`` is the caller's :func:`_produced_document` result for
+    this row, when it already has one (the style endpoint serves that
+    document — one production per request). The env scan reads the
+    produced document itself; only a row without one of ours (external
+    ``style_url``) is scanned by ``missing_env()``.
+    """
+    document, reason = produced if produced is not None else _produced_document(layer)
+    if reason is not None:
+        return reason
+    missing = (
+        missing_env_names(document) if document is not None else layer.missing_env()
+    )
+    if missing:
+        return "unresolved environment variable(s): " + ", ".join(sorted(missing))
+    return None
+
+
+def _warn_gated(layer: MapLayer, reason: str) -> None:
+    """Log an unservable layer once per (layer, reason) — the guard's
+    one-warning contract (a changed reason re-warns; a registry edit
+    resets the memo)."""
+    key = (layer.slug, reason)
+    if key in _gated_warned:
+        return
+    _gated_warned.add(key)
+    logger.warning("Map layer %r not servable — %s", layer.slug, reason)
+
+
+def _servable(layers: list[MapLayer]) -> list[MapLayer]:
+    """Drop layers this deployment cannot serve, warning once each.
+
+    A layer with an ``_unservable_reason`` (unresolved ``{{env:…}}``
+    token, or a bound document that cannot be produced) is hidden from
+    every catalog view and answers 404 on the style endpoint; one
+    warning per layer names the reason (``_gated_warned``).
     """
     servable: list[MapLayer] = []
     for layer in layers:
-        missing = layer.missing_env()
-        if not missing:
+        reason = _unservable_reason(layer)
+        if reason is None:
             servable.append(layer)
             continue
-        key = (layer.slug, tuple(sorted(missing)))
-        if key not in _env_gated_warned:
-            _env_gated_warned.add(key)
-            logger.warning(
-                "Map layer %r not servable — unresolved environment variable(s): %s",
-                layer.slug,
-                ", ".join(sorted(missing)),
-            )
+        _warn_gated(layer, reason)
     return servable
 
 
@@ -796,8 +1034,8 @@ def _registry_changed(*_: object, **_kwargs: object) -> None:
     """
     from django.core.cache import cache
 
-    global _env_gated_warned
-    _env_gated_warned = set()
+    global _gated_warned
+    _gated_warned = set()
     cache.delete(CATALOG_VERSION_CACHE_KEY)
     cache.delete(STYLE_BODIES_EPOCH_KEY)
 
@@ -807,7 +1045,9 @@ def _prefetched_layers(**filters: Any) -> list[MapLayer]:
 
     One query for the rows + select_related FKs, one per prefetch path —
     ``_resolved_entry``/``_legend_payload``/``_category_projection``
-    read lazily otherwise (N+1 per layer/section/category).
+    read lazily otherwise (N+1 per layer/section/category). The style
+    template is selected: bound rows read it for every document,
+    token and binding digest.
     """
     from django.db.models import Prefetch
 
@@ -822,6 +1062,7 @@ def _prefetched_layers(**filters: Any) -> list[MapLayer]:
             "fallback",
             "icon__symbol_mono",
             "icon__symbol_color",
+            "style_template",
         )
         .prefetch_related(
             "layer_parameters__parameter",
@@ -842,7 +1083,7 @@ def _prefetched_layers(**filters: Any) -> list[MapLayer]:
         )
         .order_by("role", "order", "slug", "spec", "profile")
     )
-    return _env_servable(layers)
+    return _servable(layers)
 
 
 def _resolved_layers(
@@ -1018,20 +1259,38 @@ def basemap_composition(
       ``STYLE_COMPOSITION_REVISION``) rotates URLs and bodies together;
     * ``exclude_pk`` leaves one presence row out — the admin live
       editor editing that row contributes the row's own document.
+
+    Bound presence rows (map-style-templates) are read through their
+    EFFECTIVE document: a block that cannot be bound (any
+    ``BindingError``) is skipped with a warning and the basemap still
+    serves — never a document with a ``{{layer.…}}`` token in it — and
+    its inputs fold the template's digest, so a template edit rotates
+    every basemap composing a bound row.
     """
     if (
         layer.role != MapLayer.Role.basemap
         or layer.profile == MapLayer.Profile.subset
-        or layer.style is None
+        or not _has_owned_document(layer)
     ):
         return [], []
     # Per-basemap selection is the presence_layers M2M (owner
     # 2026-11-24): EXPLICIT opt-in — the seed wires the wodore vector
     # basemap family; raster/external basemaps stay clean. An empty
-    # set composes nothing.
+    # set composes nothing. The template and the binding columns are
+    # loaded with the row: a bound block binds here.
     presences = (
         layer.presence_layers.filter(is_active=True)
-        .only("pk", "slug", "modified", "style")
+        .select_related("style_template")
+        .only(
+            "pk",
+            "slug",
+            "modified",
+            "style",
+            "style_template",
+            "style_bindings",
+            "min_zoom",
+            "max_zoom",
+        )
         .order_by("slug")
     )
     if exclude_pk is not None:
@@ -1040,7 +1299,17 @@ def basemap_composition(
     inputs: list[str] = []
     linked: list[str] = []
     for presence in presences:
-        style = presence.style
+        style = _owned_document(presence)
+        if style is None:
+            if presence.style_template is not None:
+                # The serve-time guard for presence blocks: a block that
+                # cannot be bound is skipped (never served with a
+                # ``{{layer.…}}`` token in it), named once like the
+                # catalog's gated layers — the basemap still serves.
+                reason = _unservable_reason(presence)
+                if reason is not None:
+                    _warn_gated(presence, reason)
+            continue
         if not (isinstance(style, dict) and style.get("layers")):
             continue
         # NO slot reaches the composer: a presence block always takes
@@ -1054,6 +1323,9 @@ def basemap_composition(
         blocks.append({key: value for key, value in style.items() if key != "slot"})
         linked.append(presence.slug)
         inputs.append(f"presence:{presence.pk}:{presence.modified.isoformat()}")
+        # A bound block is also a function of its template and binding
+        # values — the same inputs the presence row's own token folds.
+        inputs.extend(_binding_inputs(presence))
     # The LINK set itself is a content input: linking/unlinking a
     # presence changes the composed body without touching any row's
     # ``modified`` — without this the style-body cache and the version
@@ -1090,27 +1362,34 @@ def get_map_style(request: HttpRequest, slug: str) -> HttpResponse:
     if profile not in (None, MapLayer.Profile.full, MapLayer.Profile.subset):
         profile = None  # unknown values degrade to profile-agnostic (like spec)
     layer = MapLayer.pick_variant(
-        MapLayer.objects.filter(slug=slug), request.GET.get("spec"), profile
+        MapLayer.objects.filter(slug=slug).select_related("style_template"),
+        request.GET.get("spec"),
+        profile,
     )
     if layer is None:
         return _style_error(
             f"No active map layer with slug {slug!r}.", HTTPStatus.NOT_FOUND
         )
 
-    # Env-gated layer (unresolved ``{{env:…}}`` token in the registry):
-    # never serve the broken pointer — report the layer as absent,
-    # like the catalog.
-    missing = layer.missing_env()
-    if missing:
+    # Serve-time guard: an env-gated layer (unresolved ``{{env:…}}``
+    # token in the registry) or a bound row whose document cannot be
+    # produced (any binder error) is never served broken — report the
+    # layer as absent, like the catalog, naming the reason. The document
+    # is produced ONCE per request: the guard, the body and the version
+    # token below all read this one (a bound row's memo read, an inline
+    # row's leftover-token scan — each a walk over the whole document).
+    produced = _produced_document(layer)
+    reason = _unservable_reason(layer, produced)
+    if reason is not None:
+        _warn_gated(layer, reason)
         return _style_error(
-            f"Layer {slug!r} is not available in this deployment: unresolved "
-            f"environment variable(s): {', '.join(sorted(missing))}.",
+            f"Layer {slug!r} is not available in this deployment: {reason}.",
             HTTPStatus.NOT_FOUND,
         )
 
     tokenized = request.GET.get("mode") == "tokenized"
 
-    if layer.style is None:
+    if not _has_owned_document(layer):
         # Externally authored style: redirect with env resolved.
         resolved_url = substitute_env(layer.style_url or "")
         if not resolved_url:
@@ -1133,7 +1412,19 @@ def get_map_style(request: HttpRequest, slug: str) -> HttpResponse:
     # Subset-profile basemap rows (Leaflet fallback) are NOT composed:
     # the block carries SDF halo paints and operators the subset
     # whitelist forbids, and the fallback renderer cannot tint anyway.
-    style_doc = layer.style
+    #
+    # The EFFECTIVE document (inline, or the template bound to this
+    # row's values) feeds everything below — a bound row and an
+    # equivalent inline row are indistinguishable from here on.
+    # The composer mutates its argument — never the row's stored
+    # document (a bound document is already a copy; the inline one is
+    # the instance's own dict).
+    own_doc = produced[0]
+    style_doc = own_doc
+    if style_doc is None:  # pragma: no cover — the guard above caught it
+        return _style_error(
+            f"Layer {slug!r} has no servable style document.", HTTPStatus.NOT_FOUND
+        )
     blocks, block_inputs = basemap_composition(layer)
     if blocks:
         style_doc = compose_basemap_style(
@@ -1164,6 +1455,16 @@ def get_map_style(request: HttpRequest, slug: str) -> HttpResponse:
             **consumed,
             **{f"basemap-block:{i}": value for i, value in enumerate(block_inputs)},
         }
+    binding_inputs = _binding_inputs(layer)
+    if binding_inputs:
+        # … and likewise the template inputs of a bound row: a template
+        # edit re-keys the rendered body of every bound layer, a binding
+        # edit that of its own row — both while the row's ``modified``
+        # stays put (map-style-templates D8).
+        consumed = {
+            **consumed,
+            **{f"binding:{i}": value for i, value in enumerate(binding_inputs)},
+        }
     if not tokenized:
         # Resolved mode bakes serve-time values into volatile
         # parameters — the cache key and ETag must rotate with them, or
@@ -1192,6 +1493,9 @@ def get_map_style(request: HttpRequest, slug: str) -> HttpResponse:
         epoch=epoch,
         extra_inputs=block_inputs,
         blocks=blocks,
+        # the row's own document, as produced above (the composed body is
+        # a copy; the blocks are folded separately)
+        document=own_doc,
     )
     versioned = token is not None and request.GET.get("v") == token
     cache_control = (
@@ -1266,12 +1570,21 @@ def get_map_style(request: HttpRequest, slug: str) -> HttpResponse:
 def _inject_serving_metadata(
     payload: dict[str, Any], layer: MapLayer
 ) -> dict[str, Any]:
-    """Attach served-spec reporting + version (client cache sync)."""
+    """Attach served-spec reporting + version (client cache sync).
+
+    ``wd:version`` is the row's ``modified`` — for a template-bound row
+    the LATER of the row's and the template's: the document changes
+    with either (map-style-templates D2).
+    """
     metadata = payload.setdefault("metadata", {})
     if isinstance(metadata, dict):
+        modified = layer.modified
+        template = layer.style_template
+        if template is not None and template.modified > modified:
+            modified = template.modified
         metadata["wd:served_spec"] = layer.spec
         metadata["wd:slug"] = layer.slug
-        metadata["wd:version"] = layer.modified.isoformat()
+        metadata["wd:version"] = modified.isoformat()
     return payload
 
 
@@ -1312,15 +1625,26 @@ def _style_cache_key(
     re-renders even when the layer row is untouched) and the registry
     epoch (registry values are baked into bodies at render time).
 
+    A template-bound row additionally carries its ``_binding_inputs``
+    (template identity + document digest, binding values digest, binder
+    revision) between ``modified`` and the digest — the digest folds
+    them too; both together keep the key unreachable after a template
+    or binding edit even if a caller computed the digest without them.
+
     ``epoch`` pins the epoch for one request (read once, reused for
     the cache get *and* set) — a registry edit landing mid-request
     must not file a pre-edit body under the post-edit epoch.
     """
     resolved = _style_bodies_epoch() if epoch is None else epoch
+    binding_inputs = _binding_inputs(layer)
+    # Inline/external rows keep the pre-template key shape (no deploy-
+    # wide cold miss of the cached bodies); a bound row carries its
+    # template inputs between ``modified`` and the digest.
+    binding_stamp = f"{'|'.join(binding_inputs)}:" if binding_inputs else ""
     return (
         f"basemaps:style:{layer.pk}:{layer.spec}:"
         f"{'tokenized' if tokenized else 'resolved'}:"
-        f"{layer.modified.isoformat()}:{digest}:{resolved}"
+        f"{layer.modified.isoformat()}:{binding_stamp}{digest}:{resolved}"
     )
 
 

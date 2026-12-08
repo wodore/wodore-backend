@@ -1,22 +1,68 @@
 """Idempotent seed for the map layer catalog (``basemap_seed`` pattern).
 
 Provisions slots, parameters, attribution organizations, the CH
-coverage, and every layer the frontend hardcodes today (helpers in
-``seed_lib``; big authored basemap styles from ``fixtures/styles/``).
-Re-running updates changed fields and reports; it never deletes
-rows a curator added on top.
+coverage, the style templates and every layer the frontend hardcodes
+today (helpers in ``seed_lib``; big authored basemap styles from
+``fixtures/styles/``). Re-running updates changed fields and reports; it
+never deletes rows a curator added on top.
+
+Style content is owned by content fingerprint (openspec
+``map-style-templates`` D7). Every template row and every layer row the
+seed writes carries a ``seed_digest`` of its style content — a
+template's ``document`` and ``bindings_schema`` (a schema-only edit makes
+the row customized exactly like a document edit); a row's inline
+``style`` and its ``style_bindings`` — and a re-run overwrites that
+content only while it still hashes to the recorded digest. A hand edit
+survives re-seeds and is reported as *customized*; ``--force-styles``
+reclaims it.
+
+The seed never changes a row's style-source kind behind the owner's
+back. An inline row whose seed definition binds a template is re-bound
+only when nothing speaks for a hand edit since the last seed: no digest
+recorded (a database from before the change — written and claimed as
+every deploy did, and for the ten POI overlays reported against the
+committed reference fixture, ``fixtures/style_parity/``) or a digest
+still matching the stored content (the converting run after the previous
+release seeded it inline). Anything else — a hand edit, or a *detached*
+row, which the detach action leaves with the digest of its bound days —
+is left untouched (style, rules version, ignore list), reported as
+*detached* and re-attached only by ``--force-styles``. A stored bound row
+whose seed definition is inline again (a rollback, redeploy) is claimed
+like a first run.
+
+All other seeded fields (names, descriptions, ``config``, legends,
+category and attribution links) keep being rewritten on every run. A
+``MapLayer`` or ``MapStyleTemplate`` row whose seeded values all equal
+the stored ones is not written at all — its ``modified`` timestamp stays
+put, so a no-op deploy rotates no ``?v=`` token; the small registries
+(slots, parameters, organizations, coverage, legend links) are written
+only when they changed too. Recording a digest on an otherwise unchanged
+row (a database from before the fingerprints) is a digest-only UPDATE
+that keeps ``modified`` too (``_write_row``).
+
+Every style document about to be written — inline, or bound from a
+template × the row's bindings — is validated BEFORE the first style
+write (profile stack, schema, parameter tokens, rules version, styl, and
+the forwarded-cluster-params rule of ``tile_extra_params``): a bad seed
+definition aborts the command with nothing style-related written.
+Templates are seeded before the layer rows that bind them.
 """
 
 from __future__ import annotations
 
+import contextlib
 import json
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, override
 
+import pgtrigger
+
 from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.core.management.base import BaseCommand, CommandError
-from django.db.models import Count
+from django.db.models import Count, Manager, Model
 
+from server.apps.basemaps import binding
 from server.apps.basemaps import seed_lib as lib
 from server.apps.basemaps.models import (
     MapCoverage,
@@ -30,16 +76,23 @@ from server.apps.basemaps.models import (
     MapLegendSection,
     MapParameter,
     MapSlot,
+    MapStyleTemplate,
+    _validate_style_document,
 )
-from server.apps.basemaps.validation import (
-    SUBSET_REVISION,
-    run_styl,
-    validate_subset_style,
-)
+from server.apps.basemaps.resolution import TOKEN_RE_INLINE, strip_style_comments
+from server.apps.basemaps.validation import SUBSET_REVISION, VERSION_RE, walk_tokens
 from server.apps.external_links.models import ExternalLink
 from server.apps.organizations.models import Organization
 
 FIXTURES = Path(__file__).resolve().parent.parent.parent / "fixtures" / "styles"
+
+#: The twenty pre-conversion POI overlay documents (openspec
+#: map-style-templates D9): the reference a digest-less POI row is
+#: compared against and reported on its first claim, and the parity
+#: test's fixture.
+PARITY_FIXTURES = (
+    Path(__file__).resolve().parent.parent.parent / "fixtures" / "style_parity"
+)
 
 #: The @maplibre/maplibre-gl-style-spec release the CI styl validation
 #: targets (``.github/workflows/test.yml`` — map-style-spec job) — the
@@ -72,6 +125,18 @@ PARAMETERS: list[dict[str, Any]] = [
         "kind": MapParameter.Kind.number,
         "label": "Accommodation icon size",
         "description": "Scales the accommodation symbols on the map.",
+        "default": 1,
+        "constraints": {"min": 0.5, "max": 2, "step": 0.1},
+    },
+    {
+        # The one user-facing knob of the shared POI overlay template
+        # (map-style-templates D3): linked by the ten full POI rows — ten
+        # per-overlay controls with today's frontend — and by no subset
+        # row (the subset whitelist has no multiplication).
+        "slug": lib.POI_ICON_SCALE_PARAM,
+        "kind": MapParameter.Kind.number,
+        "label": "POI icon size",
+        "description": "Scales the symbols of the POI overlays on the map.",
         "default": 1,
         "constraints": {"min": 0.5, "max": 2, "step": 0.1},
     },
@@ -394,9 +459,13 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
     One entry per subtree spec in ``seed_lib.AMENITY_OVERLAYS`` — the
     accommodations overlay's shape (full + subset twin, subtree category
     filter/legend links, NO client-side clustering hint: the geoplaces
-    function clusters server-side) with each tier's ``min_zoom`` from
-    the spec. No ``icon_scale`` parameters: the new twins bake the
-    ladder (see ``seed_lib.amenity_overlay_style``).
+    function clusters server-side). Both rows BIND the shared
+    ``poi-overlay`` template of their profile (openspec
+    map-style-templates) and carry no inline document: the group's
+    values are data (``style_bindings``, from ``seed_lib.POI_BINDINGS``),
+    the floor stays the row's ``min_zoom``. The full row links the shared
+    ``poi.icon_scale`` knob; the subset twin links nothing — its
+    icon-size ladder is baked (the whitelist has no multiplication).
     """
     entries: list[dict[str, Any]] = []
     for spec in lib.AMENITY_OVERLAYS.values():
@@ -410,13 +479,16 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
                 "slot": "ways",
                 "order": spec.order,
                 "min_zoom": spec.min_zoom,
-                "style": lib.AMENITY_OVERLAY_STYLES[spec.subtree],
-                "parameters": {},
+                "style_template": lib.POI_OVERLAY_TEMPLATE,
+                "style_bindings": lib.poi_bindings(spec.subtree),
+                "parameters": {lib.POI_ICON_SCALE_PARAM: None},
                 "variants": [
                     {
                         "profile": MapLayer.Profile.subset,
-                        "version": SUBSET_REVISION,
-                        "style": lib.AMENITY_OVERLAY_STYLES_SUBSET[spec.subtree],
+                        "style_template": lib.POI_OVERLAY_TEMPLATE,
+                        "style_bindings": lib.poi_bindings(
+                            spec.subtree, MapLayer.Profile.subset
+                        ),
                         "parameters": {},
                     }
                 ],
@@ -452,6 +524,135 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
             }
         )
     return entries
+
+
+def _poi_presence_layers() -> list[dict[str, Any]]:
+    """The POI families' passive basemap presence rows (openspec
+    map-style-templates D5; owner decision 2026-12-08: tier A).
+
+    One ``role=presence`` row per family, BINDING the shared
+    ``poi-presence`` template (full profile only — the block carries SDF
+    halo paints and ``symbol-sort-key``) with the family as an explicit
+    binding. Icons from the row's ``min_zoom``, names from the
+    ``label_min_zoom`` binding — both to be judged visually on staging.
+    Composed into the wodore vector basemaps through their explicit
+    ``presence_layers`` lists. A COORDINATED release with the frontend,
+    which must list each family in ``PRESENCE_FAMILIES`` and in the
+    amenity selection entry before or with these rows.
+    """
+    entries: list[dict[str, Any]] = []
+    for family in lib.POI_PRESENCE_FAMILIES:
+        spec = lib.AMENITY_OVERLAYS[family]
+        entries.append(
+            {
+                "slug": f"{family}-presence",
+                "role": MapLayer.Role.presence,
+                "name": f"{spec.name} (basemap presence)",
+                "description": (
+                    f"Passive basemap presence of the {spec.name.lower()} overlay: "
+                    f"mono icons in category colors from "
+                    f"z{lib.POI_PRESENCE_ICON_FLOOR}, name labels from "
+                    f"z{lib.POI_PRESENCE_LABEL_ZOOM} — icons always draw and never "
+                    "claim space, directly below the major labels. No slot: a "
+                    "presence always takes the keeper-band placement."
+                ),
+                "min_zoom": lib.POI_PRESENCE_ICON_FLOOR,
+                "style_template": lib.POI_PRESENCE_TEMPLATE,
+                "style_bindings": lib.poi_presence_bindings(family),
+                "attributions": ["openstreetmap"],
+            }
+        )
+    return entries
+
+
+#: Presence rows composed into the three wodore vector basemaps (slug
+#: order is the serve order of the blocks).
+WODORE_PRESENCE_LAYERS: list[str] = [
+    "transport-stops-presence",
+    "accommodations-presence",
+    *(f"{family}-presence" for family in lib.POI_PRESENCE_FAMILIES),
+]
+
+
+def _style_templates() -> list[dict[str, Any]]:
+    """The style templates the seed owns — upserted BEFORE the layer rows
+    that bind them (openspec map-style-templates D1/D7).
+
+    Documents and binding schemas are code-side in ``seed_lib`` (pure,
+    no database — the CI dump and the parity test bind the same
+    templates); the rules ``version`` and the admin labels live here
+    like on any other seeded row: ``full`` records the style-spec release
+    the CI validates against, ``subset`` the whitelist revision.
+    """
+    return [
+        {
+            "slug": lib.POI_OVERLAY_TEMPLATE,
+            "profile": MapLayer.Profile.full,
+            "name": "POI overlays",
+            "description": (
+                "Shared grammar of the ten geoplaces POI overlays (full "
+                "profile): server-clustered MLT tiles, SDF mono icons tinted "
+                "by category color, selection plate and labels. Bound per "
+                "group — category tree, sprite pack, icon root and the band "
+                "zooms are bindings; the icon-size ladder carries the "
+                "poi.icon_scale knob."
+            ),
+            "version": STYLE_SPEC_VERSION,
+            "styl_ignored_rules": None,
+        },
+        {
+            "slug": lib.POI_OVERLAY_TEMPLATE,
+            "profile": MapLayer.Profile.subset,
+            "name": "POI overlays (subset)",
+            "description": (
+                "The Leaflet-class twin of the POI overlay grammar: static "
+                "sprite icons, baked icon-size ladders, no text. Bound per "
+                "group like the full template."
+            ),
+            "version": SUBSET_REVISION,
+            "styl_ignored_rules": None,
+        },
+        {
+            "slug": lib.POI_PRESENCE_TEMPLATE,
+            "profile": MapLayer.Profile.full,
+            "name": "POI basemap presence",
+            "description": (
+                "The POI families' passive basemap presence: selection plate, "
+                "always-drawn mono SDF icons in the category color, importance-"
+                "sorted names — composed below the keeper-label band. Bound "
+                "per family."
+            ),
+            "version": STYLE_SPEC_VERSION,
+            "styl_ignored_rules": None,
+        },
+    ]
+
+
+def _template_definitions() -> list[dict[str, Any]]:
+    """``_style_templates`` resolved with the code-side document and
+    binding schema of each ``(slug, profile)`` — fails fast, naming the
+    template, when the seed references one ``seed_lib`` does not define."""
+    definitions: list[dict[str, Any]] = []
+    for definition in _style_templates():
+        key = (definition["slug"], definition["profile"])
+        if key not in lib.STYLE_TEMPLATES or key not in lib.STYLE_TEMPLATE_SCHEMAS:
+            msg = (
+                f"style template {key[0]!r} [{key[1]}] has no document/schema in "
+                "seed_lib.STYLE_TEMPLATES / STYLE_TEMPLATE_SCHEMAS"
+            )
+            raise CommandError(msg)
+        definitions.append(
+            {
+                **definition,
+                "document": lib.STYLE_TEMPLATES[key],
+                "bindings_schema": lib.STYLE_TEMPLATE_SCHEMAS[key],
+            }
+        )
+    return definitions
+
+
+#: The seed's style template definitions with their documents.
+STYLE_TEMPLATES: list[dict[str, Any]] = _template_definitions()
 
 
 LAYERS: list[dict[str, Any]] = [
@@ -665,7 +866,6 @@ LAYERS: list[dict[str, Any]] = [
         ),
         "min_zoom": 14,
         "style": lib.transport_presence_style(),
-        "is_active": True,
         "attributions": ["transitland", "openstreetmap"],
     },
     {
@@ -681,9 +881,12 @@ LAYERS: list[dict[str, Any]] = [
         ),
         "min_zoom": 10,
         "style": lib.accommodations_presence_style(),
-        "is_active": True,
         "attributions": ["openstreetmap"],
     },
+    # The POI families' passive presence (restaurant, health_and_emergency,
+    # outdoor_services — owner decision 2026-12-08): template-bound rows,
+    # the same grammar as the accommodations presence (D5).
+    *_poi_presence_layers(),
     {
         "slug": "ch.swisstopo.swisstlm3d-wanderwege",
         "role": MapLayer.Role.overlay,
@@ -882,10 +1085,7 @@ LAYERS: list[dict[str, Any]] = [
     # saved selections keep resolving). Order drives the picker sort.
     {
         "slug": "wd-outdoor-base-mtk-hill",
-        "presence_layers": [
-            "transport-stops-presence",
-            "accommodations-presence",
-        ],
+        "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
         "name": "Wodore Outdoor",
         "description": (
@@ -917,10 +1117,7 @@ LAYERS: list[dict[str, Any]] = [
         # but active: mapcompare + fallback chains resolve it. Re-added
         # for the hillshade A/B decision (PR #375 lane).
         "slug": "wd-outdoor-base-mtk",
-        "presence_layers": [
-            "transport-stops-presence",
-            "accommodations-presence",
-        ],
+        "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
         "name": "Wodore Outdoor (server relief)",
         "description": (
@@ -940,10 +1137,7 @@ LAYERS: list[dict[str, Any]] = [
     },
     {
         "slug": "wd-outdoor-base-ofm-hill",
-        "presence_layers": [
-            "transport-stops-presence",
-            "accommodations-presence",
-        ],
+        "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
         "name": "Wodore Outdoor (OpenFreeMap, client relief)",
         "description": "OpenFreeMap fallback with the original client hillshade.",
@@ -1109,16 +1303,582 @@ ENV_REGISTRY_ENTRIES: list[dict[str, str]] = [
 ]
 
 
-class Command(BaseCommand):
-    """Provision the map layer catalog (idempotent)."""
+#: Style-source kinds of a seed definition and of a stored row.
+_INLINE, _EXTERNAL, _BOUND = "inline", "external", "bound"
 
-    help = "Seed map slots, parameters, layers and links (frontend parity)."
+#: Ownership states of a layer row's style content towards the seed (D7).
+#: The first four WRITE the seed's style content; the last two leave the
+#: stored content untouched and are reported.
+_CREATED = "created"
+_OWNED = "owned"  # untouched since the last seed — follows the seed
+_CLAIMED = "claimed"  # no digest recorded (or another stored kind: rollback)
+_RECLAIMED = "reclaimed"  # --force-styles
+_CUSTOMIZED = "customized"
+_DETACHED = "detached"
+_STYLE_WRITTEN = frozenset({_CREATED, _OWNED, _CLAIMED, _RECLAIMED})
+
+#: Ownership states of a template row.
+_TEMPLATE_UPDATED = "updated"
+_TEMPLATE_UNCHANGED = "unchanged"
+
+
+def _reference_fixture(slug: str, spec: str, profile: str) -> dict[str, Any] | None:
+    """The committed pre-conversion document of a POI overlay row
+    (``fixtures/style_parity/<slug>--<spec>--<profile>.json``), ``None``
+    when the seed ships no reference for the row."""
+    path = PARITY_FIXTURES / f"{slug}--{spec}--{profile}.json"
+    if not path.is_file():
+        return None
+    try:
+        return json.loads(path.read_text())
+    except (OSError, ValueError) as exc:
+        msg = f"parity fixture {path} unreadable: {exc}"
+        raise CommandError(msg) from exc
+
+
+def _stored_kind(row: MapLayer) -> str:
+    """The style-source kind a stored row carries."""
+    if row.style_template is not None:
+        return _BOUND
+    if row.style_url:
+        return _EXTERNAL
+    return _INLINE
+
+
+def _ownership_state(
+    existing: MapLayer | None, source: _StyleSource, force: bool
+) -> str:
+    """The seed's right to overwrite a row's style content (design D7).
+
+    * no row → ``created``;
+    * the seed binds a template, the row is inline/external:
+      ``--force-styles`` → ``reclaimed``; no digest recorded (a database
+      from before the change) or the stored content still hashes to the
+      recorded digest (seeded inline by the previous release, untouched
+      — the converting run) → ``claimed``; otherwise the row was edited
+      since the last seed — a detached row → ``detached``: never re-bound
+      without ``--force-styles``, its style, rules version and ignore
+      list stay;
+    * the stored kind differs otherwise (a stored bound row with an
+      inline seed definition — rollback, redeploy) or no digest is
+      recorded → ``claimed``, like a first run;
+    * the stored content hashes to the recorded digest → ``owned``,
+      else ``customized`` (a hand edit since the last seed).
+    """
+    if existing is None:
+        return _CREATED
+    stored = _stored_kind(existing)
+    if source.kind == _BOUND and stored != _BOUND:
+        if force or _inline_row_awaiting_the_template(existing):
+            return _RECLAIMED if force else _CLAIMED
+        return _DETACHED
+    if force:
+        return _RECLAIMED
+    if stored != source.kind:
+        return _CLAIMED
+    if not existing.seed_digest:
+        return _CLAIMED
+    current = binding.content_digest(binding.row_seeded_content(existing))
+    return _OWNED if current == existing.seed_digest else _CUSTOMIZED
+
+
+def _ignored_list(value: Any) -> list[str] | None:
+    """A styl ignore list as stored (``None`` when there is none)."""
+    return [str(rule) for rule in value] if isinstance(value, (list, tuple)) else None
+
+
+def _inline_row_awaiting_the_template(existing: MapLayer) -> bool:
+    """An inline/external row whose seed definition now binds a template
+    is CLAIMED (not left detached) when nothing speaks for a hand edit
+    since the last seed: no digest recorded (a database from before the
+    change — claimed as every deploy does today, the run reports rows
+    differing from the reference fixture) or a digest still matching the
+    stored content (seeded inline by the previous release — the
+    converting run). A digest MISMATCH is an edit — a curator's hand edit
+    or a detached row, which the detach action leaves with the digest of
+    its bound days — and is never re-bound without ``--force-styles``."""
+    if not existing.seed_digest:
+        return True
+    return binding.content_digest(binding.row_seeded_content(existing)) == (
+        existing.seed_digest
+    )
+
+
+def _upsert(
+    manager: Manager[Any], lookup: dict[str, Any], defaults: dict[str, Any]
+) -> Any:
+    """``update_or_create`` for the small registries (slots, parameters,
+    organizations, legend links) that saves only what differs: an
+    unchanged row is not written, so its ``modified`` timestamp stays
+    put. (A re-saved ``Organization`` would move the ``huts``/``geoplaces``
+    tile versions — they aggregate ``Organization.modified`` — and with
+    them every ``?v=`` token of a layer serving those tiles: a no-op
+    deploy would rotate the CDN cache for nothing.)"""
+    existing = manager.filter(**lookup).first()
+    if existing is None:
+        # lookup keys may ride the definition too (they never differ)
+        return manager.create(**{**defaults, **lookup})
+    changes = {
+        name: value
+        for name, value in defaults.items()
+        if getattr(existing, name) != value
+    }
+    if changes:
+        manager.filter(pk=existing.pk).update(**changes)
+    return existing
+
+
+def _diff(fields: dict[str, Any], existing: MapLayer | None) -> dict[str, Any]:
+    """The fields whose seed value differs from the stored row (all of
+    them on a new row) — exactly what is written."""
+    if existing is None:
+        return dict(fields)
+    return {
+        name: value
+        for name, value in fields.items()
+        if getattr(existing, name) != value
+    }
+
+
+#: Name prefix of the ``modified``-stamping trigger every TimeStamped model
+#: gets (``server.core.apps`` registers ``upd_mod_<md5(table)[:8]>``).
+_MODIFIED_TRIGGER_PREFIX = "upd_mod_"
+
+
+def _modified_trigger_uris(model: type[Model]) -> list[str]:
+    """pgtrigger URIs of a model's ``upd_mod`` BEFORE UPDATE trigger, which
+    sets ``modified = NOW()`` on every UPDATE (basemaps migrations 0001 /
+    0019) — in the form ``pgtrigger.ignore`` takes:
+    ``app_label.Model:trigger_name``. Only that trigger: any other trigger
+    registered on the model later keeps firing on a digest-only write."""
+    return [
+        f"{model._meta.label}:{trigger.name}"
+        for trigger in getattr(model._meta, "triggers", ())
+        if trigger.name.startswith(_MODIFIED_TRIGGER_PREFIX)
+    ]
+
+
+def _write_row(existing: MapLayer | MapStyleTemplate, writes: dict[str, Any]) -> None:
+    """One UPDATE on a stored style-owning row (``writes`` is non-empty).
+
+    A DIGEST-ONLY write — nothing but ``seed_digest`` differs: a
+    fingerprint first recorded on an otherwise unchanged row (a database
+    from before the change, a digest-less template) — must not move
+    ``modified`` (the spec: "recording a digest on an otherwise unchanged
+    row SHALL NOT move its ``modified`` timestamp", so no ``?v=`` token
+    rotates on the first run after the deploy). The trigger is
+    pgtrigger-managed and honors ``pgtrigger.ignore`` for exactly that
+    statement (precedent: the external_links migration 0011 backfill). Any
+    other write changed content the tokens version — there the trigger
+    fires as usual.
+    """
+    model = type(existing)
+    if set(writes) == {"seed_digest"}:
+        uris = _modified_trigger_uris(model)
+        # no URI -> nothing to ignore (a bare ``pgtrigger.ignore()`` would
+        # ignore EVERY trigger)
+        ignored = pgtrigger.ignore(*uris) if uris else contextlib.nullcontext()
+        with ignored:
+            model.objects.filter(pk=existing.pk).update(**writes)
+        return
+    model.objects.filter(pk=existing.pk).update(**writes)
+
+
+def _linked_parameter_slugs(existing: MapLayer | None) -> set[str]:
+    """Slugs of the parameters linked to a stored row."""
+    if existing is None:
+        return set()
+    return set(
+        MapLayerParameter.objects.filter(layer=existing).values_list(
+            "parameter__slug", flat=True
+        )
+    )
+
+
+def _stored_document(row: MapLayer) -> dict[str, Any] | None:
+    """The document a stored row serves today (``None`` when it has none
+    or a bound document cannot be produced)."""
+    try:
+        document = row.effective_style()
+    except binding.BindingError:
+        return None
+    return document if isinstance(document, dict) else None
+
+
+#: What an unknown parameter token on a curator row (a bound row the seed
+#: does not define) asks of the operator — the seed never edits its links.
+_CURATOR_PARAMETER_REMEDY = (
+    " — the seed does not manage this row's parameter links: link the "
+    "parameter on the row (admin) or detach the row from the template, "
+    "then re-run"
+)
+
+
+def _with_curator_remedy(message: str) -> str:
+    """A gate message about a curator row, with the remedy appended when
+    the problem is a parameter token the row does not link."""
+    if "Unknown parameter token(s)" in message:
+        return message + _CURATOR_PARAMETER_REMEDY
+    return message
+
+
+def _bound_for_tokens(
+    template: _TemplatePlan,
+    bindings: Any,
+    slug: str,
+    min_zoom: float | None,
+    max_zoom: float | None,
+) -> Any:
+    """The document a row bound to ``template`` serves AFTER the run — the
+    template's post-run document bound with ``bindings`` and the row's
+    built-ins — for the parameter-token rule (a ``json`` binding may carry
+    a parameter token, a ``null`` one may remove a node that did). A
+    document that cannot be bound is scanned unbound: its parameter tokens
+    are the template's own, and the gate names the binder error."""
+    values = binding.effective_values(
+        template.schema,
+        bindings if isinstance(bindings, dict) else None,
+        binding.builtin_binding_values(slug, min_zoom, max_zoom),
+    )
+    try:
+        return binding.bind_style(template.document, values)
+    except binding.BindingError:
+        return template.document
+
+
+def _referenced_parameters(document: Any) -> set[str]:
+    """Parameter slugs a document references — whole-node tokens AND
+    inline occurrences inside longer strings (``…?date={{date}}&days=4``
+    in a tile URL), comments stripped; binding (``layer.``) tokens are
+    not parameters. The token rule of the parameter links reads this:
+    a link exists only for a token the row's document references."""
+    slugs: set[str] = set()
+    for node in walk_tokens(strip_style_comments(document)):
+        for slug in TOKEN_RE_INLINE.findall(node):
+            if not slug.startswith(binding.LAYER_BINDING_PREFIX):
+                slugs.add(slug)
+    return slugs
+
+
+def _document_problems(
+    document: dict[str, Any],
+    *,
+    profile: str,
+    styl_ignored: list[str] | None,
+    parameter_slugs: set[str] | None,
+) -> list[str]:
+    """The per-profile stack on one document — the same stages, in the
+    same order, as ``MapLayer.clean()``
+    (:func:`server.apps.basemaps.models._validate_style_document`):
+    structure → leftover binding tokens → parameter tokens vs. the row's
+    links (``None`` skips) → the subset walker → styl (an absent binary
+    skips; E-codes minus the ignore list block)."""
+    return _validate_style_document(
+        document,
+        profile=profile,
+        parameter_slugs=parameter_slugs,
+        styl_ignored=styl_ignored,
+    )
+
+
+def _template_key_gaps(
+    label: str, template: _TemplatePlan, seed_keys: set[str]
+) -> list[str]:
+    """Required keys a CUSTOMIZED template's document needs that the seed
+    no longer provides (design D7) — one report line each. A key the
+    stored row does not carry either fails the gate separately (the
+    schema check in ``Command._bound_problems`` names it)."""
+    if not isinstance(template.schema, dict):
+        return []
+    needed: set[str] = set()
+    for key in binding.binding_tokens(template.document):
+        entry = template.schema.get(key)
+        if (
+            key not in binding.BUILTIN_BINDING_KEYS
+            and isinstance(entry, dict)
+            and "default" not in entry
+        ):
+            needed.add(key)
+    return [
+        f"{label}: template {template.label} is customized and needs the binding "
+        f"{key!r}, which the seed no longer provides — the row keeps its "
+        "stored value when it has one"
+        for key in sorted(needed - seed_keys)
+    ]
+
+
+@dataclass(frozen=True)
+class _StyleSource:
+    """A seed definition's style source — exactly one of inline ``style``,
+    external ``style_url`` or a bound template (``template`` plan +
+    ``style_bindings``)."""
+
+    kind: str
+    style: dict[str, Any] | None = None
+    style_url: str | None = None
+    template: _TemplatePlan | None = None
+    bindings: dict[str, Any] | None = None
+
+
+@dataclass
+class _TemplatePlan:
+    """Ownership plan of one template row (``Command._plan_templates``)."""
+
+    key: tuple[str, str]
+    #: the seed's values (name, description, document, bindings_schema,
+    #: version, styl_ignored_rules)
+    fields: dict[str, Any]
+    existing: MapStyleTemplate | None
+    state: str
+    #: what differs from the stored row (everything on a new row)
+    writes: dict[str, Any]
+    #: the document and schema the bound rows see AFTER this run — the
+    #: seed's, or the stored ones of a customized template
+    document: dict[str, Any]
+    schema: dict[str, dict[str, Any]] | None
+    #: the stored row (``None`` until ``_apply_template`` creates it)
+    row: MapStyleTemplate | None = None
+
+    @property
+    def label(self) -> str:
+        return f"{self.key[0]} [{self.key[1]}]"
+
+    @property
+    def profile(self) -> str:
+        return self.key[1]
+
+    @property
+    def existing_id(self) -> int | None:
+        return self.existing.pk if self.existing is not None else None
+
+    @property
+    def document_written(self) -> bool:
+        """True when the template's document or schema changes in this
+        run (a new row, or either field in the write set) — every row
+        bound to it then serves a new document and is gated."""
+        return self.existing is None or bool(
+            {"document", "bindings_schema"} & set(self.writes)
+        )
+
+    @property
+    def styl_ignored(self) -> list[str] | None:
+        """The styl ignore list of the documents bound AFTER this run."""
+        existing = self.existing
+        if self.state == _CUSTOMIZED and existing is not None:
+            return _ignored_list(existing.styl_ignored_rules)
+        return _ignored_list(self.fields["styl_ignored_rules"])
+
+
+@dataclass
+class _LayerPlan:
+    """Plan of one layer row: the seed's values, the ownership decision
+    and the write set (``Command._plan_layer``)."""
+
+    variant: dict[str, Any]
+    parent: dict[str, Any]
+    slug: str
+    spec: str
+    profile: str
+    existing: MapLayer | None
+    source: _StyleSource
+    #: non-style fields (always seed-owned)
+    fields: dict[str, Any]
+    #: style-source fields (style, style_url, style_bindings, version,
+    #: styl_ignored_rules) — written only with the style content
+    style_fields: dict[str, Any]
+    state: str
+    writes: dict[str, Any]
+    style_written: bool
+    #: the template plan a bound row binds (``None`` for inline/external)
+    template: _TemplatePlan | None
+    #: the bindings the row carries after the run (written or stored)
+    bindings: dict[str, Any] | None
+    #: what the row was before the run (owned/claimed/customized/
+    #: detached/created) — decides what is reported when ``state`` is
+    #: ``reclaimed`` under ``--force-styles``
+    reported_state: str
+    #: problems found while planning (profile mismatch) — the gate turns
+    #: them into a ``CommandError``
+    schema_problems: list[str]
+    #: non-failing notes (a customized template's key gaps) — reported
+    reports: list[str]
+    template_fk_changes: bool
+    wanted_parameters: dict[str, Any]
+    #: the parameter links the row carries after the run (token rule)
+    parameter_slugs: set[str]
+
+    @property
+    def label(self) -> str:
+        return f"{self.slug} [{self.spec}/{self.profile}]"
+
+    @property
+    def style_content_written(self) -> bool:
+        """True when this run writes the row's style CONTENT — a new row,
+        or a changed document, bindings, URL or template (a recorded
+        digest alone is not content)."""
+        if self.existing is None:
+            return True
+        return (
+            bool({"style", "style_url", "style_bindings"} & set(self.writes))
+            or self.template_fk_changes
+        )
+
+
+class _SeedReport:
+    """What the run did to style content — the operator-facing half of
+    the ownership rule (D7): every row left untouched is named."""
+
+    def __init__(self) -> None:
+        self.created = 0
+        self.updated = 0
+        self.templates_created = 0
+        self.templates_updated = 0
+        self.templates_unchanged = 0
+        self.templates_customized: list[str] = []
+        self.templates_reclaimed: list[str] = []
+        self.bound_rows = 0
+        self.style_writes = 0
+        self.claimed = 0
+        self.customized: list[str] = []
+        self.detached: list[str] = []
+        self.reclaimed: list[str] = []
+        self.reference_checked = 0
+        self.reference_differences: list[str] = []
+        self.key_gaps: list[str] = []
+
+    def note_layer(self, plan: _LayerPlan) -> None:
+        """Record one row's ownership outcome — and, for a digest-less POI
+        row about to be claimed, whether its stored document equals the
+        committed reference fixture (reported, never refused: design D7)."""
+        state = plan.reported_state
+        if state == _RECLAIMED or (
+            plan.state == _RECLAIMED and state in (_CUSTOMIZED, _DETACHED)
+        ):
+            self.reclaimed.append(plan.label)
+        elif state == _CUSTOMIZED:
+            self.customized.append(plan.label)
+        elif state == _DETACHED:
+            self.detached.append(plan.label)
+        elif state == _CLAIMED:
+            self.claimed += 1
+        if plan.template is not None and state != _DETACHED:
+            self.bound_rows += 1
+        self.key_gaps.extend(plan.reports)
+        existing = plan.existing
+        if state != _CLAIMED or existing is None or existing.seed_digest:
+            return
+        reference = _reference_fixture(plan.slug, plan.spec, plan.profile)
+        if reference is None:
+            return
+        self.reference_checked += 1
+        stored = _stored_document(existing)
+        if stored is not None and binding.canonical_json(
+            strip_style_comments(stored)
+        ) != binding.canonical_json(reference):
+            self.reference_differences.append(plan.label)
+
+    def finish(self, stdout: Any, style: Any) -> None:
+        """Print the ownership outcome after the seed summary."""
+        for label in self.templates_customized:
+            stdout.write(
+                style.WARNING(
+                    f"  ⚠ style template customized — left untouched: {label} "
+                    "(map_seed --force-styles reclaims)"
+                )
+            )
+        for label in self.customized:
+            stdout.write(
+                style.WARNING(
+                    f"  ⚠ customized — left untouched: {label} (style content "
+                    "edited since the last seed; map_seed --force-styles reclaims)"
+                )
+            )
+        for label in self.detached:
+            stdout.write(
+                style.WARNING(
+                    f"  ⚠ detached — left untouched: {label} (an inline row whose "
+                    "seed definition binds a template; map_seed --force-styles "
+                    "re-attaches)"
+                )
+            )
+        for label in self.templates_reclaimed:
+            stdout.write(
+                style.WARNING(f"  ↺ style template reclaimed (--force-styles): {label}")
+            )
+        for label in self.reclaimed:
+            stdout.write(style.WARNING(f"  ↺ reclaimed (--force-styles): {label}"))
+        for note in self.key_gaps:
+            stdout.write(f"  ℹ {note}")
+        for label in self.reference_differences:
+            stdout.write(
+                style.WARNING(
+                    f"  ⚠ differs from the reference fixture: {label} — hand edit, "
+                    "or seeded by an older release? (claimed, as every deploy does "
+                    "today)"
+                )
+            )
+        templates_total = (
+            self.templates_created
+            + self.templates_updated
+            + self.templates_unchanged
+            + len(self.templates_customized)
+            + len(self.templates_reclaimed)
+        )
+        summary = (
+            f"Style templates: {templates_total} defined — "
+            f"{self.templates_created} created, {self.templates_updated} updated, "
+            f"{self.templates_unchanged} unchanged"
+        )
+        if self.templates_customized:
+            summary += f", {len(self.templates_customized)} customized"
+        if self.templates_reclaimed:
+            summary += f", {len(self.templates_reclaimed)} reclaimed"
+        stdout.write(summary + ".")
+        stdout.write(
+            f"Style ownership: {self.bound_rows} template-bound row(s), "
+            f"{self.style_writes} row(s) with style content written, "
+            f"{self.claimed} claimed (no digest recorded), "
+            f"{len(self.customized)} customized, {len(self.detached)} detached, "
+            f"{len(self.reclaimed)} reclaimed."
+        )
+        if self.reference_checked:
+            stdout.write(
+                f"POI reference check: {len(self.reference_differences)} of "
+                f"{self.reference_checked} digest-less row(s) differ from the "
+                "reference fixture."
+            )
+
+
+class Command(BaseCommand):
+    """Provision the map layer catalog (idempotent; style content by fingerprint)."""
+
+    help = (
+        "Seed map slots, parameters, style templates, layers and links "
+        "(frontend parity). Style content is owned by content fingerprint: "
+        "customized templates, inline styles and bindings are left untouched "
+        "and reported unless --force-styles reclaims them."
+    )
+
+    @override
+    def add_arguments(self, parser: Any) -> None:
+        parser.add_argument(
+            "--force-styles",
+            action="store_true",
+            help=(
+                "Reclaim style content the seed no longer owns: overwrite "
+                "customized templates, inline styles and bindings with the seed "
+                "definitions, re-attach detached rows (inline rows whose seed "
+                "definition binds a template) and record the new digests."
+            ),
+        )
 
     @override
     def handle(self, *args: Any, **options: Any) -> None:
-        created = updated = 0
+        force = bool(options["force_styles"])
+        report = _SeedReport()
 
         slots = self._seed_slots()
+        self._gate_parameters()
         params = self._seed_parameters()
         orgs = self._seed_orgs()
         coverage = self._seed_coverage()
@@ -1131,21 +1891,35 @@ class Command(BaseCommand):
         # the two style documents with the DB colors before seeding.
         self._apply_transport_palette()
 
-        for definition in LAYERS:
-            variants = [definition] + definition.get("variants", [])
-            for variant in variants:
-                result = self._seed_layer(
-                    variant, definition, slots, params, orgs, coverage
-                )
-                created += result[0]
-                updated += result[1]
+        # TWO-PHASE (map-style-templates D7/D9): plan every template and
+        # layer row, gate every style document about to be written, and
+        # only then write — templates first (a row cannot bind a template
+        # that does not exist yet), layers second. A failing gate aborts
+        # with nothing style-related written.
+        template_plans = self._plan_templates(force)
+        templates = {plan.key: plan for plan in template_plans}
+        layer_plans = [
+            self._plan_layer(
+                variant, definition, slots, params, coverage, templates, force, report
+            )
+            for definition in LAYERS
+            for variant in (definition, *definition.get("variants", []))
+        ]
+        self._gate(template_plans, layer_plans)
+        for plan in template_plans:
+            self._apply_template(plan, report)
+        for plan in layer_plans:
+            created, updated = self._apply_layer(plan, params, orgs)
+            report.created += created
+            report.updated += updated
 
         self.stdout.write(
             self.style.SUCCESS(
-                f"Seed complete: {created} created, {updated} updated, "
-                f"{MapLayer.objects.count()} layer rows total."
+                f"Seed complete: {report.created} created, {report.updated} "
+                f"updated, {MapLayer.objects.count()} layer rows total."
             )
         )
+        report.finish(self.stdout, self.style)
 
     # ── Steps ──────────────────────────────────────────────────────────
 
@@ -1178,6 +1952,12 @@ class Command(BaseCommand):
         the seed never deletes *curator-added* rows, only its own former
         identities. The slug-level legend goes with the layer (kept only
         when another layer still references it).
+
+        Not retired: ``transport-stops [medium/full]``. #453 dropped it
+        here when the overlay became a single subset row; the owner
+        decision of 2026-11-15 gave the overlay its full parent back, and
+        the leftover deletion recreated the row — new pk, new ``modified``
+        — on every run (a token rotation per deploy for nothing).
         """
         retired = ("huts-availability",)
         layers = MapLayer.objects.filter(slug__in=retired)
@@ -1192,32 +1972,33 @@ class Command(BaseCommand):
             # Legends orphaned by the merge (no layer references them anymore)
             MapLegend.objects.filter(pk__in=legend_ids, layers__isnull=True).delete()
 
-        # transport-stops became a single SUBSET-profile row (owner
-        # decision — the document is subset-clean; see the LAYERS entry):
-        # drop the seed's own former full-profile twin so capable clients
-        # resolve to the subset row too (PROFILE_PREFERENCE prefers full
-        # whenever one exists). Same rationale as ``retired`` above: only
-        # the seed's own former identity goes, never curator rows. The
-        # slug-level legend/config stay with the surviving subset row.
-        gone, _ = MapLayer.objects.filter(
-            slug="transport-stops", profile=MapLayer.Profile.full
-        ).delete()
-        if gone:
-            self.stdout.write("  Removed superseded full-profile row: transport-stops")
-
     def _seed_slots(self) -> dict[str, MapSlot]:
         slots: dict[str, MapSlot] = {}
         for data in SLOTS:
-            slot, _ = MapSlot.objects.update_or_create(slug=data["slug"], defaults=data)
+            slot = _upsert(MapSlot.objects, {"slug": data["slug"]}, dict(data))
             slots[slot.slug] = slot
         return slots
+
+    def _gate_parameters(self) -> None:
+        """Reserved-prefix gate on the seed's parameter definitions — the
+        upsert below bypasses ``MapParameter.clean()``, and the ``layer.``
+        prefix belongs to style-template binding tokens (D10)."""
+        reserved = [
+            data["slug"] for data in PARAMETERS if data["slug"].startswith("layer.")
+        ]
+        if reserved:
+            msg = "parameter slug(s) use the reserved 'layer.' prefix: " + ", ".join(
+                reserved
+            )
+            raise CommandError(msg)
 
     def _seed_parameters(self) -> dict[str, MapParameter]:
         params: dict[str, MapParameter] = {}
         for data in PARAMETERS:
-            param, _ = MapParameter.objects.update_or_create(
-                slug=data["slug"],
-                defaults={
+            param = _upsert(
+                MapParameter.objects,
+                {"slug": data["slug"]},
+                {
                     "kind": data["kind"],
                     "label": data["label"],
                     "description": data["description"],
@@ -1231,9 +2012,10 @@ class Command(BaseCommand):
     def _seed_orgs(self) -> dict[str, Organization]:
         orgs: dict[str, Organization] = {}
         for data in ORGS:
-            org, _ = Organization.objects.update_or_create(
-                slug=data["slug"],
-                defaults={
+            org = _upsert(
+                Organization.objects,
+                {"slug": data["slug"]},
+                {
                     "name": data["name"],
                     "attribution": data["attribution"],
                     "url": data["url"],
@@ -1255,15 +2037,24 @@ class Command(BaseCommand):
                 )
             )
         )
-        coverage, _ = MapCoverage.objects.update_or_create(
-            slug="ch",
-            defaults={
-                "name": "Switzerland + border strips",
-                "provenance": "Frontend ch-swisstopo-full bbox parity",
-                "geometry": geometry,
-            },
-        )
-        return coverage
+        existing = MapCoverage.objects.filter(slug="ch").first()
+        if existing is None:
+            return MapCoverage.objects.create(
+                slug="ch",
+                name="Switzerland + border strips",
+                provenance="Frontend ch-swisstopo-full bbox parity",
+                geometry=geometry,
+            )
+        changes: dict[str, Any] = {}
+        if existing.name != "Switzerland + border strips":
+            changes["name"] = "Switzerland + border strips"
+        if existing.provenance != "Frontend ch-swisstopo-full bbox parity":
+            changes["provenance"] = "Frontend ch-swisstopo-full bbox parity"
+        if existing.geometry is None or not existing.geometry.equals_exact(geometry, 0):
+            changes["geometry"] = geometry
+        if changes:
+            MapCoverage.objects.filter(pk=existing.pk).update(**changes)
+        return existing
 
     def _apply_transport_palette(self) -> None:
         """Rebuild the transport-stops styles from the live category rows.
@@ -1293,69 +2084,226 @@ class Command(BaseCommand):
                     if variant.get("profile") == MapLayer.Profile.subset:
                         variant["style"] = lib.transport_style_subset(colors)
 
-    def _seed_layer(
+    # ── Style templates (seeded before the rows that bind them) ───────
+
+    def _plan_templates(self, force: bool) -> list[_TemplatePlan]:
+        """Ownership plan of every template the seed defines (D7).
+
+        A template is fingerprinted over its ``document`` AND
+        ``bindings_schema`` — a schema-only admin edit is an edit. A row
+        whose stored content no longer hashes to the recorded digest was
+        edited in the admin — it is left untouched AS A WHOLE (document,
+        schema, rules version, ignore list, labels) and reported, unless
+        ``--force-styles`` reclaims it. Otherwise only the fields that
+        differ are written; a row that differs in nothing is not written
+        (no ``modified`` bump, no ``?v=`` rotation). ``document`` and
+        ``schema`` are what the bound rows validate against after the
+        run — the seed's, or the stored ones of a customized template.
+        """
+        plans: list[_TemplatePlan] = []
+        for definition in STYLE_TEMPLATES:
+            key = (definition["slug"], definition["profile"])
+            document = definition["document"]
+            fields = {
+                "name": definition["name"],
+                "description": definition["description"],
+                "document": document,
+                "bindings_schema": definition["bindings_schema"],
+                "version": definition["version"],
+                "styl_ignored_rules": definition.get("styl_ignored_rules"),
+            }
+            digest = binding.content_digest(
+                binding.template_seeded_content(document, fields["bindings_schema"])
+            )
+            existing = MapStyleTemplate.objects.filter(
+                slug=key[0], profile=key[1]
+            ).first()
+            writes: dict[str, Any] = {}
+            if existing is None:
+                state = _CREATED
+                # slug/profile are the lookup key — equal by construction on
+                # an existing row, part of the insert on a new one
+                writes = {
+                    **fields,
+                    "slug": key[0],
+                    "profile": key[1],
+                    "seed_digest": digest,
+                }
+            else:
+                customized = existing.seed_state() == "customized"
+                if customized and not force:
+                    state = _CUSTOMIZED
+                else:
+                    writes = {
+                        name: value
+                        for name, value in fields.items()
+                        if getattr(existing, name) != value
+                    }
+                    if (
+                        customized
+                        or {"document", "bindings_schema"} & set(writes)
+                        or not existing.seed_digest
+                    ):
+                        # the digest follows the content it describes (a
+                        # schema edit re-records it like a document edit);
+                        # on a digest-less (or reclaimed) row it is
+                        # recorded once
+                        writes["seed_digest"] = digest
+                    state = (
+                        _RECLAIMED
+                        if writes and customized
+                        else _TEMPLATE_UPDATED
+                        if writes
+                        else _TEMPLATE_UNCHANGED
+                    )
+            # what the bound rows see after the run: the stored template of
+            # a customized row, the seed's otherwise
+            effective_document, effective_schema = document, fields["bindings_schema"]
+            if state == _CUSTOMIZED and existing is not None:
+                effective_document = existing.document
+                effective_schema = existing.bindings_schema
+            plans.append(
+                _TemplatePlan(
+                    key=key,
+                    fields=fields,
+                    existing=existing,
+                    state=state,
+                    writes=writes,
+                    document=effective_document,
+                    schema=effective_schema,
+                    row=existing,
+                )
+            )
+        return plans
+
+    def _apply_template(self, plan: _TemplatePlan, report: _SeedReport) -> None:
+        """Write one template plan (templates go first — see ``handle``)."""
+        if plan.existing is None:
+            plan.row = MapStyleTemplate.objects.create(**plan.writes)
+            report.templates_created += 1
+            self.stdout.write(f"Style template created: {plan.label}")
+            return
+        plan.row = plan.existing
+        if plan.state == _CUSTOMIZED:
+            report.templates_customized.append(plan.label)
+        elif plan.writes:
+            _write_row(plan.existing, plan.writes)
+            if plan.state == _RECLAIMED:
+                report.templates_reclaimed.append(plan.label)
+            else:
+                report.templates_updated += 1
+            self.stdout.write(f"Style template updated: {plan.label}")
+        else:
+            report.templates_unchanged += 1
+
+    # ── Layer rows ─────────────────────────────────────────────────────
+
+    def _style_source(
+        self,
+        variant: dict[str, Any],
+        parent: dict[str, Any],
+        label: str,
+        templates: dict[tuple[str, str], _TemplatePlan],
+    ) -> _StyleSource:
+        """The seed definition's style source — exactly one of inline
+        ``style``, external ``style_url`` or a bound template
+        (``style_template`` slug + ``style_bindings``). Explicit variants
+        own their style source outright (a low-spec raster variant must
+        not inherit the parent's style_url — the style-source constraint
+        would fire)."""
+        own = any(key in variant for key in ("style", "style_url", "style_template"))
+        owner = variant if own else parent
+        profile = variant.get("profile", parent.get("profile", MapLayer.Profile.full))
+        if "style_template" in owner:
+            key = (str(owner["style_template"]), str(profile))
+            plan = templates.get(key)
+            if plan is None:
+                msg = (
+                    f"{label}: binds style template {key[0]!r} [{profile}], which "
+                    "the seed does not define (map_seed.STYLE_TEMPLATES)"
+                )
+                raise CommandError(msg)
+            bindings = owner.get("style_bindings")
+            if not isinstance(bindings, dict):
+                msg = f"{label}: a template-bound entry needs its style_bindings"
+                raise CommandError(msg)
+            return _StyleSource(_BOUND, template=plan, bindings=dict(bindings))
+        if "style_url" in owner:
+            return _StyleSource(_EXTERNAL, style_url=owner.get("style_url"))
+        style = owner.get("style")
+        if not isinstance(style, dict):
+            msg = f"{label}: no style source (style, style_url or style_template)"
+            raise CommandError(msg)
+        return _StyleSource(_INLINE, style=style)
+
+    def _plan_layer(
         self,
         variant: dict[str, Any],
         parent: dict[str, Any],
         slots: dict[str, MapSlot],
         params: dict[str, MapParameter],
-        orgs: dict[str, Organization],
         coverage: MapCoverage,
-    ) -> tuple[int, int]:
+        templates: dict[tuple[str, str], _TemplatePlan],
+        force: bool,
+        report: _SeedReport,
+    ) -> _LayerPlan:
+        """Plan one layer row (any variant): the seed's values for every
+        field, the ownership decision on its style content, the write set
+        (nothing when nothing differs) and the parameter links the row
+        will carry (token rule, D7). Reads only — writes happen in
+        ``_apply_layer`` after the gate."""
         slug = parent["slug"]
-        spec = variant.get("spec", MapLayer.Spec.medium)
-        profile = variant.get("profile", parent.get("profile", MapLayer.Profile.full))
-        # Explicit variants own their style source outright (a low-spec
-        # raster variant must not inherit the parent's style_url — the
-        # style XOR constraint would fire).
-        if "style" in variant or "style_url" in variant:
-            style_source = {
-                "style": variant.get("style"),
-                "style_url": variant.get("style_url"),
-            }
-        else:
-            style_source = {
-                "style": parent.get("style"),
-                "style_url": parent.get("style_url"),
-            }
-        # Rules version default: explicit per-entry overrides win;
-        # inline rows record the styl-validated style-spec release,
-        # external style_url rows stay empty (not our document).
-        if "version" in variant or "version" in parent:
-            version = variant.get("version", parent.get("version", ""))
-        elif style_source["style_url"]:
+        spec = str(variant.get("spec", MapLayer.Spec.medium))
+        profile = str(
+            variant.get("profile", parent.get("profile", MapLayer.Profile.full))
+        )
+        label = f"{slug} [{spec}/{profile}]"
+        source = self._style_source(variant, parent, label, templates)
+        # Rules version default: explicit per-entry overrides win; inline
+        # rows record the styl-validated style-spec release, external
+        # style_url rows stay empty (not our document), bound rows stay
+        # empty by constraint — the bound document's version is the
+        # template's.
+        if source.kind == _BOUND:
+            version = ""
+        elif "version" in variant or "version" in parent:
+            version = str(variant.get("version", parent.get("version", "")))
+        elif source.kind == _EXTERNAL:
             version = ""
         else:
             version = STYLE_SPEC_VERSION
-
-        # Seed gating (style-profiles-subset D6): ``update_or_create``
-        # bypasses ``clean()`` — the profile-relevant invariants are
-        # validated directly, BEFORE the write, so a bad definition
-        # fails the seed loudly instead of drifting in via CI sweep
-        # only. Token/attribution checks need the M2M syncs below and
-        # stay with the sweep (``validate_map_styles``).
-        styl_ignored = variant.get(
-            "styl_ignored_rules", parent.get("styl_ignored_rules")
+        styl_ignored = (
+            None
+            if source.kind == _BOUND
+            else variant.get("styl_ignored_rules", parent.get("styl_ignored_rules"))
         )
-        if style_source["style"] is not None:
-            if profile == MapLayer.Profile.subset:
-                validate_subset_style(style_source["style"])
-            if not version:
-                msg = f"{slug} [{spec}/{profile}]: inline styles need a rules version"
-                raise CommandError(msg)
-            # styl: same graceful rules as ``clean()`` — an absent binary
-            # skips silently; a present binary's E-codes (minus this
-            # row's ignore list) fail the seed loudly.
-            styl_result = run_styl(
-                style_source["style"], ignored_rules=styl_ignored or ()
-            )
-            if styl_result is not None and styl_result.errors:
-                msg = f"{slug} [{spec}/{profile}]: styl: " + "; ".join(
-                    styl_result.errors
-                )
-                raise CommandError(msg)
 
-        defaults = {
+        existing = (
+            MapLayer.objects.filter(slug=slug, spec=spec, profile=profile)
+            .select_related("style_template", "slot", "coverage")
+            .first()
+        )
+        # with --force-styles a customized or detached row is written like
+        # any other; what it WAS decides what is reported
+        state = _ownership_state(existing, source, force)
+        reported_state = _ownership_state(existing, source, False)
+        stored_template = existing.style_template if existing is not None else None
+        if (
+            reported_state == _OWNED
+            and source.template is not None
+            and stored_template is not None
+            and (stored_template.slug, stored_template.profile) != source.template.key
+        ):
+            # re-bound by a curator to another template — an edit like any
+            # other (the fingerprint covers style and bindings, not the
+            # FK): reported as customized, and the seed does not take the
+            # row back without --force (``state`` is ``reclaimed`` then)
+            reported_state = _CUSTOMIZED
+            if state == _OWNED:
+                state = _CUSTOMIZED
+        style_written = state in _STYLE_WRITTEN
+
+        fields: dict[str, Any] = {
             "role": parent["role"],
             "name": parent["name"],
             "description": parent.get("description", ""),
@@ -1366,41 +2314,477 @@ class Command(BaseCommand):
             "is_default": variant.get("is_default", parent.get("is_default", False)),
             "min_zoom": variant.get("min_zoom", parent.get("min_zoom")),
             "max_zoom": variant.get("max_zoom", parent.get("max_zoom")),
-            "style": style_source["style"],
-            "style_url": style_source["style_url"],
             "profile": profile,
-            "version": version,
-            "styl_ignored_rules": styl_ignored,
             "config": parent.get("config"),
             "interaction": parent.get("interaction"),
             "coverage": coverage if parent.get("coverage") == "ch" else None,
             "fallback_min_zoom": parent.get("fallback_min_zoom"),
             "anchors": variant.get("anchors", parent.get("anchors")),
-            "legend": self._seed_legend(parent["slug"]),
+        }
+        style_fields: dict[str, Any] = {
+            "style": source.style if source.kind == _INLINE else None,
+            "style_url": source.style_url if source.kind == _EXTERNAL else None,
+            "style_bindings": None,
+            "version": version,
+            "styl_ignored_rules": styl_ignored,
         }
 
-        layer, was_created = MapLayer.objects.update_or_create(
-            slug=slug, spec=spec, profile=profile, defaults=defaults
-        )
-        changed = int(not was_created)  # update_or_create reports nothing finer
+        template = source.template if source.kind == _BOUND else None
+        bindings: dict[str, Any] | None = None
+        schema_problems: list[str] = []
+        reports: list[str] = []
+        if template is not None:
+            if profile != template.profile:
+                schema_problems.append(
+                    f"{label}: profile mismatch — the row is {profile!r} but binds "
+                    f"template {template.label}"
+                )
+            stored_bindings = (
+                existing.style_bindings
+                if existing is not None
+                and existing.style_template_id == template.existing_id
+                and isinstance(existing.style_bindings, dict)
+                else None
+            )
+            if not style_written:
+                # customized bindings, or a stored bound row the seed
+                # leaves alone: the stored values stay
+                bindings = stored_bindings
+            elif template.state == _CUSTOMIZED:
+                # The stored template is the admin's: write only the keys
+                # its schema declares, keep declared keys the stored row
+                # carries and the seed no longer provides; the gate fails
+                # on a key the stored template needs and nobody provides.
+                declared = binding.declared_binding_keys(template.schema)
+                bindings = {
+                    key: value
+                    for key, value in (source.bindings or {}).items()
+                    if key in declared
+                }
+                bindings.update(
+                    {
+                        key: value
+                        for key, value in (stored_bindings or {}).items()
+                        if key in declared and key not in bindings
+                    }
+                )
+            else:
+                bindings = dict(source.bindings or {})
+            style_fields["style_bindings"] = bindings or None
+            if state != _DETACHED and template.state == _CUSTOMIZED:
+                # every row that stays bound to a customized template is
+                # told the keys the stored template needs and the seed
+                # no longer provides (the gate fails on the unprovided ones)
+                reports = _template_key_gaps(
+                    label, template, set(source.bindings or {})
+                )
 
-        if parent.get("fallback"):
-            fallback = MapLayer.objects.filter(slug=parent["fallback"]).first()
+        writes = _diff(fields, existing)
+        if style_written:
+            writes.update(_diff(style_fields, existing))
+        # the template FK follows the style source whenever the style is
+        # written: set for a bound row (also when the template row itself
+        # is created in this run), cleared for an inline/external one
+        target_id = (
+            template.row.pk
+            if template is not None and template.row is not None
+            else None
+        )
+        template_fk_changes = style_written and (
+            (
+                template is not None
+                and (
+                    template.row is None
+                    or existing is None
+                    or existing.style_template_id != target_id
+                )
+            )
+            or (
+                template is None
+                and existing is not None
+                and existing.style_template_id is not None
+            )
+        )
+        if style_written:
+            digest = binding.content_digest(
+                {"style": style_fields["style"], "bindings": bindings or None}
+            )
+            if existing is None or existing.seed_digest != digest:
+                writes["seed_digest"] = digest
+
+        # The document the row carries AFTER the run — what the
+        # parameter-token rule reads: a parameter is linked only when that
+        # document references its token (and what the gate validates the
+        # links against). Written content is the seed's: an inline style,
+        # or the template the row will bind (the stored one of a customized
+        # template) bound with the planned bindings. Untouched content
+        # stays the row's own — an inline style or a detached row's
+        # document as stored; a bound row left untouched (customized
+        # bindings, or re-bound by a curator) keeps its stored bindings but
+        # serves its template AS IT IS AFTER THIS RUN: a template the run
+        # rewrites may reference a parameter the stored document does not
+        # yet (review SF2 — reading the stored document there failed the
+        # gate and left only --force-styles, which drops the curator's
+        # bindings).
+        bound_after = template is not None and state != _DETACHED
+        min_zoom, max_zoom = fields["min_zoom"], fields["max_zoom"]
+        token_document: Any
+        if style_written:
+            token_document = (
+                _bound_for_tokens(template, bindings, slug, min_zoom, max_zoom)
+                if template is not None
+                else source.style
+            )
+        elif existing is not None and stored_template is not None:
+            after = templates.get((stored_template.slug, stored_template.profile))
+            token_document = (
+                _bound_for_tokens(
+                    after, existing.style_bindings, slug, min_zoom, max_zoom
+                )
+                if after is not None
+                else _stored_document(existing)
+            )
+        else:
+            token_document = (
+                _stored_document(existing) if existing is not None else None
+            )
+        referenced = (
+            _referenced_parameters(token_document)
+            if isinstance(token_document, dict)
+            else set()
+        )
+        wanted = variant.get("parameters", parent.get("parameters", {}))
+        existing_links = _linked_parameter_slugs(existing)
+        parameter_slugs = {
+            slug_ for slug_ in existing_links if slug_ in wanted or slug_ in referenced
+        } | {slug_ for slug_ in wanted if slug_ in params and slug_ in referenced}
+        if bound_after:
+            # every parameter token the template of a bound row references
+            # is linked — the bound document must resolve it
+            parameter_slugs |= referenced & set(params)
+        plan = _LayerPlan(
+            variant=variant,
+            parent=parent,
+            slug=slug,
+            spec=spec,
+            profile=profile,
+            existing=existing,
+            source=source,
+            fields=fields,
+            style_fields=style_fields,
+            state=state,
+            writes=writes,
+            style_written=style_written,
+            template=template,
+            bindings=bindings,
+            reported_state=reported_state,
+            schema_problems=schema_problems,
+            reports=reports,
+            template_fk_changes=template_fk_changes,
+            wanted_parameters=wanted,
+            parameter_slugs=parameter_slugs,
+        )
+        report.note_layer(plan)
+        if plan.style_content_written:
+            report.style_writes += 1
+        return plan
+
+    def _apply_layer(
+        self,
+        plan: _LayerPlan,
+        params: dict[str, MapParameter],
+        orgs: dict[str, Organization],
+    ) -> tuple[int, int]:
+        """Write one layer plan and sync its links — ``(created,
+        updated)``, both 0 when nothing differed (no statement at all, so
+        the row's ``modified`` stays). Runs after the gate and after every
+        template was written."""
+        legend = self._seed_legend(plan.slug)
+        writes = dict(plan.writes)
+        existing = plan.existing
+        if plan.template_fk_changes:
+            # bound → the (just written) template row; inline/external
+            # again (a rollback) → cleared
+            template = plan.template
+            assert template is None or template.row is not None
+            writes["style_template"] = template.row if template is not None else None
+        if existing is None:
+            layer = MapLayer.objects.create(
+                # slug/spec are the lookup key (equal by construction on an
+                # existing row); profile rides ``fields``
+                slug=plan.slug,
+                spec=plan.spec,
+                **plan.fields,
+                **plan.style_fields,
+                style_template=writes.get("style_template"),
+                seed_digest=str(writes.get("seed_digest", "")),
+                legend=legend,
+            )
+            created, updated = 1, 0
+        else:
+            layer = existing
+            if existing.legend != legend:
+                writes["legend"] = legend
+            if writes:
+                _write_row(existing, writes)
+                created, updated = 0, 1
+            else:
+                created, updated = 0, 0
+
+        if plan.parent.get("fallback"):
+            fallback = MapLayer.objects.filter(slug=plan.parent["fallback"]).first()
             if fallback and layer.fallback != fallback:
                 layer.fallback = fallback
                 layer.save(update_fields=["fallback"])
+        # Parameter precedence: a variant's own ``parameters`` replace the
+        # parent's list for that row — and a parameter is linked only when
+        # the row's stored document references its token (``_plan_layer``).
+        self._sync_parameters(
+            layer, plan.wanted_parameters, plan.parameter_slugs, params
+        )
+        self._sync_categories(layer, plan.parent)
+        self._sync_attributions(layer, plan.parent, orgs)
+        self._sync_presence_layers(layer, plan.variant, plan.parent)
+        return created, updated
 
-        # Parameter precedence: a variant's own ``parameters`` replace
-        # the parent's list for that row (the parent list stays the
-        # default for variants without one) — subset twins drop inert
-        # knobs the trimmed document never references.
-        wanted_parameters = variant.get("parameters", parent.get("parameters", {}))
-        self._sync_parameters(layer, wanted_parameters, params)
-        self._sync_categories(layer, parent)
-        self._sync_attributions(layer, parent, orgs)
-        self._sync_presence_layers(layer, variant, parent)
+    def _seed_layer(
+        self,
+        variant: dict[str, Any],
+        parent: dict[str, Any],
+        slots: dict[str, MapSlot],
+        params: dict[str, MapParameter],
+        orgs: dict[str, Organization],
+        coverage: MapCoverage,
+        templates: dict[tuple[str, str], _TemplatePlan] | None = None,
+        *,
+        force: bool = False,
+    ) -> tuple[int, int]:
+        """Plan, gate and write ONE row — the seed gate on a single
+        definition (subset walker, rules version, styl, and for a bound
+        row the template × binding document). A bound definition needs
+        the seed's templates, which ``handle`` seeds first; a direct call
+        plans them itself and requires them to exist."""
+        if templates is None:
+            templates = {plan.key: plan for plan in self._plan_templates(False)}
+        plan = self._plan_layer(
+            variant, parent, slots, params, coverage, templates, force, _SeedReport()
+        )
+        if plan.template is not None and plan.template.row is None:
+            msg = (
+                f"{plan.label}: binds style template {plan.template.label}, which "
+                "does not exist yet — map_seed seeds its templates before the layers"
+            )
+            raise CommandError(msg)
+        self._gate([], [plan])
+        return self._apply_layer(plan, params, orgs)
 
-        return int(was_created), changed
+    # ── The gate: every style document about to be written ────────────
+
+    def _gate(
+        self, template_plans: list[_TemplatePlan], layer_plans: list[_LayerPlan]
+    ) -> None:
+        """TWO-PHASE validation (D9): every template definition and every
+        template × binding document about to be written — plus every
+        inline document about to be written — passes the profile's stack
+        (structure, schema, parameter tokens, subset walker, styl, rules
+        version) BEFORE the first style write. Raises ``CommandError``
+        naming every problem; nothing style-related has been written."""
+        problems: list[str] = []
+        for template in template_plans:
+            problems.extend(self._template_problems(template))
+        covered: set[int] = set()
+        # the links the run plans for every stored row it defines
+        planned_links: dict[int, set[str]] = {
+            plan.existing.pk: plan.parameter_slugs
+            for plan in layer_plans
+            if plan.existing is not None
+        }
+        for template in template_plans:
+            document_written = template.document_written
+            subjects = [
+                plan
+                for plan in layer_plans
+                if plan.template is template
+                and plan.state != _DETACHED
+                and plan.bindings is not None
+            ]
+            for plan in subjects:
+                problems.extend(plan.schema_problems)
+                if plan.existing is not None:
+                    covered.add(plan.existing.pk)
+                if plan.style_written or document_written:
+                    problems.extend(
+                        self._bound_problems(
+                            plan.label,
+                            template,
+                            plan.bindings or {},
+                            plan.slug,
+                            plan.fields["min_zoom"],
+                            plan.fields["max_zoom"],
+                            plan.parameter_slugs,
+                        )
+                    )
+            if document_written and template.existing is not None:
+                # rows bound to the stored template that the seed does not
+                # define (curator rows): a template rewrite must not break
+                # them either — the seed never edits their links, so a new
+                # parameter token is the curator's to link (or the row's
+                # to detach) before the run. A seed row a curator re-bound
+                # here is checked against the links the run plans for it.
+                others = template.existing.bound_layers.all()
+                for row in others.exclude(pk__in=covered):
+                    planned = planned_links.get(row.pk)
+                    row_problems = self._bound_problems(
+                        f"{row.slug} [{row.spec}/{row.profile}]",
+                        template,
+                        row.style_bindings or {},
+                        row.slug,
+                        row.min_zoom,
+                        row.max_zoom,
+                        planned
+                        if planned is not None
+                        else _linked_parameter_slugs(row),
+                    )
+                    problems.extend(
+                        row_problems
+                        if planned is not None
+                        else [_with_curator_remedy(m) for m in row_problems]
+                    )
+            if not subjects and document_written:
+                problems.extend(self._template_defaults_problems(template))
+        for plan in layer_plans:
+            if (
+                plan.source.kind == _INLINE
+                and plan.style_written
+                and (plan.existing is None or "style" in plan.writes)
+            ):
+                problems.extend(self._inline_problems(plan))
+        if problems:
+            raise CommandError(
+                "seed gate failed — nothing style-related was written:\n  - "
+                + "\n  - ".join(problems)
+            )
+
+    def _template_problems(self, template: _TemplatePlan) -> list[str]:
+        """Shape of a template definition about to be written: schema,
+        declared keys, document shape, rules version."""
+        if template.state == _CUSTOMIZED:
+            return []  # the stored row was validated at its save
+        label = f"template {template.label}"
+        problems: list[str] = [
+            f"{label}: {message}" for message in binding.schema_errors(template.schema)
+        ]
+        if not isinstance(template.document, dict):
+            return [*problems, f"{label}: the document must be a JSON object"]
+        undeclared = sorted(
+            binding.binding_tokens(template.document)
+            - binding.BUILTIN_BINDING_KEYS
+            - binding.declared_binding_keys(template.schema)
+        )
+        if undeclared:
+            problems.append(
+                f"{label}: undeclared binding key(s) "
+                + ", ".join("{{layer." + key + "}}" for key in undeclared)
+            )
+        version = str(template.fields["version"])
+        if not version:
+            problems.append(f"{label}: templates need a rules version")
+        elif not VERSION_RE.match(version):
+            problems.append(f"{label}: malformed rules version {version!r}")
+        return problems
+
+    def _template_defaults_problems(self, template: _TemplatePlan) -> list[str]:
+        """A template no seed row binds: bound with the schema defaults it
+        must still be a valid document (skipped with a notice when a
+        required key has no default — the seed's rows re-validate)."""
+        try:
+            bound = binding.bind_style(
+                template.document,
+                binding.effective_values(
+                    template.schema,
+                    None,
+                    binding.builtin_binding_values(template.key[0], 0.0, 24.0),
+                ),
+            )
+        except binding.MissingBindingError:
+            self.stdout.write(
+                f"  ℹ template {template.label}: no seed row binds it and a "
+                "required key has no default — defaults-only validation skipped"
+            )
+            return []
+        except binding.BindingError as exc:
+            return [f"template {template.label}: {exc}"]
+        return [
+            f"template {template.label}: {message}"
+            for message in _document_problems(
+                bound,
+                profile=template.profile,
+                styl_ignored=template.styl_ignored,
+                parameter_slugs=None,
+            )
+        ]
+
+    def _bound_problems(
+        self,
+        label: str,
+        template: _TemplatePlan,
+        bindings: dict[str, Any],
+        slug: str,
+        min_zoom: float | None,
+        max_zoom: float | None,
+        parameter_slugs: set[str],
+    ) -> list[str]:
+        """One template × binding document: the schema checks, the
+        forwarded-params rule on ``tile_extra_params``, the bound document
+        through the profile's stack — every message names the row and the
+        template (``row ← template``)."""
+        label = f"{label} ← {template.label}"
+        problems: list[str] = [
+            f"{label}: {message}"
+            for message in binding.binding_schema_errors(template.schema, bindings)
+        ]
+        values = binding.effective_values(
+            template.schema,
+            bindings,
+            binding.builtin_binding_values(slug, min_zoom, max_zoom),
+        )
+        if "tile_extra_params" in binding.declared_binding_keys(template.schema):
+            problem = lib.tile_extra_params_problem(values.get("tile_extra_params"))
+            if problem is not None:
+                problems.append(f"{label}: tile_extra_params {problem}")
+        try:
+            bound = binding.bind_style(template.document, values)
+        except binding.BindingError as exc:
+            problems.append(f"{label}: cannot be bound: {exc}")
+        else:
+            problems.extend(
+                f"{label}: {message}"
+                for message in _document_problems(
+                    bound,
+                    profile=template.profile,
+                    styl_ignored=template.styl_ignored,
+                    parameter_slugs=parameter_slugs,
+                )
+            )
+        return problems
+
+    def _inline_problems(self, plan: _LayerPlan) -> list[str]:
+        """An inline document about to be written — today's seed gate:
+        rules version, subset walker (``profile=subset``), styl."""
+        if not plan.style_fields["version"]:
+            return [f"{plan.label}: inline styles need a rules version"]
+        style = plan.style_fields["style"]
+        if style is None:
+            return []
+        return [
+            f"{plan.label}: {message}"
+            for message in _document_problems(
+                style,
+                profile=plan.profile,
+                styl_ignored=_ignored_list(plan.style_fields["styl_ignored_rules"]),
+                parameter_slugs=None,
+            )
+        ]
 
     def _sync_presence_layers(
         self,
@@ -1440,10 +2824,13 @@ class Command(BaseCommand):
         legend = (
             legend.legend if legend and legend.legend else MapLegend.objects.create()
         )
-        MapLegend.objects.filter(pk=legend.pk).update(
-            title=definition.get("title", ""),
-            description=definition.get("description", ""),
-        )
+        if legend.title != definition.get(
+            "title", ""
+        ) or legend.description != definition.get("description", ""):
+            MapLegend.objects.filter(pk=legend.pk).update(
+                title=definition.get("title", ""),
+                description=definition.get("description", ""),
+            )
 
         wanted_sections = definition.get("sections", [])
         existing_section_ids = set()
@@ -1507,34 +2894,48 @@ class Command(BaseCommand):
         import hashlib
 
         identifier = hashlib.sha256(url.encode()).hexdigest()[:10]
-        link, _ = ExternalLink.objects.update_or_create(
-            url=url,
-            defaults={"identifier": identifier, "label": name},
+        # only a changed link is saved — ``ExternalLink.save()`` re-runs the
+        # URL health check (an HTTP HEAD) on every call
+        return _upsert(
+            ExternalLink.objects,
+            {"url": url},
+            {"identifier": identifier, "label": name},
         )
-        return link
 
     def _sync_parameters(
         self,
         layer: MapLayer,
         wanted: dict[str, Any],
+        parameter_slugs: set[str],
         params: dict[str, MapParameter],
     ) -> None:
-        """Sync the layer's parameter links to ``wanted`` (already
-        variant-resolved — see ``_seed_layer``)."""
-        wanted_slugs = set(wanted)
+        """Bring the layer's parameter links to ``parameter_slugs`` — the
+        planned set (token rule, ``_plan_layer``): a wanted parameter is
+        linked only when the row's stored document references its token,
+        and a link whose token the stored document references is never
+        removed (the old sync deleted every link outside the seed list,
+        which would strip a working control from a customized row that
+        does use it)."""
         existing = {
             link.parameter.slug: link
-            for link in MapLayerParameter.objects.filter(layer=layer)
+            for link in MapLayerParameter.objects.filter(layer=layer).select_related(
+                "parameter"
+            )
         }
-        for param_slug in wanted_slugs - set(existing):
-            if param_slug in params:
-                MapLayerParameter.objects.create(
-                    layer=layer,
-                    parameter=params[param_slug],
-                    default_override=wanted[param_slug],
-                )
+        for param_slug in sorted(parameter_slugs - set(existing)):
+            parameter = (
+                params.get(param_slug)
+                or MapParameter.objects.filter(slug=param_slug).first()
+            )
+            if parameter is None:
+                continue
+            MapLayerParameter.objects.create(
+                layer=layer,
+                parameter=parameter,
+                default_override=wanted.get(param_slug),
+            )
         for param_slug, link in existing.items():
-            if param_slug not in wanted_slugs:
+            if param_slug not in parameter_slugs:
                 link.delete()
 
     def _sync_categories(self, layer: MapLayer, parent: dict[str, Any]) -> None:

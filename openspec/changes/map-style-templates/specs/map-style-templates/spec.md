@@ -445,7 +445,8 @@ of scope of this change.
 ### Requirement: Seed ownership by content fingerprint
 
 `map_seed` SHALL record a `seed_digest` — the SHA-256 over the canonical JSON
-of what it wrote — on every template row it defines (over `document`; a
+of what it wrote — on every template row it defines (over its `document` and
+`bindings_schema`, so a schema-only edit counts as a customization; a
 customized template is left untouched as a whole row: document, schema,
 `version`, ignore list) and on every layer row it defines (over the row's
 seeded style content: inline `style` and `style_bindings`). On a re-run the
