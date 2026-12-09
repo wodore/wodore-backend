@@ -57,7 +57,10 @@ postgres:
       # Schema and table/view name
       schema: public
       table: huts_for_tiles
-      id_columns: slug
+      # No `id_column` here: MVT feature ids must be integers and the view
+      # has no integer key (`slug` is text). Clients key features by the
+      # `slug` property (`promoteId`), so none is needed. (`id_columns` is
+      # not a per-source key - Martin ignored it with a warning.)
 
       # Geometry column (PostGIS)
       geometry_column: location
@@ -172,7 +175,6 @@ postgres:
       # Schema and function name
       schema: public
       function: get_geoplaces_for_tiles
-      id_columns: slug
 
       # MLT (MapLibre Tile) v1 like huts/availability: serve-time
       # MVT→MLT conversion on the explicit .mlt URL space (the
@@ -346,9 +348,12 @@ fonts:
     - ${MARTIN_SYNC_MOUNT:-/martin_sync}/fonts
 
 sprites:
-  # Size of the sprite cache (in MB).
-  # Defaults to cache_size_mb / 8
-  cache_size_mb: 64
+  # Size of the sprite cache (in MB). The nested `cache.size_mb` is the
+  # spelling Martin 1.16 and 2.x both accept; the flat `cache_size_mb`
+  # was removed in 2.0 (ignored there - the cache fell back to its
+  # default split of the global `cache.size_mb`).
+  cache:
+    size_mb: 64
 
   paths:
     # - ${MARTIN_SYNC_MOUNT:-/martin_sync}/sprites/CATEGORY1
