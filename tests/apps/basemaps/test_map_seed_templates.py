@@ -550,6 +550,54 @@ class TestImportanceGate:
             ("&importance_threshold=65&cluster_ref_zoom=8", None),
             ("&cluster_radius_m=5000.5", None),
             ("&cluster_radius_m=abc", "cluster_radius_m='abc' is not a number"),
+            # confirmation review: what the tile function SURVIVES — the
+            # ``::int`` casts are PostgreSQL int4 …
+            ("&importance_threshold=2147483647", None),
+            ("&importance_threshold=-2147483648", None),
+            (
+                "&importance_threshold=2147483648",
+                (
+                    "importance_threshold='2147483648' is outside the PostgreSQL "
+                    "integer range -2147483648–2147483647"
+                ),
+            ),
+            (
+                "&importance_threshold=99999999999",
+                (
+                    "importance_threshold='99999999999' is outside the PostgreSQL "
+                    "integer range"
+                ),
+            ),
+            # … the zooms stay zooms (the grid formula's ``power(2.0, …)``
+            # overflows and its int4 exponent goes out of range otherwise) …
+            ("&cluster_ref_zoom=24", None),
+            (
+                "&cluster_ref_zoom=25",
+                "cluster_ref_zoom='25' is outside the zoom range 0–24",
+            ),
+            (
+                "&cluster_ref_zoom=2000000000",
+                "cluster_ref_zoom='2000000000' is outside the zoom range 0–24",
+            ),
+            ("&cluster_ref_zoom=-1", "cluster_ref_zoom='-1' is outside the zoom range"),
+            # … and the radius is a finite length on Earth (``float()``
+            # turns ``1e400`` into infinity; PostgreSQL accepts ``NaN``)
+            ("&cluster_radius_m=40000000", None),
+            ("&cluster_radius_m=0", None),
+            (
+                "&cluster_radius_m=40000001",
+                "cluster_radius_m='40000001' is outside 0–40,000,000",
+            ),
+            ("&cluster_radius_m=-5", "cluster_radius_m='-5' is outside 0–40,000,000"),
+            (
+                "&cluster_radius_m=1e400",
+                "cluster_radius_m='1e400' is outside 0–40,000,000",
+            ),
+            ("&cluster_radius_m=NaN", "cluster_radius_m='NaN' is not a number"),
+            (
+                "&cluster_radius_m=Infinity",
+                "cluster_radius_m='Infinity' is not a number",
+            ),
             # … and no parameter twice (review round 3, nit 1)
             (
                 "&importance_threshold=60&importance_threshold=70",
@@ -559,6 +607,85 @@ class TestImportanceGate:
     )
     def test_tile_extra_params_rule(self, value: Any, problem: str | None) -> None:
         found = lib.tile_extra_params_problem(value)
+        assert (found is None) == (problem is None)
+        if problem is not None:
+            assert problem in (found or "")
+
+    @pytest.mark.parametrize(
+        ("name", "raw", "problem"),
+        [
+            # int4: what the tile function's ``::int`` accepts, no more
+            ("importance_threshold", "2147483647", None),
+            ("importance_threshold", "-2147483648", None),
+            (
+                "importance_threshold",
+                "2147483648",
+                (
+                    "importance_threshold='2147483648' is outside the PostgreSQL "
+                    "integer range -2147483648–2147483647 — the tile function casts "
+                    "importance_threshold ::int and fails every tile of the overlay "
+                    "on an overflow"
+                ),
+            ),
+            (
+                "importance_threshold",
+                "-2147483649",
+                "is outside the PostgreSQL integer range",
+            ),
+            # zooms: inside int4, but the grid formula computes
+            # ``power(2.0, cluster_ref_zoom - z)`` (an overflow in the
+            # billions) and an int4 exponent (out of range at the bottom)
+            ("cluster_ref_zoom", "0", None),
+            ("cluster_ref_zoom", "24", None),
+            (
+                "cluster_ref_zoom",
+                "2000000000",
+                (
+                    "cluster_ref_zoom='2000000000' is outside the zoom range 0–24 — "
+                    "cluster_ref_zoom is a zoom, and the tile function's grid formula "
+                    "overflows on any other value"
+                ),
+            ),
+            ("cluster_ref_zoom", "-2147483648", "is outside the zoom range 0–24"),
+            # its own binding's schema range (0–18) — unreachable through the
+            # URL suffix (the template carries it), checked here directly
+            ("cluster_max_zoom", "18", None),
+            (
+                "cluster_max_zoom",
+                "19",
+                "cluster_max_zoom='19' is outside the zoom range 0–18",
+            ),
+            # the radius: a finite length on Earth, in metres
+            ("cluster_radius_m", "5000.5", None),
+            ("cluster_radius_m", "40000000", None),
+            (
+                "cluster_radius_m",
+                "40000001",
+                (
+                    "cluster_radius_m='40000001' is outside 0–40,000,000 — a cluster "
+                    "radius is a finite length on Earth, in metres"
+                ),
+            ),
+            ("cluster_radius_m", "-1", "cluster_radius_m='-1' is outside 0–40,000,000"),
+            (
+                "cluster_radius_m",
+                "1e400",
+                "cluster_radius_m='1e400' is outside 0–40,000,000",
+            ),
+            ("cluster_radius_m", "NaN", "cluster_radius_m='NaN' is not a number"),
+        ],
+    )
+    def test_cluster_param_value_ranges(
+        self, name: str, raw: str, problem: str | None
+    ) -> None:
+        """Confirmation review (integer range): every forwarded cluster
+        parameter is bounded to what the tile function survives — checked
+        per parameter, since the URL rule rejects ``cluster_max_zoom``
+        (carried by the template) before it reaches the value."""
+        assert lib.INT4_MIN == -(2**31) and lib.INT4_MAX == 2**31 - 1
+        assert lib.CLUSTER_RADIUS_M_MAX == 40_000_000
+        assert set(lib.ZOOM_CLUSTER_PARAMS) == {"cluster_max_zoom", "cluster_ref_zoom"}
+        found = lib._cluster_param_value_problem(name, raw)
         assert (found is None) == (problem is None)
         if problem is not None:
             assert problem in (found or "")
@@ -1066,6 +1193,25 @@ class TestReservedPrefixCheck:
 
 # ── Digest-only writes (spec: no `modified` move) ──────────────────────
 
+#: The SET clause of a digest-only UPDATE (its one parameter is inlined
+#: by the ``pgtrigger.ignore`` wrapper).
+_DIGEST_ONLY_CLAUSE = re.compile(r'"seed_digest" = \'[0-9a-f]{16}\'')
+
+
+def _style_statements(queries: list[dict[str, str]]) -> list[str]:
+    """The SQL of every INSERT/UPDATE on the two style-owning tables, in
+    statement order (the tables are not told apart — :func:`_style_writes`
+    pairs each with its verb and SET clause)."""
+    found: list[str] = []
+    for query in queries:
+        sql = query["sql"]
+        if 'basemaps_maplayer"' not in sql and "basemaps_mapstyletemplate" not in sql:
+            continue
+        upper = sql.upper()
+        if "INSERT " in upper or "UPDATE " in upper:
+            found.append(sql)
+    return found
+
 
 def _style_writes(queries: list[dict[str, str]]) -> list[tuple[str, str]]:
     """``(verb, SET clause)`` of every INSERT/UPDATE on the two style-owning
@@ -1073,10 +1219,7 @@ def _style_writes(queries: list[dict[str, str]]) -> list[tuple[str, str]]:
     arrives prefixed (``SELECT set_config('pgtrigger.ignore', …); UPDATE
     …``), so the statement must not be required to START with UPDATE."""
     found: list[tuple[str, str]] = []
-    for query in queries:
-        sql = query["sql"]
-        if not ('basemaps_maplayer"' in sql or "basemaps_mapstyletemplate" in sql):
-            continue
+    for sql in _style_statements(queries):
         upper = sql.upper()
         if "UPDATE " in upper:
             found.append(("UPDATE", sql.split(" SET ", 1)[1].split(" WHERE ", 1)[0]))
@@ -1184,22 +1327,60 @@ class TestDigestOnlyWrites:
     ) -> None:
         """The exemption is exact: a write that changes anything else —
         here a non-style field on an otherwise digest-less row — is a
-        real update (the trigger fires, the tokens rotate)."""
+        real update (the trigger fires, the tokens rotate).
+
+        The template digests are blanked too (confirmation review, test
+        gap): the templates are written FIRST, each under
+        ``pgtrigger.ignore``, so the huts write that follows pins that the
+        ``upd_mod_*`` trigger is re-armed after an ignore block inside the
+        write transaction — a trigger left ignored would have kept
+        ``modified`` on the content write as well."""
         _seed()
         MapLayer.objects.update(seed_digest="")
+        MapStyleTemplate.objects.update(seed_digest="")
         _pre_date_modified(MapLayer, _LONG_AGO)
+        _pre_date_modified(MapStyleTemplate, _LONG_AGO)
         entry = _entry("huts")
         monkeypatched_name = "Huts, renamed in code"
         original = entry["name"]
         entry["name"] = monkeypatched_name
         try:
-            _seed()
+            with CaptureQueriesContext(connection) as queries:
+                _seed()
         finally:
             entry["name"] = original
-        huts = _row("huts")
-        assert huts.name == monkeypatched_name
-        assert huts.seed_digest != ""
-        assert huts.modified > _LONG_AGO  # the trigger fired
+        # statement order on the style-owning tables: the three digest-only
+        # template writes (the ignored trigger) …
+        statements = _style_statements(queries.captured_queries)
+        writes = _style_writes(queries.captured_queries)
+        assert len(statements) == len(writes)
+        template_writes = [
+            i for i, sql in enumerate(statements) if "basemaps_mapstyletemplate" in sql
+        ]
+        assert len(template_writes) == MapStyleTemplate.objects.count() == 3
+        assert all(
+            _DIGEST_ONLY_CLAUSE.fullmatch(writes[i][1]) for i in template_writes
+        ), writes
+        for template in MapStyleTemplate.objects.all():
+            assert template.seed_digest != ""  # recorded …
+            assert template.modified == _LONG_AGO  # … without moving `modified`
+        # … then the huts CONTENT writes (the entry and its subset variant
+        # both take the new name), and nothing but digest-only writes around
+        content = [
+            i
+            for i, (_verb, clause) in enumerate(writes)
+            if not _DIGEST_ONLY_CLAUSE.fullmatch(clause)
+        ]
+        assert len(content) == 2, writes
+        assert all(writes[i][0] == "UPDATE" for i in content)
+        assert all(writes[i][1].startswith('"name" = ') for i in content)
+        assert max(template_writes) < min(content)
+        huts_rows = MapLayer.objects.filter(slug="huts", name=monkeypatched_name)
+        assert huts_rows.count() == 2  # the rename was written, both rows …
+        assert all(row.seed_digest != "" for row in huts_rows)
+        assert all(
+            row.modified > _LONG_AGO for row in huts_rows
+        )  # … the trigger fired after the ignores
         assert _row("restaurant").modified == _LONG_AGO  # the others: digest-only
 
 
@@ -2350,6 +2531,109 @@ class TestOwnership:
         assert _snapshot() == before
         assert "0 customized, 0 detached, 0 reclaimed" in out
 
+    def test_a_row_moving_to_another_template_is_gated_against_the_new_one(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Confirmation review: ONE run that rewrites template A AND moves
+        a row from A to B. The gate fills ``covered`` per template, so
+        with A checked first the moving row — still bound to A in the
+        database — was validated against A's NEW schema with its STORED
+        bindings and failed on a key only A gained (safe: nothing was
+        written; wrong: nothing was the matter). Its plan now pre-covers
+        it: it is checked against the template it binds AFTER the run. A
+        curator row bound to A is still checked against A's new schema."""
+        _seed()
+        key = (lib.POI_OVERLAY_TEMPLATE, FULL)
+        (definition,) = [
+            item for item in STYLE_TEMPLATES if (item["slug"], item["profile"]) == key
+        ]
+        # B: today's template under a new slug — document AND schema,
+        # copied before A changes
+        monkeypatch.setattr(
+            map_seed,
+            "STYLE_TEMPLATES",
+            [
+                *STYLE_TEMPLATES,
+                {
+                    **definition,
+                    "slug": "poi-overlay-v2",
+                    "name": "POI overlays v2",
+                    "document": deepcopy(definition["document"]),
+                    "bindings_schema": deepcopy(definition["bindings_schema"]),
+                },
+            ],
+        )
+
+        def _with_tone(document: dict[str, Any]) -> dict[str, Any]:
+            return {**document, "name": document["name"] + " — {{layer.tone}}"}
+
+        # A: gains a required binding the document references
+        _patch_template(monkeypatch, FULL, _with_tone)
+        monkeypatch.setitem(
+            lib.STYLE_TEMPLATE_SCHEMAS[key],
+            "tone",
+            {"type": "string", "description": "Tint of the style's name"},
+        )
+        # the nine rows that stay on A bind it …
+        for group in GROUPS:
+            if group != "tourism":
+                monkeypatch.setitem(
+                    _entry(group),
+                    "style_bindings",
+                    {**lib.poi_bindings(group), "tone": "warm"},
+                )
+        # … tourism moves to B with its bindings as they are
+        monkeypatch.setitem(_entry("tourism"), "style_template", "poi-overlay-v2")
+        # a curator row bound to A: the knob of the day linked, the new
+        # key missing
+        curator = MapLayer.objects.create(
+            slug="curator-poi",
+            spec="medium",
+            profile=FULL,
+            role=MapLayer.Role.overlay,
+            style_template=_template(*key),
+            style_bindings=lib.poi_bindings("restaurant"),
+        )
+        MapLayerParameter.objects.create(
+            layer=curator,
+            parameter=MapParameter.objects.get(slug=lib.POI_ICON_SCALE_PARAM),
+        )
+
+        # strict for the curator row: the run fails naming it — and only it
+        with pytest.raises(CommandError) as excinfo:
+            _seed()
+        message = str(excinfo.value)
+        assert (
+            "curator-poi [medium/full] ← poi-overlay [full]: tone: required "
+            "binding missing (no default)" in message
+        )
+        assert "tourism [medium/full]" not in message
+        assert "{{layer.tone}}" not in json.dumps(_template(*key).document)
+        assert _row("tourism").style_template_id == _template(*key).pk
+
+        # the curator binds the key: the run goes through
+        MapLayer.objects.filter(pk=curator.pk).update(
+            style_bindings={**lib.poi_bindings("restaurant"), "tone": "warm"}
+        )
+        out = _seed()
+        tourism = _row("tourism")
+        assert tourism.style_template_id == _template("poi-overlay-v2", FULL).pk
+        assert tourism.style_bindings == lib.poi_bindings("tourism")
+        assert tourism.seed_state() == "seeded"
+        assert _served("tourism")["name"] == "tourism"
+        # the other nine follow the rewritten A, the curator row serves on
+        assert _row("restaurant").style_template_id == _template(*key).pk
+        assert _row("restaurant").style_bindings == {
+            **lib.poi_bindings("restaurant"),
+            "tone": "warm",
+        }
+        assert _served("restaurant")["name"] == "restaurant — warm"
+        curator_row = MapLayer.objects.get(pk=curator.pk)
+        assert curator_row.style_template_id == _template(*key).pk
+        assert "Style template created: poi-overlay-v2 [full]" in out
+        assert "Style template updated: poi-overlay [full]" in out
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
     def test_materialized_rows_are_bound_again_by_one_plain_seed_run(self) -> None:
         """Review round 3, S3: ``map_templates_materialize`` writes the
         INLINE-form fingerprint for every row whose content still matched
@@ -2366,7 +2650,7 @@ class TestOwnership:
         call_command("map_templates_materialize", stdout=out)
         assert "23 of 23 template-bound row(s) materialized" in out.getvalue()
         assert "22 row(s) keep a matching seed fingerprint" in out.getvalue()
-        assert "1 customized row(s) keep a stale one" in out.getvalue()
+        assert "1 customized row(s) keep a stale fingerprint" in out.getvalue()
         assert not MapLayer.objects.filter(style_template__isnull=False).exists()
         for group in GROUPS:
             for profile in (FULL, SUBSET):
@@ -2411,6 +2695,65 @@ class TestOwnership:
         assert _no_style_writes(queries.captured_queries) == []
         assert _snapshot() == before
         assert "0 customized, 0 detached, 0 reclaimed" in out
+
+    def test_digest_less_materialized_rows_are_claimed_not_read_as_detached(
+        self,
+    ) -> None:
+        """Confirmation review: ``map_templates_materialize`` reported every
+        row whose fingerprint did not match as "customized … read as
+        detached" — the rows that carried NO fingerprint among them, which
+        the seed CLAIMS on the roll-forward like a first run (design D7).
+        The report names the three outcomes separately now, each in the
+        seed's words — and the seed does what it says."""
+        _seed()
+        # never seeded by this image (or seeded before the fingerprints)
+        MapLayer.objects.filter(
+            slug="restaurant", spec="medium", profile=SUBSET
+        ).update(seed_digest="")
+        # edited since the last seed: a stale fingerprint
+        MapLayer.objects.filter(slug="tourism", profile=FULL).update(
+            style_bindings={**lib.poi_bindings("tourism"), "cluster_max_zoom": 8}
+        )
+        out = io.StringIO()
+        call_command("map_templates_materialize", stdout=out)
+        report = out.getvalue()
+        assert "23 of 23 template-bound row(s) materialized" in report
+        assert (
+            "21 row(s) keep a matching seed fingerprint — the next seed run binds "
+            "them again." in report
+        )
+        assert (
+            "1 digest-less row(s) keep no fingerprint — the next seed run claims "
+            "them like a first run: binds them again (one that differs from the "
+            "reference fixture is reported and left inline)." in report
+        )
+        assert (
+            "1 customized row(s) keep a stale fingerprint — the next seed run "
+            "leaves them untouched and reports them as detached (map_seed "
+            "--force-styles re-attaches)." in report
+        )
+        assert "read as detached then" not in report
+        assert _row("restaurant", SUBSET).seed_digest == ""  # nothing to record
+        assert _row("tourism").seed_state() == "customized"
+
+        # the roll-forward: claimed vs. detached, as announced
+        out = _seed()
+        restaurant = _row("restaurant", SUBSET)
+        assert restaurant.is_bound and restaurant.seed_state() == "seeded"
+        assert (
+            "restaurant [medium/subset]" not in out
+        )  # neither customized nor detached
+        assert not _row("tourism").is_bound  # customized before the rollback
+        assert "detached — left untouched: tourism [medium/full]" in out
+        assert "0 customized, 1 detached, 0 reclaimed" in out
+        # claimed: the digest-less row AND the 21 whose fingerprint followed
+        # the inline document (the converting run, as in the sibling test)
+        assert "22 claimed (no digest recorded)" in out
+        # the materialized subset document IS the reference
+        assert (
+            "POI reference check: 0 of 1 digest-less row(s) differ from the "
+            "reference fixture." in out
+        )
 
     def test_the_write_phase_is_one_transaction(
         self, monkeypatch: pytest.MonkeyPatch
@@ -2479,6 +2822,32 @@ class TestOwnership:
             ):
                 _seed()
             assert _snapshot() == before
+            # confirmation review: a value the cast overflows on (PostgreSQL
+            # int4), and a zoom the grid formula overflows on
+            for value, problem in (
+                (
+                    "&importance_threshold=99999999999",
+                    (
+                        "importance_threshold='99999999999' is outside the "
+                        "PostgreSQL integer range"
+                    ),
+                ),
+                (
+                    "&cluster_ref_zoom=2000000000",
+                    "cluster_ref_zoom='2000000000' is outside the zoom range 0–24",
+                ),
+            ):
+                entry["style_bindings"] = {
+                    **seed_bindings,
+                    "tile_extra_params": value,
+                }
+                with pytest.raises(
+                    CommandError,
+                    match=r"utilities \[medium/full\] ← poi-overlay \[full\]: "
+                    "tile_extra_params " + re.escape(problem),
+                ):
+                    _seed()
+                assert _snapshot() == before
         finally:
             entry["style_bindings"] = seed_bindings
 

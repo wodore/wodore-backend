@@ -361,6 +361,12 @@ class TestChangeForms:
         assert config["promote"] == [
             {"field": "id_document", "tab": "document", "label": "Document"}
         ]
+        # the variables panel treats ``integer`` keys like ``number`` — a
+        # numeric input, in whole steps (a zoom binding is not a text
+        # field). Preview-only script, pinned as the rendered text: there
+        # is no JS harness here.
+        assert 'v.type === "integer"' in html
+        assert 'input.step = isInteger ? "1" : "any";' in html
 
     def test_changelist_shows_bound_count_and_seed_state(self, client: Client) -> None:
         template, _rows = _family()

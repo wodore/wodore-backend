@@ -1555,8 +1555,10 @@ class MapStyleTemplate(TimeStampedModel):
         """Save-time validation (map-style-templates D9).
 
         * ``document`` is a JSON object; ``bindings_schema`` is well
-          formed (key grammar, no built-in declared, known types,
-          ``min``/``max`` on ``number`` only, defaults of their type, a
+          formed (key grammar, no built-in declared, known types
+          (``string``, ``number``, ``integer``, ``boolean``, ``json``),
+          ``min``/``max`` on the numeric types ``number`` and ``integer``
+          only, defaults of their type, a
           ``tile_extra_params`` default naming forwarded cluster
           parameters only) and DECLARES every non-built-in token the
           document uses.

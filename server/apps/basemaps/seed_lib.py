@@ -1596,6 +1596,31 @@ FORWARDABLE_CLUSTER_PARAMS: frozenset[str] = frozenset(
 #: carries it (review round 3, S5).
 FLOAT_CLUSTER_PARAMS: frozenset[str] = frozenset({"cluster_radius_m"})
 
+#: PostgreSQL ``int4`` — what the tile function's ``::int`` casts accept.
+#: A value outside it overflows the cast (``importance_threshold=
+#: 99999999999`` used to pass every gate) and fails every tile of the
+#: overlay that carries it.
+INT4_MIN: int = -(2**31)
+INT4_MAX: int = 2**31 - 1
+
+#: The forwarded parameters that are ZOOMS, and the zoom range each one
+#: takes: ``cluster_max_zoom`` the range of its own binding's schema,
+#: ``cluster_ref_zoom`` (the radius formula's reference zoom) that of a
+#: tile zoom. Inside int4 these still broke the clustered tiles — the
+#: grid size is ``cluster_radius_m * power(2.0, cluster_ref_zoom - z)``
+#: (``power`` overflows on an exponent in the billions), and the exponent
+#: is an int4 difference (out of range at the lower edge).
+ZOOM_CLUSTER_PARAMS: dict[str, tuple[int, int]] = {
+    "cluster_max_zoom": (0, 18),
+    "cluster_ref_zoom": (0, 24),
+}
+
+#: ``cluster_radius_m`` is a length on Earth (metres at the reference
+#: zoom, the grid size scales with ``2^(ref zoom - z)``): a radius beyond
+#: the planet's circumference (~40,000 km) is never a cluster radius. The
+#: ``::float`` cast accepts far more — and ``NaN``/``Infinity``.
+CLUSTER_RADIUS_M_MAX: float = 40_000_000.0
+
 #: Query-parameter names :data:`POI_TILE_URL_TEMPLATE` already carries —
 #: PARSED from it, never matched as a substring (review round 3, nit 1):
 #: ``name in POI_TILE_URL_TEMPLATE`` also matched a name that is part of
@@ -1638,16 +1663,44 @@ POI_IMPORTANCE_GATE_FILTER: list[Any] = [
 def _cluster_param_value_problem(name: str, raw: str) -> str | None:
     """Why ``name=raw`` cannot reach the tile function (``None`` = it can):
     the value must be what the function casts it to — an integer for
-    every forwarded parameter but ``cluster_radius_m`` (a float)."""
+    every forwarded parameter but ``cluster_radius_m`` (a float) — and
+    inside the range the function survives: int4 for the integers, a
+    zoom for the zooms (:data:`ZOOM_CLUSTER_PARAMS`), a finite length on
+    Earth for the radius (:data:`CLUSTER_RADIUS_M_MAX`)."""
     is_float = name in FLOAT_CLUSTER_PARAMS
     pattern = _FLOAT_PARAM_RE if is_float else _INTEGER_PARAM_RE
-    if pattern.fullmatch(raw) is not None:
+    if pattern.fullmatch(raw) is None:
+        return (
+            f"{name}={raw!r} is not {'a number' if is_float else 'an integer'} — the "
+            f"tile function casts {name} to {'a float' if is_float else 'an integer'} "
+            "and fails every tile of the overlay on a value it cannot cast"
+        )
+    if is_float:
+        # NaN fails every comparison, so the range rejects it too
+        radius = float(raw)
+        if not 0 <= radius <= CLUSTER_RADIUS_M_MAX:
+            return (
+                f"{name}={raw!r} is outside 0–{CLUSTER_RADIUS_M_MAX:,.0f} — a cluster "
+                "radius is a finite length on Earth, in metres"
+            )
         return None
-    return (
-        f"{name}={raw!r} is not {'a number' if is_float else 'an integer'} — the "
-        f"tile function casts {name} to {'a float' if is_float else 'an integer'} "
-        "and fails every tile of the overlay on a value it cannot cast"
-    )
+    value = int(raw)
+    zoom_range = ZOOM_CLUSTER_PARAMS.get(name)
+    if zoom_range is not None:
+        if not zoom_range[0] <= value <= zoom_range[1]:
+            return (
+                f"{name}={raw!r} is outside the zoom range {zoom_range[0]}–"
+                f"{zoom_range[1]} — {name} is a zoom, and the tile function's "
+                "grid formula overflows on any other value"
+            )
+        return None
+    if not INT4_MIN <= value <= INT4_MAX:
+        return (
+            f"{name}={raw!r} is outside the PostgreSQL integer range "
+            f"{INT4_MIN}–{INT4_MAX} — the tile function casts {name} ::int and "
+            "fails every tile of the overlay on an overflow"
+        )
+    return None
 
 
 def tile_extra_params_problem(value: object) -> str | None:
@@ -1663,12 +1716,16 @@ def tile_extra_params_problem(value: object) -> str | None:
       (:data:`POI_TILE_URL_TEMPLATE_PARAMS`, parsed — ``cluster_max_zoom``
       has its own binding; a second occurrence would be ambiguous),
     * is set at most once (a repeated parameter is ambiguous too), and
-    * has a value the tile function can cast: an integer, except
-      ``cluster_radius_m`` (a float) — ``get_geoplaces_for_tiles`` casts
-      ``importance_threshold``, ``cluster_max_zoom`` and ``cluster_ref_zoom``
-      ``::int``, and a value that fails the cast fails every tile of the
-      overlay (review round 3, S5; the binding type ``integer`` guards
-      the bindings themselves, this guards the URL suffix).
+    * has a value the tile function can cast AND compute with: an
+      integer inside PostgreSQL's int4 range, except ``cluster_radius_m``
+      (a finite float inside :data:`CLUSTER_RADIUS_M_MAX`) —
+      ``get_geoplaces_for_tiles`` casts ``importance_threshold``,
+      ``cluster_max_zoom`` and ``cluster_ref_zoom`` ``::int`` and
+      computes the grid from the two zooms, and a value that overflows
+      either fails every tile of the overlay (review round 3, S5; the
+      binding type ``integer`` guards the bindings themselves, this
+      guards the URL suffix — the zooms additionally inside
+      :data:`ZOOM_CLUSTER_PARAMS`).
 
     The returned message names the offending parameter; ``MapLayer.clean()``,
     ``MapStyleTemplate.clean()`` (the schema default) and the seed gate
@@ -2345,8 +2402,10 @@ _TILE_EXTRA_PARAMS_DESCRIPTION = (
     "importance_threshold, cluster_max_zoom, cluster_radius_m, "
     "cluster_ref_zoom (cluster_low_zoom_offset would desync a clicked "
     "cluster's members until the frontend forwards it); the seed rejects any "
-    "other parameter. Choose thresholds per group against the real importance "
-    "distribution. Empty = off."
+    "other parameter, and any value the tile function cannot take (an "
+    "importance_threshold outside PostgreSQL's integer range, a zoom "
+    "outside 0–24, a radius beyond the planet). Choose thresholds per group "
+    "against the real importance distribution. Empty = off."
 )
 _RAW_FILTER_DESCRIPTION = (
     "Filter of the raw-icon layer (today: raw places only, count == 1) — the "

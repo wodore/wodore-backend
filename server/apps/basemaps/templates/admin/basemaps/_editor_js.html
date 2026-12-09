@@ -872,9 +872,12 @@ const initEditor = function() {
         };
         if (mode === "template") {
           const input = document.createElement("input");
-          const isNumber = v.type === "number";
+          // `integer` is numeric like `number` (whole steps only): a zoom
+          // binding must not get a text input
+          const isInteger = v.type === "integer";
+          const isNumber = isInteger || v.type === "number";
           input.type = isNumber ? "number" : "text";
-          if (isNumber) { input.step = "any"; }
+          if (isNumber) { input.step = isInteger ? "1" : "any"; }
           input.value = bindingOverrides[v.key] !== undefined ? showVal(bindingOverrides[v.key]) : showVal(v.value);
           if (!v.provided) { input.classList.add("wd-missing"); input.placeholder = "missing"; }
           input.addEventListener("input", function() {

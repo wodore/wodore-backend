@@ -58,7 +58,7 @@ import hashlib
 import json
 from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from .validation import (
     BINDING_KEY_RE,
@@ -870,13 +870,34 @@ class MaterializedRow:
     #: The binder error that stopped the row — it was left UNTOUCHED
     #: (still bound); ``None`` on success.
     error: str | None
-    #: True when the row's fingerprint still described its bound content
-    #: and now describes the inline document it received (the next seed
-    #: run reads it as untouched and binds it again). False for a row
-    #: that was customized before the rollback: it keeps its stale
-    #: fingerprint and reads as *detached* on a roll-forward, which then
-    #: needs ``--force-styles``.
-    seeded: bool = False
+    #: What the row's fingerprint means for a ROLL-FORWARD (the next seed
+    #: run of this image) — read BEFORE the row changed, so it holds for
+    #: a row that was left bound too:
+    #:
+    #: * ``"matching"`` — the fingerprint still described the bound
+    #:   content and now describes the inline document the row received:
+    #:   the row reads as untouched since the last seed and is bound again;
+    #: * ``"none"`` — the row carried no fingerprint (never seeded by this
+    #:   image, or seeded before the fingerprints existed) and still carries
+    #:   none: the roll-forward CLAIMS it like a first run — binds it again,
+    #:   and merely reports a row that differs from the reference fixture
+    #:   (design D7) — it never reads as detached;
+    #: * ``"stale"`` — customized before the rollback: the digest no longer
+    #:   described the bound content and is kept as it was, so the next run
+    #:   reads the row as DETACHED and leaves it inline (``--force-styles``
+    #:   re-attaches it).
+    fingerprint: Literal["matching", "none", "stale"]
+
+
+def _fingerprint_state(layer: Any) -> Literal["matching", "none", "stale"]:
+    """``MaterializedRow.fingerprint`` of a bound row as it is stored."""
+    if not layer.seed_digest:
+        return "none"
+    return (
+        "matching"
+        if content_digest(row_seeded_content(layer)) == layer.seed_digest
+        else "stale"
+    )
 
 
 def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
@@ -902,16 +923,19 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
     its digest was customized before the rollback: it keeps that stale
     fingerprint on purpose (the digest mismatch is what keeps a
     customized, now inline row from being re-bound behind the owner's
-    back — ``--force-styles`` reclaims it). The previous image's
-    ``map_seed`` (rollback step 3) rewrites every style without touching
-    the digest, which is why a roll-forward AFTER that step needs
-    ``--force-styles`` for every row (design D8).
+    back — ``--force-styles`` reclaims it). A row that carried no
+    fingerprint keeps none: the roll-forward claims it like a first run
+    (design D7). The previous image's ``map_seed`` (rollback step 3)
+    rewrites every style without touching the digest, which is why a
+    roll-forward AFTER that step needs ``--force-styles`` for every row
+    (design D8).
 
-    One entry per bound row, in pk order. A row whose document cannot be
-    bound is reported (``error``) and left untouched — the migration
-    aborts on any failure, the command materializes the rest and exits
-    nonzero. ``modified`` moves with the write (the row's trigger): the
-    style source kind changed, so the row's tokens rotate.
+    One entry per bound row, in pk order, each with what its fingerprint
+    means for the roll-forward (:class:`MaterializedRow`). A row whose
+    document cannot be bound is reported (``error``) and left untouched
+    — the migration aborts on any failure, the command materializes the
+    rest and exits nonzero. ``modified`` moves with the write (the row's
+    trigger): the style source kind changed, so the row's tokens rotate.
     """
     rows: list[MaterializedRow] = []
     bound = layer_model.objects.filter(style_template__isnull=False).order_by("pk")
@@ -919,6 +943,8 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
         template = layer.style_template
         identity = (layer.slug, layer.spec, layer.profile)
         template_label = f"{template.slug} [{template.profile}]"
+        # read BEFORE the row changes: what does the recorded digest say?
+        fingerprint = _fingerprint_state(layer)
         values = effective_values(
             template.bindings_schema,
             layer.style_bindings,
@@ -927,13 +953,10 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
         try:
             document = bind_style(template.document, values)
         except BindingError as exc:
-            rows.append(MaterializedRow(*identity, template_label, str(exc)))
+            rows.append(
+                MaterializedRow(*identity, template_label, str(exc), fingerprint)
+            )
             continue
-        # read BEFORE the row changes: does the recorded digest still
-        # describe the bound content?
-        seeded = bool(layer.seed_digest) and (
-            content_digest(row_seeded_content(layer)) == layer.seed_digest
-        )
         layer.style = document
         layer.version = template.version
         layer.styl_ignored_rules = template.styl_ignored_rules
@@ -946,10 +969,10 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
             "style_template",
             "style_bindings",
         ]
-        if seeded:
+        if fingerprint == "matching":
             # the fingerprint of the row as it is NOW (inline, no template)
             layer.seed_digest = content_digest(row_seeded_content(layer))
             update_fields.append("seed_digest")
         layer.save(update_fields=update_fields)
-        rows.append(MaterializedRow(*identity, template_label, None, seeded))
+        rows.append(MaterializedRow(*identity, template_label, None, fingerprint))
     return rows

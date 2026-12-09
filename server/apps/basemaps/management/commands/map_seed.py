@@ -2159,7 +2159,7 @@ class Command(BaseCommand):
         whose stored content no longer hashes to the recorded digest was
         edited in the admin — it is left untouched AS A WHOLE (document,
         schema, rules version, ignore list, labels) and reported, unless
-        ``(--force-styles``) reclaims it. Otherwise only the fields that
+        ``--force-styles`` reclaims it. Otherwise only the fields that
         differ are written — ``document`` and ``bindings_schema`` compared
         in the fingerprint's number-normalized form, so a template the
         editor re-saved in that form is unchanged, not customized (review
@@ -2655,7 +2655,19 @@ class Command(BaseCommand):
         problems: list[str] = []
         for template in template_plans:
             problems.extend(self._template_problems(template))
-        covered: set[int] = set()
+        covered: set[int] = {
+            # every planned row whose template reference changes in this run
+            # (style written, bound to another template or inline again):
+            # still bound to its OLD template in the database, it is checked
+            # against the one it binds AFTER the run — as a subject below —
+            # never against the old template's new schema with its stored
+            # bindings (confirmation review: a run that rewrote template A
+            # and moved a row from A to B failed on a key only A gained).
+            # Curator rows (not defined by the seed) are never pre-covered.
+            plan.existing.pk
+            for plan in layer_plans
+            if plan.existing is not None and plan.template_fk_changes
+        }
         # the links the run plans for every stored row it defines
         planned_links: dict[int, set[str]] = {
             plan.existing.pk: plan.parameter_slugs

@@ -17,8 +17,11 @@ recorded digest as a bound row gets the digest of the inline document it
 receives, so a later roll-forward (this image again) reads it as
 untouched since the last seed and binds it again (0 detached). A row that
 was customized before the rollback keeps its stale fingerprint and is
-reported as detached on the roll-forward: ``map_seed --force-styles"
-re-attaches it.
+reported as detached on the roll-forward: ``map_seed --force-styles``
+re-attaches it. A row that carried no fingerprint keeps none — the
+roll-forward claims it like a first run (bound again; one that differs
+from the reference fixture is reported and left inline). The summary names
+each group with what the next seed run does to it.
 
 Usage::
 
@@ -77,23 +80,38 @@ class Command(BaseCommand):
                         f"NOT materialized {label} ← {row.template}: {row.error}"
                     )
                 )
-        done = sum(1 for row in rows if row.error is None)
+        materialized = [row for row in rows if row.error is None]
         self.stdout.write(
             self.style.SUCCESS(
-                f"{done} of {len(rows)} template-bound row(s) materialized "
+                f"{len(materialized)} of {len(rows)} template-bound row(s) materialized "
                 "into inline styles."
             )
         )
-        seeded = sum(1 for row in rows if row.seeded)
-        if seeded != done:
+        # what the next seed run (a roll-forward of this image) does with
+        # each row — the three outcomes of design D7, in its own words
+        matching = sum(1 for row in materialized if row.fingerprint == "matching")
+        digestless = sum(1 for row in materialized if row.fingerprint == "none")
+        stale = len(materialized) - matching - digestless
+        if matching:
             self.stdout.write(
-                f"  {seeded} row(s) keep a matching seed fingerprint — the next "
-                "seed run of this image binds them again; "
-                f"{done - seeded} customized row(s) keep a stale one and read "
-                "as detached then (map_seed --force-styles re-attaches)."
+                f"  {matching} row(s) keep a matching seed fingerprint — the next "
+                "seed run binds them again."
             )
-        if done < len(rows):
-            failed = len(rows) - done
+        if digestless:
+            self.stdout.write(
+                f"  {digestless} digest-less row(s) keep no fingerprint — the next "
+                "seed run claims them like a first run: binds them again (one "
+                "that differs from the reference fixture is reported and left "
+                "inline)."
+            )
+        if stale:
+            self.stdout.write(
+                f"  {stale} customized row(s) keep a stale fingerprint — the next "
+                "seed run leaves them untouched and reports them as detached "
+                "(map_seed --force-styles re-attaches)."
+            )
+        if len(materialized) < len(rows):
+            failed = len(rows) - len(materialized)
             raise CommandError(
                 f"{failed} template-bound row(s) could not be materialized — "
                 "left bound (see above); fix the binding and run again."

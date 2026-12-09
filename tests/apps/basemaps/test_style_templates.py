@@ -2353,7 +2353,7 @@ class TestMaterializeCommand:
                 binding.row_seeded_content(row)
             )
         assert "3 row(s) keep a matching seed fingerprint" in out.getvalue()
-        assert "20 customized row(s) keep a stale one" in out.getvalue()
+        assert "20 customized row(s) keep a stale fingerprint" in out.getvalue()
         assert err.getvalue() == ""
 
         # Idempotent: nothing left to do, nothing written.
