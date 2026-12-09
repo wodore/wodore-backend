@@ -69,7 +69,7 @@ dependencies = [
   "asgiref==3.*",                 # https://pypi.org/project/asgiref/
   "pydantic==2.*",                # https://pypi.org/project/pydantic/
   "beautifulsoup4==4.*",          # https://pypi.org/project/beautifulsoup4/ (imported as bs4)
-  "python-slugify==8.*",          # https://pypi.org/project/python-slugify/ (imported as slugify)
+  "python-slugify==9.*",          # https://pypi.org/project/python-slugify/ (imported as slugify)
   "cryptography==51.*",           # https://pypi.org/project/cryptography/ (review signing keys, Fernet at rest)
   "pyjwt==2.*",                   # https://pypi.org/project/PyJWT/ (imported as jwt: OIDC RSA algorithms)
   "pydantic-string-url==1.*",     # https://pypi.org/project/pydantic-string-url/ (images models)
