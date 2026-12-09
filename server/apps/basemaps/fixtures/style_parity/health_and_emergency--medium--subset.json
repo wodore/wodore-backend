@@ -1,0 +1,110 @@
+{
+  "version": 8,
+  "name": "health_and_emergency",
+  "sources": {
+    "wd-health_and_emergency": {
+      "type": "vector",
+      "tiles": [
+        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=health_and_emergency&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=7&cache_ttl_days=1"
+      ],
+      "encoding": "mlt",
+      "minzoom": 5,
+      "maxzoom": 14
+    }
+  },
+  "sprite": [
+    {
+      "id": "wd-health_and_emergency",
+      "url": "{{env:MARTIN_TILE_URL}}/sprite/health_and_emergency"
+    }
+  ],
+  "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
+  "layers": [
+    {
+      "id": "wd-health_and_emergency-clusters",
+      "type": "symbol",
+      "source": "wd-health_and_emergency",
+      "source-layer": "geoplaces",
+      "minzoom": 5,
+      "filter": [">", ["get", "count"], 1],
+      "layout": {
+        "icon-image": "wd-health_and_emergency:mono/amenity.health_and_emergency",
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.162,
+          9,
+          0.297,
+          11,
+          0.432,
+          13,
+          0.54,
+          16,
+          0.648,
+          20,
+          0.756
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      "paint": {
+        "icon-color": ["case", ["has", "color"], ["get", "color"], "#718096"],
+        "icon-opacity": 0.85
+      }
+    },
+    {
+      "id": "wd-health_and_emergency",
+      "type": "symbol",
+      "source": "wd-health_and_emergency",
+      "source-layer": "geoplaces",
+      "minzoom": 5,
+      "filter": ["==", ["get", "count"], 1],
+      "layout": {
+        "icon-image": "wd-health_and_emergency:mono/amenity.health_and_emergency",
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.12,
+          9,
+          0.22,
+          11,
+          0.32,
+          13,
+          0.4,
+          16,
+          0.48,
+          20,
+          0.56
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      "paint": {
+        "icon-color": ["case", ["has", "color"], ["get", "color"], "#718096"],
+        "icon-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          5,
+          0.7,
+          10,
+          0.8,
+          13,
+          0.9,
+          16,
+          1
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "wd:slot_layers": [
+      "wd-health_and_emergency-clusters",
+      "wd-health_and_emergency"
+    ]
+  }
+}

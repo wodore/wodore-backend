@@ -287,5 +287,12 @@ clients at the same tier).
   writes `_skipped.txt`, which also gates the static fixture files (the
   one fixture without a seed row — `wd-outdoor-base-ofm`, retired by
   migration 0007 — is skipped explicitly).
+- **Template-bound rows** (openspec `map-style-templates`): a row bound
+  to a `MapStyleTemplate` has no inline document — saves, the sweep and
+  the seed gate validate its **bound** document (the template's tokens
+  substituted with the row's `style_bindings` server-side); the dump binds
+  the seed's code-side templates without a database. Binding tokens
+  (`{{layer.…}}`) never reach a client, so the walker still sees plain
+  `{{param}}` token nodes only.
 
 See the basemaps section in `AGENTS.md` for the one-paragraph flow.

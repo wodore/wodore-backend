@@ -9,6 +9,11 @@ the spec is huge/brittle). What we enforce:
 * Parameter tokens are standalone string nodes ``"{{slug}}"`` with a
   conservative slug charset; unknown tokens are reported by the model's
   ``clean()``.
+* Style-template binding tokens ``"{{layer.<key>}}``" (openspec
+  map-style-templates D10) are a separate namespace: they resolve
+  server-side before parameters (:mod:`server.apps.basemaps.binding`)
+  and are excluded from the parameter-token scan — a served or inline
+  document must not carry one.
 * ``opacity-curve`` widget defaults/overrides: ``interpolate`` over
   ``zoom`` with strictly ascending stops and opacity values in 0–1.
 """
@@ -32,6 +37,21 @@ from server.apps.envvars.registry import resolve_setting
 
 TOKEN_RE = re.compile(r"^\{\{([a-z0-9][a-z0-9_.\-]*)\}\}$")
 ENV_TOKEN_RE = re.compile(r"\{\{env:([A-Z0-9_]+)\}\}")
+
+#: Style-template binding tokens (map-style-templates D10):
+#: ``{{layer.<key>}}``, key grammar ``[a-z0-9_]+``. ``TOKEN_RE`` matches a
+#: well-formed binding token too (slug ``layer.<key>``), so the two
+#: scans tell them apart with these: whole-node (anchored) and inline /
+#: in object keys. Anything else that merely looks like one
+#: (``{{layer.Foo}}``, ``{{ layer.slug }}``) is neither a binding nor a
+#: parameter token — the binder rejects it (:func:`binding.bind_style`).
+BINDING_KEY_RE = re.compile(r"^[a-z0-9_]+$")
+BINDING_TOKEN_RE = re.compile(r"^\{\{layer\.([a-z0-9_]+)\}\}$")
+BINDING_TOKEN_INLINE_RE = re.compile(r"\{\{layer\.([a-z0-9_]+)\}\}")
+
+#: A ``{{layer.…}}``-shaped occurrence that is NOT a well-formed binding
+#: token (bad key grammar, stray whitespace, no closing braces).
+MALFORMED_BINDING_TOKEN_RE = re.compile(r"\{\{\s*layer\.")
 
 #: Rules-version shape — dotted decimals (``26.4.4``, ``0.1``).
 VERSION_RE = re.compile(r"^\d+(\.\d+)*$")
@@ -107,15 +127,36 @@ def walk_tokens(value: Any):
 
 
 def unknown_tokens(style: Any) -> set[str]:
-    """Parameter token slugs referenced by the style (``{{slug}}`` nodes)."""
+    """Parameter token slugs referenced by the style (``{{slug}}`` nodes).
+
+    Binding tokens are excluded: a well-formed ``{{layer.<key>}}`` node
+    is a template binding (:func:`unknown_binding_tokens`), never a
+    ``layer.<key>`` parameter — the ``layer.`` prefix is reserved for
+    bindings (``MapParameter.clean()``), so no parameter can ever be
+    linked under it.
+    """
     from .resolution import strip_style_comments
 
     tokens: set[str] = set()
     for node in walk_tokens(strip_style_comments(style)):
         match = TOKEN_RE.match(node)
-        if match:
+        if match and BINDING_TOKEN_RE.fullmatch(node) is None:
             tokens.add(match.group(1))
     return tokens
+
+
+def unknown_binding_tokens(style: Any) -> set[str]:
+    """Binding keys referenced by a document (``{{layer.<key>}}`` tokens).
+
+    Whole-node, inline and in object keys; editor comments stripped. The
+    validation-side twin of
+    :func:`server.apps.basemaps.binding.binding_tokens` — a bound or
+    inline document must return an empty set (no binding token is ever
+    served).
+    """
+    from .binding import binding_tokens
+
+    return binding_tokens(style)
 
 
 def unknown_env_tokens(value: str) -> list[str]:

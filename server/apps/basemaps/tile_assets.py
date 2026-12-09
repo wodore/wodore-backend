@@ -36,17 +36,19 @@ import json
 import secrets
 import urllib.error
 import urllib.request
+from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote, urlsplit
 
 import structlog
 
 from django.core.files.storage import default_storage
-from django.db.models import Count, Max
+from django.db.models import Count, Max, Q
 from django.utils.timezone import now
 
 from server.apps.envvars.registry import resolve_setting
 
+from . import binding, validation
 from .models import MapLayer, TileAssetVersion
 from .resolution import replace_tile_origin
 
@@ -499,10 +501,84 @@ def _walk_strings(value: Any):
             yield from _walk_strings(child)
 
 
+#: (context, row, reason) triples :func:`_effective_documents` has
+#: already warned about. The Martin watcher and the external verifier run
+#: on a schedule — without the memo every run logged the same skipped
+#: row again (review round 3, nit 5). The reason is part of the key, so
+#: a changed reason re-warns, and a row that serves again drops its
+#: entries: its next failure warns afresh.
+_probe_skipped_warned: set[tuple[str, str, str]] = set()
+
+
+def _warn_probe_skipped(context: str, layer: MapLayer, reason: str | None) -> None:
+    """Log a probe collector's skipped row once per (context, row,
+    reason); ``reason=None`` forgets the row (it serves again)."""
+    row = f"{layer.pk}:{layer.slug}"
+    if reason is None:
+        # materialized first: the generator would iterate the set it changes
+        _probe_skipped_warned.difference_update(
+            [key for key in _probe_skipped_warned if key[:2] == (context, row)]
+        )
+        return
+    key = (context, row, reason)
+    if key in _probe_skipped_warned:
+        return
+    _probe_skipped_warned.add(key)
+    logger.warning(
+        "style-probe-skipped", context=context, layer=layer.slug, reason=reason
+    )
+
+
+def _effective_documents(
+    layers: Iterable[MapLayer], context: str
+) -> list[dict[str, Any]]:
+    """The servable EFFECTIVE documents of the given rows.
+
+    Inline ``style`` or the bound template (:meth:`MapLayer.effective_style`
+    — map-style-templates D2: a layer that exists only as a bound
+    template is probed exactly like an inline one, so a regenerated
+    sprite pack or a template-only external URL still rotates the
+    version). A row whose bound document cannot be produced — or whose
+    produced document still carries a ``{{layer.…}}`` token (the
+    serve-time guard's second net: api._unservable_reason) — is skipped
+    with ONE warning per row and reason across the scheduled runs
+    (:func:`_warn_probe_skipped`): nothing of it is fetched by a client.
+    """
+    documents: list[dict[str, Any]] = []
+    for layer in layers:
+        document: dict[str, Any] | None
+        reason: str | None
+        try:
+            document = layer.effective_style()
+        except binding.BindingError as exc:
+            document, reason = None, str(exc)
+        else:
+            reason = None
+            if isinstance(document, dict):
+                leftover = sorted(validation.unknown_binding_tokens(document))
+                if leftover:
+                    # never probe (or rotate versions for) a document
+                    # that cannot be served
+                    document = None
+                    reason = (
+                        "its document still carries binding token(s): "
+                        + ", ".join(f"{{{{layer.{key}}}}}" for key in leftover)
+                    )
+        _warn_probe_skipped(context, layer, reason)
+        if document is not None:
+            documents.append(document)
+    return documents
+
+
 def _active_authored_styles() -> list[dict[str, Any]]:
-    """Style documents of active, inline-authored layers (any variant)."""
-    layers = MapLayer.objects.filter(is_active=True, style__isnull=False)
-    return [layer.style for layer in layers if isinstance(layer.style, dict)]
+    """Effective style documents of active layers with a document of
+    their own — inline-authored or template-bound (any variant)."""
+    layers = (
+        MapLayer.objects.filter(is_active=True)
+        .filter(Q(style__isnull=False) | Q(style_template__isnull=False))
+        .select_related("style_template")
+    )
+    return _effective_documents(layers, "martin-watch")
 
 
 def collect_font_stacks(styles: list[dict[str, Any]]) -> list[str]:
@@ -772,17 +848,21 @@ def _external_referenced(keys: set[str]) -> set[str]:
     referenced.update(
         key for key in keys if key.startswith(ALWAYS_VERIFIED_EXTERNAL_PREFIXES)
     )
-    layers = MapLayer.objects.filter(is_active=True)
+    # one queryset, walked once for the external style URLs and once for
+    # the documents' (the rows are materialized, not re-fetched)
+    layers = list(
+        MapLayer.objects.filter(is_active=True).select_related("style_template")
+    )
     urls: set[str] = set()
     for layer in layers:
         if layer.style_url:
             urls.add(layer.style_url)
-        if isinstance(layer.style, dict):
-            urls.update(
-                u
-                for u in _walk_strings(layer.style)
-                if isinstance(u, str) and u.startswith(("http://", "https://"))
-            )
+    urls.update(
+        value
+        for document in _effective_documents(layers, "external-verifier")
+        for value in _walk_strings(document)
+        if isinstance(value, str) and value.startswith(("http://", "https://"))
+    )
     for key in keys:
         if any(url == key or url.startswith(key) for url in urls):
             referenced.add(key)

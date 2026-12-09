@@ -1,0 +1,585 @@
+{
+  "version": 8,
+  "name": "tourism",
+  "sources": {
+    "wd-tourism": {
+      "type": "vector",
+      "tiles": [
+        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=tourism&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=9&cache_ttl_days=1"
+      ],
+      "encoding": "mlt",
+      "minzoom": 9,
+      "maxzoom": 14,
+      "promoteId": "slug"
+    }
+  },
+  "sprite": [
+    {
+      "id": "wd-sdf-tourism",
+      "url": "{{env:MARTIN_TILE_URL}}/sdf_sprite/tourism"
+    }
+  ],
+  "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
+  "layers": [
+    {
+      "id": "wd-tourism-clusters",
+      "type": "symbol",
+      "source": "wd-tourism",
+      "source-layer": "geoplaces",
+      "minzoom": 9,
+      "filter": [">", ["get", "count"], 1],
+      "layout": {
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-tourism:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-tourism:mono/amenity.tourism"]
+        ],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            0.12,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          9,
+          [
+            "*",
+            0.22,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          11,
+          [
+            "*",
+            0.32,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          13,
+          [
+            "*",
+            0.4,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          16,
+          [
+            "*",
+            0.48,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          20,
+          [
+            "*",
+            0.56,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ]
+        ],
+        "symbol-sort-key": ["-", 0, ["get", "importance"]]
+      },
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.35,
+          9,
+          0.5,
+          11,
+          0.7,
+          13,
+          0.9,
+          16,
+          1.2,
+          20,
+          1.5
+        ],
+        "icon-halo-blur": 0,
+        "icon-halo-color": [
+          "case",
+          ["boolean", ["feature-state", "hovered"], false],
+          ["coalesce", ["get", "color"], "#718096"],
+          "#ffffff"
+        ],
+        "icon-opacity": 0.85
+      }
+    },
+    {
+      "id": "wd-tourism-selected",
+      "type": "circle",
+      "source": "wd-tourism",
+      "source-layer": "geoplaces",
+      "layout": {
+        "visibility": "visible"
+      },
+      "paint": {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          1,
+          0
+        ],
+        "circle-stroke-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          1,
+          0
+        ],
+        "circle-stroke-color": [
+          "case",
+          ["to-boolean", ["feature-state", "color"]],
+          ["feature-state", "color"],
+          "#2673bf"
+        ],
+        "circle-stroke-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          1.5,
+          16,
+          2.5
+        ],
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            5.4,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          9,
+          [
+            "*",
+            10,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          11,
+          [
+            "*",
+            16,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          13,
+          [
+            "*",
+            21,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          16,
+          [
+            "*",
+            27,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          20,
+          [
+            "*",
+            33,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ]
+        ]
+      }
+    },
+    {
+      "id": "wd-tourism-selected-icon",
+      "type": "symbol",
+      "source": "wd-tourism",
+      "source-layer": "geoplaces",
+      "filter": ["==", ["get", "slug"], ""],
+      "layout": {
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-tourism:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-tourism:mono/amenity.tourism"]
+        ],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            0.12,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          9,
+          [
+            "*",
+            0.22,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          11,
+          [
+            "*",
+            0.32,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          13,
+          [
+            "*",
+            0.4,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          16,
+          [
+            "*",
+            0.48,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          20,
+          [
+            "*",
+            0.56,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ]
+        ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true
+      },
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.35,
+          9,
+          0.5,
+          11,
+          0.7,
+          13,
+          0.9,
+          16,
+          1.2,
+          20,
+          1.5
+        ],
+        "icon-halo-blur": 0
+      }
+    },
+    {
+      "id": "wd-tourism",
+      "type": "symbol",
+      "source": "wd-tourism",
+      "source-layer": "geoplaces",
+      "minzoom": 9,
+      "filter": ["==", ["get", "count"], 1],
+      "layout": {
+        "text-field": ["get", "name"],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          11,
+          10,
+          14,
+          12.5,
+          17,
+          14
+        ],
+        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+        "text-anchor": "bottom",
+        "text-allow-overlap": false,
+        "symbol-sort-key": ["-", 0, ["get", "importance"]],
+        "text-overlap": "never",
+        "text-optional": true,
+        "text-variable-anchor": ["bottom", "top", "right", "left"],
+        "text-radial-offset": 0.6,
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-tourism:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-tourism:mono/amenity.tourism"]
+        ],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.12,
+          9,
+          0.22,
+          11,
+          0.32,
+          13,
+          0.4,
+          16,
+          0.48,
+          20,
+          0.56
+        ],
+        "visibility": "visible"
+      },
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-color": [
+          "case",
+          ["boolean", ["feature-state", "hovered"], false],
+          ["coalesce", ["get", "color"], "#718096"],
+          "#ffffff"
+        ],
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.35,
+          9,
+          0.5,
+          11,
+          0.7,
+          13,
+          0.9,
+          16,
+          1.2,
+          20,
+          1.5
+        ],
+        "icon-halo-blur": 0,
+        "icon-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          5,
+          0.7,
+          10,
+          0.8,
+          13,
+          0.9,
+          16,
+          1
+        ],
+        "text-opacity": ["step", ["zoom"], 0, 11, 1],
+        "text-color": "#224E3B",
+        "text-halo-width": 1.2,
+        "text-halo-color": "rgba(242, 247, 244, 0.9)",
+        "text-translate": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          ["literal", [0, -5]],
+          20,
+          ["literal", [0, -24]]
+        ]
+      }
+    }
+  ],
+  "metadata": {
+    "wd:slot_layers": [
+      "wd-tourism-clusters",
+      "wd-tourism-selected",
+      "wd-tourism-selected-icon",
+      "wd-tourism"
+    ]
+  }
+}

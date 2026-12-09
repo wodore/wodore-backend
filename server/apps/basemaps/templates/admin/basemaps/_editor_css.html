@@ -1,0 +1,123 @@
+{% comment %}
+  Shared stylesheet of the basemaps live style editors (map layer and
+  style template change forms): CodeMirror hosts, the toolbar, the
+  parameter/variables panels, the lint strip and the read-only bound
+  document. Included from ``extrastyle``; the markup lives in each
+  change form (``maplayer/change_form.html``,
+  ``mapstyletemplate/change_form.html``), the JS in
+  ``_editor_promote.html`` + ``_editor_js.html``.
+{% endcomment %}
+<style>
+  #wd-style-editor-root { display: block; }
+  .wd-style-grid {
+    display: grid; grid-template-columns: minmax(400px, 1fr) minmax(400px, 1fr);
+    gap: 10px; margin: 12px 0 8px;
+    height: calc(100vh - 240px); min-height: 480px;
+  }
+  /* Template editor: document | schema + bound document | map */
+  .wd-style-grid.wd-three { grid-template-columns: minmax(360px, 1.15fr) minmax(300px, 0.85fr) minmax(400px, 1fr); }
+  @media (max-width: 1600px) and (min-width: 1201px) { .wd-style-grid.wd-three { grid-template-columns: minmax(360px, 1fr) minmax(360px, 1fr); height: auto; } }
+  @media (max-width: 1200px) { .wd-style-grid, .wd-style-grid.wd-three { grid-template-columns: 1fr; height: auto; } }
+  .wd-editor-col, .wd-map-col { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  /* Equal toolbars → equal canvas heights in both columns; nowrap +
+     hidden overflow so a long status never wraps onto the canvas */
+  .wd-style-grid .wd-toolbar {
+    display: flex; gap: 8px; align-items: center; flex-wrap: nowrap;
+    overflow: hidden; font-size: 13px;
+    height: 32px; flex: 0 0 32px;
+  }
+  /* the template toolbar carries two pickers — let it wrap */
+  .wd-style-grid .wd-toolbar.wd-wrap { flex-wrap: wrap; height: auto; min-height: 32px; overflow: visible; }
+  .wd-toolbar select, .wd-toolbar button, .wd-toolbar label.wd-btn {
+    font-size: 12px; padding: 3px 10px; border: 1px solid var(--border-color, #374151);
+    border-radius: 4px; background: var(--bg-inset, #1a1a2e); color: var(--text, #e0e0e0); cursor: pointer;
+    max-width: 240px; text-overflow: ellipsis;
+  }
+  .wd-toolbar button:hover, .wd-toolbar label.wd-btn:hover { background: var(--bg-hover, #263238); }
+  .wd-toolbar button.wd-danger { border-color: #b91c1c; color: #fca5a5; }
+  .wd-toolbar button.wd-danger:hover { background: #450a0a; }
+  .wd-status { font-size: 12px; opacity: 0.8; white-space: nowrap; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  .wd-status .ok { color: #22c55e; opacity: 1; }
+  .wd-status .err { color: #ef4444; opacity: 1; }
+  /* the zoom readout never shrinks — it is short and load-bearing */
+  #wd-zoom { flex: 0 0 auto; overflow: visible; }
+  /* CodeMirror appends INTO .wd-cm-host — the host is the flex child
+     that grows; CM fills it (height:100% = internal-scroll recipe). */
+  .wd-cm-host { flex: 1 1 0; min-height: 300px; display: flex; }
+  /* secondary hosts (schema editor, read-only bound document) share a
+     column with the main editor — bounded share, never full height */
+  .wd-cm-host.wd-secondary { flex: 0 1 38%; min-height: 140px; }
+  .wd-cm-host.wd-secondary + .wd-toolbar { margin-top: 6px; }
+  .wd-cm-host .CodeMirror {
+    flex: 1 1 0; height: 100%; border: 1px solid var(--border-color, #374151);
+    border-radius: 6px; font-size: 12px; line-height: 1.45;
+  }
+  .wd-cm-host.wd-readonly .CodeMirror { background: rgba(0, 0, 0, 0.25); cursor: default; }
+  .wd-cm-host.wd-readonly .CodeMirror-cursor { display: none; }
+  .CodeMirror-gutters { background: #263238; border-right: 1px solid #374151; }
+  .CodeMirror-linenumber { color: #546e7a; }
+  .CodeMirror-foldmarker { color: #f59e0b; text-shadow: none; font-family: monospace; cursor: pointer; font-size: 15px; }
+  .cm-foldgutter-open:after, .cm-foldgutter-folded:after { color: #90a4ae; cursor: pointer; font-size: 16px; font-weight: 700; }
+  /* Parameter overrides panel + variables panel (map column) */
+  .wd-params { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; padding: 6px 8px; border: 1px dashed var(--border-color, #374151); border-radius: 6px; font-size: 12px; flex: 0 0 auto; }
+  .wd-params .wd-param { display: flex; gap: 6px; align-items: center; }
+  .wd-params .wd-param label { font-family: ui-monospace, monospace; font-size: 11px; opacity: 0.85; }
+  .wd-params .wd-param input { width: 110px; font-size: 12px; padding: 2px 6px; border: 1px solid var(--border-color, #374151); border-radius: 4px; background: var(--bg-inset, #1a1a2e); color: var(--text, #e0e0e0); }
+  .wd-params .wd-param input.wd-missing { border-color: #ef4444; }
+  .wd-params .wd-param .wd-value { font-family: ui-monospace, monospace; font-size: 11.5px; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-params .wd-param .wd-type { opacity: 0.55; font-size: 10.5px; }
+  .wd-params .wd-param.wd-missing label { color: #ef4444; opacity: 1; }
+  .wd-params .wd-hint { opacity: 0.6; font-size: 11px; }
+  /* Inline color swatches before every "#rrggbb" token; clicking
+     opens the native picker and rewrites the token in place. */
+  .wd-swatch {
+    display: inline-block; width: 10px; height: 10px; margin: 0 3px 0 0;
+    border: 1px solid rgba(255, 255, 255, 0.45); border-radius: 2px;
+    cursor: pointer; vertical-align: baseline;
+  }
+  .wd-swatch:hover { outline: 1px solid #f59e0b; }
+  .wd-map-canvas {
+    flex: 1 1 0; min-height: 300px; border: 1px solid var(--border-color, #374151); border-radius: 6px;
+  }
+  .wd-lint-panel {
+    max-height: 100px; overflow-y: auto; border: 1px solid var(--border-color, #374151);
+    border-radius: 6px; padding: 3px 8px; font-size: 11.5px;
+    font-family: monospace; line-height: 1.4; background: var(--bg-inset, #1a1a2e);
+  }
+  .wd-lint-panel:empty { display: none; }
+  .wd-lint-ok { color: #22c55e; padding: 2px 0; }
+  .wd-lint-item { display: flex; gap: 5px; align-items: baseline; padding: 1px 0; }
+  .wd-lint-item .src { font-size: 9.5px; padding: 0 3px; border-radius: 3px; font-weight: 600; white-space: nowrap; }
+  .wd-lint-item .src.styl { background: #c35; color: #fff; }
+  .wd-lint-item .src.subset { background: #68a; color: #fff; }
+  .wd-lint-item .src.json { background: #d73; color: #fff; }
+  .wd-lint-item .src.binding { background: #a36; color: #fff; }
+  .wd-lint-item .src.spec { background: #884; color: #fff; }
+  .wd-lint-item .src.compose { background: #586; color: #fff; }
+  .wd-lint-item .line-no { color: #64748b; min-width: 2.5em; text-align: right; }
+  /* the JSON path of a finding in a BOUND document (no line numbers) */
+  .wd-lint-item .path { color: #64748b; font-size: 10.5px; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .wd-lint-item.error .msg { color: #ef4444; }
+  .wd-lint-item.warning .msg { color: #d97706; }
+  .wd-lint-item.info .msg { color: #3b82f6; }
+  .wd-g-error { color: #ef4444 !important; font-weight: bold; }
+  .wd-g-warning { color: #d97706 !important; }
+  .wd-g-info { color: #3b82f6 !important; }
+  /* the bound-layers list + the read-only bound document fallback
+     (change-form fieldsets) */
+  ul.wd-bound-layers { margin: 0; padding-left: 1.2em; }
+  ul.wd-bound-layers li { padding: 1px 0; }
+  pre.wd-bound-doc { max-height: 420px; overflow: auto; font-size: 11.5px; line-height: 1.4; padding: 8px; border: 1px solid var(--border-color, #374151); border-radius: 6px; background: var(--bg-inset, #1a1a2e); }
+  /* The raw style textarea stays visible until CodeMirror mounts (JS
+     hides it then) — if the CDN or the module fails, the classic
+     textarea remains the editing surface. */
+  /* Mobile: the 12px editor font fills ~40 chars/line and clips —
+     shrink the editor stack and let the toolbar wrap */
+  @media (max-width: 768px) {
+    .wd-cm-host .CodeMirror { font-size: 10px; line-height: 1.35; }
+    .CodeMirror-linenumber { font-size: 9px; }
+    .CodeMirror-foldmarker, .cm-foldgutter-open:after, .cm-foldgutter-folded:after { font-size: 12px; }
+    .wd-style-grid .wd-toolbar { flex-wrap: wrap; height: auto; min-height: 32px; flex: 0 0 auto; overflow: visible; }
+    .wd-swatch { width: 8px; height: 8px; }
+  }
+</style>

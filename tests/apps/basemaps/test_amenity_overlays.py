@@ -1,12 +1,19 @@
 """Amenity overlay family: importance bands, tile contract, sprites.
 
-The ten non-accommodation amenity overlays are generated from
-``seed_lib.AMENITY_OVERLAYS`` specs — these tests pin the band matrix
-(importance-scaled min_zoom / cluster_max_zoom / max_label_zoom per
-tier), the geoplaces tile-URL contract per subtree, the per-subtree
-sprite fallback, and that every subset twin stays walker-clean while
-the full documents keep their (deliberate) full-profile-only
-expressions.
+The ten non-accommodation amenity overlays are seeded from
+``seed_lib.AMENITY_OVERLAYS`` specs, BOUND to the shared ``poi-overlay``
+template pair (openspec ``map-style-templates``) — these tests pin the
+band matrix (importance-scaled min_zoom / cluster_max_zoom /
+max_label_zoom per tier), the geoplaces tile-URL contract per subtree,
+the per-subtree sprite fallback, and that every subset twin stays
+walker-clean while the full documents keep their (deliberate)
+full-profile-only expressions — every contract on the BOUND document
+(``_bound``: the template bound with the group's seeded bindings, the
+``poi.icon_scale`` multiplier resolved to its default), exactly what a
+seeded row serves. Two mechanical changes since the conversion: the
+count scale sits at index 3 of a cluster stop value (the multiplier
+took index 2), and the seed-entry identity assertions became template
+and binding assertions.
 """
 
 from __future__ import annotations
@@ -17,9 +24,27 @@ import pytest
 
 from django.test import SimpleTestCase
 
+from server.apps.basemaps import binding
 from server.apps.basemaps import seed_lib as lib
 from server.apps.basemaps.models import MapLayer
+from server.apps.basemaps.resolution import resolve_tokens, strip_style_comments
 from server.apps.basemaps.validation import StyleValidationError, validate_subset_style
+
+
+def _bound(subtree: str, profile: str = "full") -> dict[str, Any]:
+    """The ``poi-overlay`` template bound for one subtree with its seeded
+    bindings — the document the seeded row serves (parameters resolved
+    to the seed defaults, editor comments stripped)."""
+    spec = lib.AMENITY_OVERLAYS[subtree]
+    key = (lib.POI_OVERLAY_TEMPLATE, profile)
+    values = binding.effective_values(
+        lib.STYLE_TEMPLATE_SCHEMAS[key],
+        lib.poi_bindings(subtree, profile),
+        binding.builtin_binding_values(subtree, float(spec.min_zoom), None),
+    )
+    document = binding.bind_style(lib.STYLE_TEMPLATES[key], values)
+    return resolve_tokens(strip_style_comments(document), {lib.POI_ICON_SCALE_PARAM: 1})
+
 
 #: The band matrix (importance-scaled, see the AMENITY_OVERLAYS
 #: docstring for the staging counts/averages behind it).
@@ -61,7 +86,7 @@ class AmenityStyleContractTests(SimpleTestCase):
 
     def test_tile_url_carries_subtree_filter_and_band_params(self) -> None:
         for subtree, (floor, cmz, label) in EXPECTED_BANDS.items():
-            style = lib.AMENITY_OVERLAY_STYLES[subtree]
+            style = _bound(subtree)
             source = style["sources"][f"wd-{subtree}"]
             template: str = source["tiles"][0]
             assert template.split("?", 1)[0].endswith(".mlt"), subtree
@@ -76,17 +101,16 @@ class AmenityStyleContractTests(SimpleTestCase):
         the per-kind icon key (category_identifier) ride the fields
         list (opt-in in the tile function — migration 0077)."""
         for subtree in EXPECTED_BANDS:
-            for styles in (
-                lib.AMENITY_OVERLAY_STYLES,
-                lib.AMENITY_OVERLAY_STYLES_SUBSET,
-            ):
-                template: str = styles[subtree]["sources"][f"wd-{subtree}"]["tiles"][0]
+            for profile in ("full", "subset"):
+                template: str = _bound(subtree, profile)["sources"][f"wd-{subtree}"][
+                    "tiles"
+                ][0]
                 assert "category_identifier" in template, subtree
                 assert "elevation" in template, subtree
 
     def test_source_zooms_match_tier(self) -> None:
         for subtree, (floor, _cmz, _label) in EXPECTED_BANDS.items():
-            source = lib.AMENITY_OVERLAY_STYLES[subtree]["sources"][f"wd-{subtree}"]
+            source = _bound(subtree)["sources"][f"wd-{subtree}"]
             assert source["minzoom"] == floor, subtree
             assert source["maxzoom"] == 14, subtree
             assert source["encoding"] == "mlt", subtree
@@ -94,7 +118,7 @@ class AmenityStyleContractTests(SimpleTestCase):
 
     def test_layer_floors_match_tier(self) -> None:
         for subtree, (floor, _cmz, _label) in EXPECTED_BANDS.items():
-            style = lib.AMENITY_OVERLAY_STYLES[subtree]
+            style = _bound(subtree)
             by_id = {layer["id"]: layer for layer in style["layers"]}
             for layer_id in (
                 f"wd-{subtree}-clusters",
@@ -109,7 +133,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         coalesces to the subtree ROOT icon, so markers render even
         where the subtree's leaf icons are missing."""
         for subtree in EXPECTED_BANDS:
-            style = lib.AMENITY_OVERLAY_STYLES[subtree]
+            style = _bound(subtree)
             entry = style["sprite"][0]
             assert entry["id"] == f"wd-sdf-{subtree}", subtree
             assert entry["url"].endswith(f"/sdf_sprite/{subtree}"), subtree
@@ -123,7 +147,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         for subtree, (_floor, _cmz, label) in EXPECTED_BANDS.items():
             symbol = next(
                 layer
-                for layer in lib.AMENITY_OVERLAY_STYLES[subtree]["layers"]
+                for layer in _bound(subtree)["layers"]
                 if layer["id"] == f"wd-{subtree}"
             )
             assert symbol["paint"]["text-opacity"] == [
@@ -140,7 +164,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         no count labels, no bubbles (membership comes from
         /v1/geoplaces/near on click)."""
         for subtree in EXPECTED_BANDS:
-            full = lib.AMENITY_OVERLAY_STYLES[subtree]
+            full = _bound(subtree)
             by_id = {layer["id"]: layer for layer in full["layers"]}
             cluster = by_id[f"wd-{subtree}-clusters"]
             assert cluster["type"] == "symbol", subtree
@@ -148,7 +172,9 @@ class AmenityStyleContractTests(SimpleTestCase):
             size = cluster["layout"]["icon-size"]
             # TOP-LEVEL zoom interpolate (the only legal zoom shape —
             # see test_no_zoom_outside_toplevel_interpolate) with
-            # per-stop values ["*", base, count-scale]
+            # per-stop values ["*", base, icon_scale, count-scale] — the
+            # icon-size multiplier (resolved to 1) sits at index 2, the
+            # count scale moved to index 3 with the conversion
             assert size[0] == "interpolate" and size[2] == ["zoom"], subtree
             stops = [float(stop) for stop in size[3::2]]
             values = size[4::2]
@@ -156,7 +182,8 @@ class AmenityStyleContractTests(SimpleTestCase):
             assert stops == sorted(stops) and len(set(stops)) == len(stops), subtree
             for value in values:
                 assert value[0] == "*", (subtree, value)
-                count_scale = value[2]
+                assert value[2] == 1, (subtree, value)
+                count_scale = value[3]
                 # count scale: 1 → 1.0 (singles), 2 → 1.1,
                 # 12 → 1.8 (MapLibre clamps beyond)
                 assert count_scale[2] == ["get", "count"], subtree
@@ -191,8 +218,8 @@ class AmenityStyleContractTests(SimpleTestCase):
         documents = {
             "accommodations": lib.ACCOMMODATIONS_STYLE,
             "accommodations-subset": lib.ACCOMMODATIONS_STYLE_SUBSET,
-            **lib.AMENITY_OVERLAY_STYLES,
-            **{f"{k}-subset": v for k, v in lib.AMENITY_OVERLAY_STYLES_SUBSET.items()},
+            **{subtree: _bound(subtree) for subtree in EXPECTED_BANDS},
+            **{f"{k}-subset": _bound(k, "subset") for k in EXPECTED_BANDS},
         }
         # LAYOUT only: zoom is legal there exclusively as the input of
         # a TOP-LEVEL step/interpolate (the incident class). PAINT
@@ -210,7 +237,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         selection plate is a white circle with a category ring, and a
         declutter-proof selected-icon twin sits on top."""
         for subtree in EXPECTED_BANDS:
-            style = lib.AMENITY_OVERLAY_STYLES[subtree]
+            style = _bound(subtree)
             by_id = {layer["id"]: layer for layer in style["layers"]}
             for layer_id in (f"wd-{subtree}-clusters", f"wd-{subtree}"):
                 layer = by_id[layer_id]
@@ -292,7 +319,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         reference the REGULAR /sprite/<subtree> packs (same icon
         names, incl. the mono/amenity.<subtree> root fallback)."""
         for subtree in EXPECTED_BANDS:
-            sub = lib.AMENITY_OVERLAY_STYLES_SUBSET[subtree]
+            sub = _bound(subtree, "subset")
             (sprite,) = sub["sprite"]
             assert sprite["id"] == f"wd-{subtree}", subtree
             assert sprite["url"].endswith(f"/sprite/{subtree}"), subtree
@@ -311,7 +338,7 @@ class AmenityStyleContractTests(SimpleTestCase):
         ascending zoom ladder (count-independent — the whitelist has
         no ``*``)."""
         for subtree in EXPECTED_BANDS:
-            subset = lib.AMENITY_OVERLAY_STYLES_SUBSET[subtree]
+            subset = _bound(subtree, "subset")
             by_id = {layer["id"]: layer for layer in subset["layers"]}
             cluster = by_id[f"wd-{subtree}-clusters"]
             assert cluster["type"] == "symbol", subtree
@@ -340,17 +367,17 @@ def _fallbacks(expression: Any) -> set[str]:
 
 class AmenitySubsetProfileTests(SimpleTestCase):
     def test_every_subset_twin_passes_the_walker(self) -> None:
-        for subset in lib.AMENITY_OVERLAY_STYLES_SUBSET.values():
-            validate_subset_style(subset)
+        for subtree in EXPECTED_BANDS:
+            validate_subset_style(_bound(subtree, "subset"))
 
     def test_every_full_document_fails_the_walker(self) -> None:
         """Icon ladder (concat/image/coalesce), count labels (to-string)
         and the feature-state selection circle are full-profile only —
         the twins must stay the subset surface (accommodations
         pattern)."""
-        for style in lib.AMENITY_OVERLAY_STYLES.values():
+        for subtree in EXPECTED_BANDS:
             with pytest.raises(StyleValidationError):
-                validate_subset_style(style)
+                validate_subset_style(_bound(subtree))
 
 
 class AmenitySeedEntryTests(SimpleTestCase):
@@ -363,11 +390,21 @@ class AmenitySeedEntryTests(SimpleTestCase):
             assert entry is not None, subtree
             assert entry["min_zoom"] == spec.min_zoom, subtree
             assert entry["order"] == spec.order, subtree
-            assert entry["style"] is lib.AMENITY_OVERLAY_STYLES[subtree], subtree
-            assert (
-                entry["variants"][0]["style"]
-                is (lib.AMENITY_OVERLAY_STYLES_SUBSET[subtree])
-            ), subtree
+            # the entry binds the shared template pair with its group's
+            # values — no inline document
+            assert "style" not in entry, subtree
+            assert entry["style_template"] == "poi-overlay", subtree
+            assert entry["style_bindings"] == lib.poi_bindings(subtree), subtree
+            (variant,) = entry["variants"]
+            assert variant["profile"] == "subset", subtree
+            assert "style" not in variant, subtree
+            assert variant["style_template"] == "poi-overlay", subtree
+            assert variant["style_bindings"] == lib.poi_bindings(subtree, "subset"), (
+                subtree
+            )
+            # the shared knob on the full row only
+            assert entry["parameters"] == {"poi.icon_scale": None}, subtree
+            assert variant["parameters"] == {}, subtree
             assert entry["categories"] == [
                 {"slug": subtree, "use": "filter"},
                 {"slug": subtree, "use": "legend"},

@@ -492,6 +492,98 @@ rotate every derived cache key — see `server/apps/basemaps/api.py` module
 docstring. `martin_sync` serves tiles/sprites/fonts only — styles are
 served by the API from the registry.
 
+**Style templates — one shared style for many layers** (openspec
+`map-style-templates`): a layer's style source is exactly one of inline
+`style`, external `style_url`, or `MapStyleTemplate` (unique `(slug,
+profile)`) plus the row's `style_bindings`. Templates carry
+`{{layer.<key>}}` binding tokens (whole-node, inline and in object keys)
+next to ordinary `{{param}}` and `{{env:…}}` tokens; bindings are
+substituted **server-side** (`MapLayer.effective_style()`, memoized) —
+every client keeps getting a complete document per layer under the same
+URLs and `?v=` contract. Built-ins come from the row (`layer.slug`,
+`layer.min_zoom`, `layer.max_zoom`); everything else is declared in the
+template's `bindings_schema` (`type`, `default`, `min`/`max`,
+`description`); a `null` binding removes the node; `layer.` is a
+reserved prefix for parameter slugs. Bindings are admin-only (never in
+the API) — parameters stay the user-facing knobs (`poi.icon_scale` on
+the ten full POI rows; the current frontend shows one control per
+overlay). The ten POI overlays bind `poi-overlay` (full + subset), the
+tier-A presence rows bind `poi-presence`; code-side definitions live in
+`seed_lib.STYLE_TEMPLATES` / `STYLE_TEMPLATE_SCHEMAS` / `POI_BINDINGS`.
+`fixtures/style_parity/` pins the pre-conversion documents (the parity
+test binds the templates and compares canonical JSON — full profile
+modulo the icon-size multiplier);
+`fixtures/styles/poi-overlay-gated-sample--medium--full.json` keeps the
+importance-gate shape under both CI validators.
+
+- Every read path uses the effective document: `api.py` (style endpoint,
+  `?v=` tokens, ETags, presence composition), the `tile_assets` watcher
+  and external verifier, `validate_map_styles`, `map_export_fixtures`,
+  admin and preview. `dump_map_styles` takes no database — it binds the
+  SEED's code-side templates with the seed's bindings, so CI validates
+  what a fresh seed serves (a template customized in a database is
+  validated at its save only). Tokens and cache keys fold the template's
+  pk/`modified`/document digest, the post-default binding-values digest
+  and `BINDING_REVISION`. Any binder error at serve time gates the layer
+  out exactly like an unresolved env token (one warning per layer); a
+  presence block that cannot bind is skipped and the basemap still serves.
+- **Seed ownership by content fingerprint** (design D7): `map_seed`
+  records a `seed_digest` on every template row and layer row it defines
+  (a row's = inline `style` + `style_bindings` + the template it binds)
+  and overwrites style content only while it still hashes to that digest
+  — hand edits survive re-seeds and deploys; customized rows are reported
+  and left alone; a detached row (inline, seed says bound) is never
+  re-bound without `--force-styles`; a row whose seeded fields did not
+  change is not written at all (no `modified` bump, no `?v=` rotation).
+  Fingerprints and seed comparisons are NUMBER-NORMALIZED
+  (`binding.normalized_json`: integral floats read as integers — the
+  admin editor re-saves `5.0` as `5`, which is not an edit), and the
+  template identity is part of a row's digest (a curator's re-binding is
+  an edit; an untouched row follows a seed-side template change). Styles
+  are validated two-phase — everything is checked before the first style
+  write, and the whole write phase (templates, then rows) is one
+  transaction. The run report names customized/detached rows, key gaps,
+  and POI rows that differ from the parity fixture. Parameter links are
+  added only for tokens the stored document (or the stored template of a
+  bound row) references.
+- **Admin / live editor**: the template editor previews the template
+  bound for a chosen layer ("Preview as") with a variables panel
+  (preview-only overrides) and lint findings by path; a bound layer row
+  edits its bindings, shows the bound document read-only and offers
+  **Detach from template** (bound document → the row's own inline style,
+  editable as before). There is no reverse mapping from a rendered
+  document back to template + bindings: a per-group change is a binding
+  change, a structural one-off a detach. **No admin path binds an
+  existing inline row** — the add form binds new rows, an existing row is
+  bound by `map_seed --force-styles` (known limitation, design D11).
+- **Rollback order**: `app map_templates_materialize` with this image
+  (schema-neutral: bound rows become inline; a row still matching its
+  fingerprint gets the digest of the inline document, so a plain
+  roll-forward binds it again) → previous image (it ignores the extra
+  columns, and — `seed_digest` has a DB default — still inserts rows on
+  the migrated schema) → optionally the previous `map_seed` (it rewrites
+  every style without touching the fingerprints — export customized rows
+  first; a roll-forward AFTER this step needs `map_seed --force-styles`
+  or `migrate basemaps 0018` first) → later `migrate basemaps 0018` from
+  a one-off job (its reverse materializes too). Lanes on an older branch
+  that inherit bound rows from the template snapshot serve the POI
+  overlays without a document: run the materialize command with a current
+  image or rebase. Deploy: `migrate` → `map_seed`, no `martin_sync`.
+- **Importance gating** ships as two data-only hooks, disabled:
+  `tile_extra_params` (tile-URL suffix; only the cluster parameters the
+  frontend forwards on cluster clicks — `importance_threshold`,
+  `cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`; gated
+  places stay clustered) and `raw_filter` (full profile; a zoom ×
+  importance `step` on the raw layer — enable only after the frontend
+  composes authored filters, today `setFilter` replaces them). **A′ is a
+  binding on three rows per family** — the full overlay, its subset twin
+  and the `<family>-presence` row (whose tile URL mirrors the overlay's);
+  on the overlay rows alone the presence stays ungated (design D6). A filter's
+  zoom is the floored view zoom (vector sources always reparse overzoomed
+  tiles), so stops above the source `maxzoom` are possible. New presence
+  families need two frontend edits (no-fade list `PRESENCE_FAMILIES` and
+  the selection claims) before or with the backend rows.
+
 ### Category icon packs (`iconpacks/`)
 
 Map POI icons are authored as iconpilot packs (skill: `iconpilot`), one pack
