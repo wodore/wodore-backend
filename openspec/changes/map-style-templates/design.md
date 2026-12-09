@@ -298,14 +298,17 @@ MapStyleTemplate (TimeStampedModel)
   description        TextField           admin note (not served)
   document           JSONField           the template (binding/parameter/env tokens allowed)
   bindings_schema    JSONField, nullable {key: {type, default?, min?, max?, description?}}
-  version            CharField(16)       rules version (style-spec release / subset revision)
+  version              CharField(16)       rules version (style-spec release / subset revision)
   styl_ignored_rules JSONField, nullable as on MapLayer today
-  seed_digest        CharField(64)       ownership marker written by map_seed (D7)
+  seed_digest        CharField(64)       ownership marker written by map_seed (D7);
+                                         DB default empty — the previous image
+                                         inserts rows on this schema (D8)
 
 MapLayer
   style_template     FK → MapStyleTemplate, null, blank, PROTECT, related_name="bound_layers"
   style_bindings     JSONField, nullable per-row binding values (validated against the schema)
-  seed_digest        CharField(64)       ownership marker for the row's seeded style content (D7)
+  seed_digest        CharField(64)       ownership marker for the row's seeded style content (D7);
+                                         DB default empty, as on the template
 ```
 
 * The style-source constraint becomes three-way: exactly one of `style`
@@ -399,9 +402,9 @@ style endpoint's render cache is untouched in shape.
   `cluster_max_zoom`, `max_label_zoom` — and any optional structure the
   template chooses to make bindable (collision exemption, icon-size ladder,
   the raw layer's `raw_filter`, extra tile-URL parameters). The template
-  declares them in `bindings_schema` (`type` string | number | boolean |
-  json; optional `default`, `min`, `max`, `description`), which gives typo
-  safety, type checks and admin form hints without a new table.
+  declares them in `bindings_schema` (`type` string | number | integer |
+  boolean | json; optional `default`, `min`, `max`, `description`), which
+  gives typo safety, type checks and admin form hints without a new table.
 * **Parameters** (`MapParameter` + `MapLayerParameter`): by construction
   user-facing — the catalog lists exactly the linked parameters and the
   settings UI renders them. They are shared across layers already: one
@@ -602,9 +605,18 @@ the example hides nothing once every place is raw, and a test pins it.
   schema and version describe the document they were seeded with). On a
   layer row: `seed_digest` over the canonical JSON of the row's seeded
   style content, `{"style": <inline style or null>, "bindings":
-  <style_bindings or null>}` — so a hand edit to a binding (the per-group
-  values the owner wants to keep apart from the grammar) survives exactly
-  like a hand edit to a document.
+  <style_bindings or null>, "template": [slug, profile] | null}` — so a hand edit
+  to a binding (the per-group values the owner wants to keep apart from the
+  grammar) survives exactly like a hand edit to a document. The template
+  identity is part of the fingerprint (review round 3, S4): a row is
+  seeded as *bound to this template with these bindings*, so a curator
+  re-binding it to another template is customized like any edit, while an
+  untouched row follows a seed-side change of template and is re-bound.
+  Fingerprints and seed comparisons run over the number-normalized
+  canonical form (integral floats read as integers — review round 3, B1):
+  the admin editor's JSON round-trip writes `5.0` as `5`, and a stored
+  document that differs from the seed in number form only is the seed's
+  document, not an edit.
 * **Rule.** Overwrite only while the stored content still hashes to the
   recorded digest; otherwise report *customized — left untouched*.
   `map_seed --force-styles` reclaims (and is the only way the seed rewrites
@@ -680,9 +692,18 @@ the example hides nothing once every place is raw, and a test pins it.
   1. With this change's image still deployed: `app map_templates_materialize`
      — schema-neutral: every bound row gets its bound document as inline
      `style` (template `version` and ignore list), `style_template` and
-     `style_bindings` cleared; the three-way constraint still holds.
-  2. Deploy the previous image (it ignores the extra columns).
-  3. Optional and **destructive**: `app map_seed` (previous code) rewrites every style with its own definitions — the previous code has no ownership rule, so customized templates and rows are lost (export them first). It is only needed to return to the pre-change seed state exactly; otherwise skip it and delete the orphan `*-presence` rows by hand (the seed never deletes rows).
+     `style_bindings` cleared; the three-way constraint still holds. The
+     seed fingerprint follows the content (review round 3, S3): a row that
+     still hashed to its digest gets the digest of the inline document it
+     receives, so a roll-forward without step 3 reads it as untouched and
+     binds it again (0 detached); a customized row keeps its stale digest
+     and reads as detached then (`--force-styles`).
+  2. Deploy the previous image. It ignores the extra columns for reads and
+     updates, and — `seed_digest` carries a DB default (review round 3,
+     B2) — inserts layer rows on the new schema too: its seed deletes and
+     re-creates `transport-stops [medium/full]` on every run, and its admin
+     adds layers.
+  3. Optional and **destructive**: `app map_seed` (previous code) rewrites every style with its own definitions — the previous code has no ownership rule, so customized templates and rows are lost (export them first). It is only needed to return to the pre-change seed state exactly; otherwise skip it and delete the orphan `*-presence` rows by hand (the seed never deletes rows). It leaves the fingerprints untouched while rewriting the styles, so a roll-forward AFTER this step finds every seed row stale: it needs `map_seed --force-styles`, or `app migrate basemaps 0018` first (the old schema, where the rows are claimed like a first run).
   4. Later, from a one-off job running this change's image while the old
      pods serve: `app migrate basemaps 0018`.
   The reverse of migration 0019 keeps a materializing backward step as a
@@ -747,7 +768,7 @@ the example hides nothing once every place is raw, and a test pins it.
   node; in an inline or key position it is an error.
 * Everything else comes from `style_bindings`, validated against the
   template's `bindings_schema` (unknown key → error; missing required key →
-  error; type checked; `default` applied when absent). "Optional" means "has a default"; `default: null` is valid for any type (it is type-less), and a bound `null` is valid only where the schema declares that default; `min`/`max` apply to `number` only. Templates have no `spec` dimension — spec variants of a bound row bind the same template row (the POI overlays have a single `medium` variant today).
+  error; type checked; `default` applied when absent). "Optional" means "has a default"; `default: null` is valid for any type (it is type-less), and a bound `null` is valid only where the schema declares that default; `min`/`max` apply to the numeric types (`number`, `integer`) only. `integer` takes a whole number — an `int`, never a `bool` (review round 3, S5): the zoom bindings `cluster_max_zoom`, `max_label_zoom` and `label_min_zoom` are integers because the tile function casts them `::int` (a `12.5` passed every gate and failed every tile of the overlay), and the values inside `tile_extra_params` are checked the same way (integers, except the float `cluster_radius_m`). Templates have no `spec` dimension — spec variants of a bound row bind the same template row (the POI overlays have a single `medium` variant today).
 * **`null` removes the node** — the property or array element disappears.
   This is how optional structure is expressed without conditionals — e.g.
   the collision exemption (`"icon-overlap": "{{layer.icon_overlap}}"`).

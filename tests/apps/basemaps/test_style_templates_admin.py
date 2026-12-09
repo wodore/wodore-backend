@@ -17,8 +17,10 @@
 
 from __future__ import annotations
 
+import io
 import itertools
 import json
+import re
 from collections.abc import Iterator
 from copy import deepcopy
 from html import unescape
@@ -1387,3 +1389,132 @@ class TestEditOnce:
         assert (
             _served(client, "other") == before["other"]
         )  # no other template's documents
+
+
+# ── Review round 3, B1: the editor's number form is not an edit ─────────
+
+_HIDDEN_TAG_RE = re.compile(r"<input\b[^>]*>")
+_ATTR_RE = re.compile(r"([\w-]+)=\"([^\"]*)\"")
+
+
+def _editor_form(document: Any) -> Any:
+    """A JSON document as the admin editor stores it: the browser's
+    round-trip (``JSON.parse`` → ``JSON.stringify``) has one number type,
+    so every integral float comes back an integer (``5.0`` → ``5``) and
+    nothing else changes."""
+    if isinstance(document, float):
+        return int(document) if document.is_integer() else document
+    if isinstance(document, dict):
+        return {key: _editor_form(child) for key, child in document.items()}
+    if isinstance(document, list):
+        return [_editor_form(child) for child in document]
+    return document
+
+
+def _hidden_fields(form: Any) -> dict[str, list[str]]:
+    """``name → posted values`` of a form's fields, each rendered as the
+    hidden input its widget would submit with the current value."""
+    data: dict[str, list[str]] = {}
+    for name in form.fields:
+        for tag in _HIDDEN_TAG_RE.findall(form[name].as_hidden()):
+            attrs = dict(_ATTR_RE.findall(tag))
+            if "name" in attrs:
+                values = data.setdefault(unescape(attrs["name"]), [])
+                values.append(unescape(attrs.get("value", "")))
+    return data
+
+
+def _unchanged_change_form(response: Any) -> dict[str, list[str]]:
+    """The layer change form exactly as the browser posts it UNTOUCHED:
+    every field with its current value, the existing inline rows, and no
+    extra inline forms."""
+    data: dict[str, list[str]] = {}
+    for name, values in _hidden_fields(response.context["adminform"].form).items():
+        data.setdefault(name, []).extend(values)
+    for inline in response.context["inline_admin_formsets"]:
+        formset = inline.formset
+        prefix = str(formset.prefix)
+        existing = list(formset.initial_forms)
+        for form in existing:
+            for name, values in _hidden_fields(form).items():
+                data.setdefault(name, []).extend(values)
+        management = _hidden_fields(formset.management_form)
+        data[f"{prefix}-TOTAL_FORMS"] = [str(len(existing))]
+        data[f"{prefix}-INITIAL_FORMS"] = [str(len(existing))]
+        data[f"{prefix}-MIN_NUM_FORMS"] = [
+            management.get(f"{prefix}-MIN_NUM_FORMS", ["0"])[0]
+        ]
+    return data
+
+
+def _template_payload(template: MapStyleTemplate, document: Any) -> dict[str, str]:
+    """The template change form posted with its OWN current values (an
+    untouched form) and the given document text."""
+    return {
+        **_bound_layers_management(template),
+        "slug": template.slug,
+        "profile": template.profile,
+        "name": template.name,
+        "description": template.description,
+        "version": template.version,
+        "styl_ignored_rules": json.dumps(template.styl_ignored_rules),
+        "document": json.dumps(document),
+        "bindings_schema": json.dumps(template.bindings_schema),
+    }
+
+
+@pytest.mark.django_db
+class TestEditorNumberForm:
+    """The admin editor's JSON round-trip stores every integral float as an
+    integer. A seeded row or template re-saved that way — a no-op to the
+    curator — must still read as *seeded* (review round 3, B1): the
+    fingerprint ignores number form, so the next seed run neither rewrites
+    the content nor reports it customized."""
+
+    def test_a_no_op_save_of_a_seeded_row_keeps_it_seeded(self, client: Client) -> None:
+        call_command("map_seed", verbosity=0)
+        huts = MapLayer.objects.get(slug="huts", spec="medium", profile="full")
+        assert huts.style is not None and huts.seed_state() == "seeded"
+        editor_form = _editor_form(huts.style)
+        assert json.dumps(editor_form) != json.dumps(huts.style)  # 24 integral floats
+
+        response = client.get(_change_url(huts))
+        assert response.status_code == 200
+        data = _unchanged_change_form(response)
+        assert json.loads(data["style"][0]) == huts.style  # the form round-trips
+        data["style"] = [json.dumps(editor_form)]  # the editor's save
+
+        response = client.post(_change_url(huts), data)
+        assert response.status_code == 302, (
+            getattr(response, "context_dict", None) or response.content[:4000]
+        )
+        huts.refresh_from_db()
+        assert json.dumps(huts.style) == json.dumps(editor_form)  # stored as posted
+        assert huts.seed_state() == "seeded"
+        out = io.StringIO()
+        call_command("map_seed", stdout=out)
+        assert "0 customized, 0 detached, 0 reclaimed" in out.getvalue()
+        assert "left untouched" not in out.getvalue()
+
+    def test_a_no_op_save_of_a_seeded_template_keeps_it_seeded(
+        self, client: Client
+    ) -> None:
+        call_command("map_seed", verbosity=0)
+        template = MapStyleTemplate.objects.get(slug="poi-overlay", profile="full")
+        assert template.seed_state() == "seeded"
+        editor_form = _editor_form(template.document)
+        assert json.dumps(editor_form) != json.dumps(template.document)  # 18 floats
+
+        response = client.post(
+            _change_url(template), _template_payload(template, editor_form)
+        )
+        assert response.status_code == 302, (
+            getattr(response, "context_dict", None) or response.content[:4000]
+        )
+        template.refresh_from_db()
+        assert json.dumps(template.document) == json.dumps(editor_form)
+        assert template.seed_state() == "seeded"
+        out = io.StringIO()
+        call_command("map_seed", stdout=out)
+        assert "0 created, 0 updated, 3 unchanged" in out.getvalue()
+        assert "0 customized, 0 detached, 0 reclaimed" in out.getvalue()

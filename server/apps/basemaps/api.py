@@ -1265,7 +1265,10 @@ def basemap_composition(
     ``BindingError``) is skipped with a warning and the basemap still
     serves — never a document with a ``{{layer.…}}`` token in it — and
     its inputs fold the template's digest, so a template edit rotates
-    every basemap composing a bound row.
+    every basemap composing a bound row. An INLINE presence row that
+    cannot be served (a leftover binding token written behind the save
+    gate, an unresolved env token) is skipped the same way and warns the
+    same once (review round 3, nit 2).
     """
     if (
         layer.role != MapLayer.Role.basemap
@@ -1301,14 +1304,15 @@ def basemap_composition(
     for presence in presences:
         style = _owned_document(presence)
         if style is None:
-            if presence.style_template is not None:
-                # The serve-time guard for presence blocks: a block that
-                # cannot be bound is skipped (never served with a
-                # ``{{layer.…}}`` token in it), named once like the
-                # catalog's gated layers — the basemap still serves.
-                reason = _unservable_reason(presence)
-                if reason is not None:
-                    _warn_gated(presence, reason)
+            # The serve-time guard for presence blocks: a block that
+            # cannot be served — bound and unbindable, or carrying a
+            # ``{{layer.…}}`` token / an unresolved env token from
+            # whatever source — is skipped (never served with a token in
+            # it), named once like the catalog's gated layers; the
+            # basemap still serves.
+            reason = _unservable_reason(presence)
+            if reason is not None:
+                _warn_gated(presence, reason)
             continue
         if not (isinstance(style, dict) and style.get("layers")):
             continue

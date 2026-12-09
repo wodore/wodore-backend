@@ -22,6 +22,12 @@ document must carry no leftover ``{{layer.…}}`` token (a document that
 cannot be produced at all fails naming the binder's reason). The
 template's rules version and styl ignore list stand in for the row's
 own, which bound rows leave empty.
+
+The same two document checks run on INLINE rows (review round 3, nit 6
+— the save gate ``MapLayer.clean()`` rejects both, an ORM write skips
+it): a leftover binding token in a stored ``style`` fails the sweep,
+and so does a parameter token the row does not link (the control would
+never resolve).
 """
 
 from __future__ import annotations
@@ -31,14 +37,42 @@ from typing import Any, override
 from django.core.management.base import BaseCommand, CommandError
 from django.db.models import Q
 
-from server.apps.basemaps import binding
-from server.apps.basemaps.models import MapLayer, MapStyleTemplate
+from server.apps.basemaps import binding, validation
+from server.apps.basemaps.models import MapLayer, MapLayerParameter, MapStyleTemplate
 from server.apps.basemaps.validation import (
     StyleValidationError,
     run_styl,
     validate_subset_style,
 )
 from server.apps.basemaps.validation import validate_style_spec as structural
+
+
+def _leftover_problem(document: dict[str, Any], kind: str) -> str | None:
+    """The failure for a produced document that still carries a binding
+    token (``kind`` names the document: "bound document" or "inline
+    style"), ``None`` when it carries none."""
+    leftover = binding.binding_tokens(document)
+    if not leftover:
+        return None
+    return f"leftover binding token(s) in the {kind}: " + ", ".join(
+        sorted("{{layer." + key + "}}" for key in leftover)
+    )
+
+
+def _unlinked_parameter_problems(
+    linked: set[str], document: dict[str, Any]
+) -> list[str]:
+    """Parameter tokens the document references that the row does not
+    link — the token rule of ``MapLayer.clean()``, which an ORM write
+    skips (review round 3, nit 6)."""
+    unknown = validation.unknown_tokens(document) - linked
+    if not unknown:
+        return []
+    return [
+        "unlinked parameter token(s) — the row does not link a parameter "
+        "its document references: "
+        + ", ".join(sorted("{{" + slug + "}}" for slug in unknown))
+    ]
 
 
 def _template_problems(template: MapStyleTemplate) -> list[str]:
@@ -82,12 +116,12 @@ def _bound_problems(
     except binding.BindingError as exc:
         problems.append(f"bound document cannot be produced: {exc}")
         return problems, None
-    leftover = binding.binding_tokens(document)
-    if leftover:
-        problems.append(
-            "leftover binding token(s) in the bound document: "
-            + ", ".join(sorted("{{layer." + key + "}}" for key in leftover))
-        )
+    if document is None:  # pragma: no cover — a bound row always has a document
+        problems.append("bound document could not be produced")
+        return problems, None
+    leftover = _leftover_problem(document, "bound document")
+    if leftover is not None:
+        problems.append(leftover)
     return problems, document
 
 
@@ -98,8 +132,9 @@ class Command(BaseCommand):
         "Sweep map styles: structural checks for every row, the subset "
         "whitelist for profile=subset rows, version presence for inline "
         "rows, the binding schema and leftover-token checks for "
-        "template-bound rows, styl E-codes (when the binary is on PATH). "
-        "Fails nonzero naming every violation."
+        "template-bound rows, leftover binding tokens and unlinked "
+        "parameter tokens on every row, styl E-codes (when the binary is "
+        "on PATH). Fails nonzero naming every violation."
     )
 
     @override
@@ -115,6 +150,12 @@ class Command(BaseCommand):
             .order_by("slug", "spec", "profile")
         )
         total = layers.count()
+        # the parameter links of every swept row, in one query
+        linked: dict[int, set[str]] = {}
+        for layer_id, slug in MapLayerParameter.objects.filter(
+            layer__in=layers.values("pk")
+        ).values_list("layer_id", "parameter__slug"):
+            linked.setdefault(layer_id, set()).add(slug)
         for layer in layers:
             label = f"{layer.slug} [{layer.spec}/{layer.profile}]"
             if layer.style_template is not None:
@@ -128,6 +169,17 @@ class Command(BaseCommand):
                 style = layer.effective_style()
                 if style is None:  # the queryset filters style__isnull=False
                     continue
+                # the save gate rejects both on an inline row; an ORM
+                # write skips it (review round 3, nit 6)
+                leftover = _leftover_problem(style, "inline style")
+                if leftover is not None:
+                    failures.append(f"{label}: {leftover}")
+            failures.extend(
+                f"{label}: {problem}"
+                for problem in _unlinked_parameter_problems(
+                    linked.get(layer.pk, set()), style
+                )
+            )
             try:
                 structural(style)
                 if layer.profile == MapLayer.Profile.subset:

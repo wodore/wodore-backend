@@ -178,6 +178,27 @@ def _seed(**options: Any) -> str:
     return out.getvalue()
 
 
+def _editor_form(document: Any) -> Any:
+    """A JSON document as the admin editor stores it (review round 3, B1):
+    the browser's round-trip (``JSON.parse`` → ``JSON.stringify``) has one
+    number type, so every integral float comes back an integer
+    (``5.0`` → ``5``) and nothing else changes. Python's ``==`` hides the
+    difference (``5 == 5.0``); ``json.dumps`` and the digests show it."""
+    if isinstance(document, float):
+        return int(document) if document.is_integer() else document
+    if isinstance(document, dict):
+        return {key: _editor_form(child) for key, child in document.items()}
+    if isinstance(document, list):
+        return [_editor_form(child) for child in document]
+    return document
+
+
+def _strict_digest(content: Any) -> str:
+    """The fingerprint the seed recorded BEFORE review round 3 (B1): the
+    strict canonical JSON, which keeps ``5.0`` and ``5`` apart."""
+    return hashlib.sha256(binding.canonical_json(content).encode()).hexdigest()[:16]
+
+
 def _snapshot() -> dict[str, Any]:
     """Style content + timestamps of every row the no-op rule protects."""
     return {
@@ -406,6 +427,52 @@ class TestTemplateContracts:
         assert rebound["sprite"][0]["id"] == "big"
         assert "big:mono/amenity.restaurant" in json.dumps(rebound)
 
+    def test_the_zoom_bindings_are_integers(self) -> None:
+        """Review round 3, S5: every zoom binding is declared ``integer``
+        with a whole-number range — the tile function casts
+        ``max_label_zoom`` and ``cluster_max_zoom`` ``::int`` (a ``12.5``
+        passed every gate as a ``number`` and failed every tile), and the
+        label steps take whole zooms too."""
+        zooms = {"cluster_max_zoom", "max_label_zoom", "label_min_zoom"}
+        declared = {
+            (key, name): entry
+            for key, schema in lib.STYLE_TEMPLATE_SCHEMAS.items()
+            for name, entry in schema.items()
+            if name in zooms
+        }
+        assert (
+            len(declared) == 7
+        )  # cluster_max_zoom ×3, max_label_zoom ×3, label_min_zoom
+        for (key, name), entry in declared.items():
+            assert entry["type"] == "integer", (key, name)
+            assert entry["min"] == 0 and isinstance(entry["max"], int), (key, name)
+        assert not [
+            name
+            for schema in lib.STYLE_TEMPLATE_SCHEMAS.values()
+            for name, entry in schema.items()
+            if entry["type"] == "number"
+        ]
+        for key, schema in lib.STYLE_TEMPLATE_SCHEMAS.items():
+            assert binding.schema_errors(schema) == [], key
+        # the seeded values are integers (never floats, never bools)
+        for group in GROUPS:
+            for profile in (FULL, SUBSET):
+                bindings = binding.effective_values(
+                    lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_OVERLAY_TEMPLATE, profile)],
+                    lib.poi_bindings(group, profile),
+                    {},
+                )
+                for name in ("cluster_max_zoom", "max_label_zoom"):
+                    assert type(bindings[name]) is int, (group, profile, name)
+        for family in lib.POI_PRESENCE_FAMILIES:
+            bindings = binding.effective_values(
+                lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_PRESENCE_TEMPLATE, FULL)],
+                lib.poi_presence_bindings(family),
+                {},
+            )
+            for name in ("label_min_zoom", "cluster_max_zoom", "max_label_zoom"):
+                assert type(bindings[name]) is int, (family, name)
+
 
 # ── Optional importance gate ───────────────────────────────────────────
 
@@ -473,6 +540,21 @@ class TestImportanceGate:
             ("&&importance_threshold=65", "not a &name=value parameter"),
             (None, "must be a string"),
             (65, "must be a string"),
+            # review round 3, S5: every value must cast as the tile function
+            # reads it — an integer, except the float cluster_radius_m …
+            (
+                "&importance_threshold=65.5",
+                "importance_threshold='65.5' is not an integer",
+            ),
+            ("&cluster_ref_zoom=8.5", "is not an integer"),
+            ("&importance_threshold=65&cluster_ref_zoom=8", None),
+            ("&cluster_radius_m=5000.5", None),
+            ("&cluster_radius_m=abc", "cluster_radius_m='abc' is not a number"),
+            # … and no parameter twice (review round 3, nit 1)
+            (
+                "&importance_threshold=60&importance_threshold=70",
+                "'importance_threshold' is set more than once",
+            ),
         ],
     )
     def test_tile_extra_params_rule(self, value: Any, problem: str | None) -> None:
@@ -480,6 +562,37 @@ class TestImportanceGate:
         assert (found is None) == (problem is None)
         if problem is not None:
             assert problem in (found or "")
+
+    def test_the_template_params_are_parsed_not_matched_as_a_substring(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 3, nit 1: the "already carried" check reads the
+        tile URL template's PARSED query names — the trailing
+        ``{{layer.tile_extra_params}}`` token is the value of
+        ``cache_ttl_days``, not a parameter, and a forwarded parameter that
+        merely CONTAINS the name of a template parameter (``label_zoom`` in
+        ``max_label_zoom``) is not "already carried"."""
+        assert lib.POI_TILE_URL_TEMPLATE_PARAMS == {
+            "category_tree",
+            "fields",
+            "max_label_zoom",
+            "cluster_max_zoom",
+            "cache_ttl_days",
+        }
+        # the token rides the template, but is no parameter name
+        assert "tile_extra_params" in lib.POI_TILE_URL_TEMPLATE
+        assert "tile_extra_params" not in lib.POI_TILE_URL_TEMPLATE_PARAMS
+        monkeypatch.setattr(
+            lib,
+            "FORWARDABLE_CLUSTER_PARAMS",
+            lib.FORWARDABLE_CLUSTER_PARAMS | {"label_zoom"},
+        )
+        # the substring test used to reject this as carried by the template
+        assert lib.tile_extra_params_problem("&label_zoom=3") is None
+        assert lib.tile_extra_params_problem("&cluster_max_zoom=12") == (
+            "'cluster_max_zoom' is already carried by the tile URL template — set "
+            "it through its own binding"
+        )
 
     def test_gated_sample_equals_the_documented_example(self) -> None:
         """The committed gated sample IS the full template bound for
@@ -1211,7 +1324,9 @@ def _inline_again(*, digests: bool, templateless: bool = True) -> None:
                 version=STYLE_SPEC_VERSION if profile == FULL else SUBSET_REVISION,
                 styl_ignored_rules=None,
                 seed_digest=(
-                    binding.content_digest({"style": document, "bindings": None})
+                    binding.content_digest(
+                        binding.seeded_style_content(document, None, None)
+                    )
                     if digests
                     else ""
                 ),
@@ -1258,8 +1373,18 @@ class TestSeededCatalog:
                     STYLE_SPEC_VERSION if profile == FULL else SUBSET_REVISION
                 )
                 assert row.seed_state() == "seeded"
+                # the fingerprint: inline style, bindings AND the template (S4)
                 assert row.seed_digest == binding.content_digest(
-                    {"style": None, "bindings": lib.poi_bindings(group, profile)}
+                    binding.seeded_style_content(
+                        None,
+                        lib.poi_bindings(group, profile),
+                        (lib.POI_OVERLAY_TEMPLATE, profile),
+                    )
+                )
+                assert row.seed_digest != binding.content_digest(
+                    binding.seeded_style_content(
+                        None, lib.poi_bindings(group, profile), None
+                    )
                 )
         # the shared knob: linked on the ten full rows, on no subset row
         full_links = set(
@@ -1558,11 +1683,13 @@ class TestOwnership:
         assert SECOND_KNOB not in json.dumps(_template("poi-overlay", FULL).document)
 
     def test_a_row_rebound_to_another_template_is_reported(self) -> None:
-        """Review nit: a seed row a curator re-bound to another template is
-        left alone — and now REPORTED as customized (the fingerprint covers
-        style and bindings, not the template FK, so it used to pass as
-        owned and vanish from the report); --force-styles takes it back
-        and reports it as reclaimed."""
+        """A seed row a curator re-bound to another template is left alone
+        and REPORTED as customized; --force-styles takes it back and
+        reports it as reclaimed. Since review round 3 (S4) this follows
+        from the fingerprint alone — it names the template the row binds,
+        so a re-bound row no longer hashes to its recorded digest (it used
+        to pass as owned and vanish from the report, back when only a
+        special case caught it)."""
         _seed()
         seeded = _template("poi-overlay", FULL)
         other = MapStyleTemplate.objects.create(
@@ -1758,8 +1885,10 @@ class TestOwnership:
                 assert row.version == ""
         for slug in POI_PRESENCE_SLUGS:
             assert MapLayer.objects.get(slug=slug).is_bound
-        assert "0 claimed (no digest recorded)" in out
         assert "0 customized, 0 detached, 0 reclaimed" in out
+        # the converting-run report: every untouched row is CLAIMED (its
+        # digest still matched) and bound — not a digest-less first run
+        assert ", 20 claimed (no digest recorded)," in out
         assert "POI reference check" not in out
         assert binding.canonical_json(_comparable(_served("restaurant", SUBSET))) == (
             binding.canonical_json(_fixture("restaurant", SUBSET))
@@ -2046,6 +2175,312 @@ class TestOwnership:
         finally:
             entry["style_bindings"] = seed_bindings
         assert _snapshot() == before
+
+    # ── review round 3 ──────────────────────────────────────────────────
+
+    def test_editor_number_form_is_not_a_customization(self) -> None:
+        """Review round 3, B1: the admin editor's JSON round-trip stores every
+        integral float as an integer (``huts [medium/full]`` carries 24). A
+        stored document that differs from the seed in number FORM only is
+        the seed's — never rewritten, never reported customized — in every
+        state the bug hit: a digest-less row, a row with the current
+        fingerprint, and ``--force-styles`` on a row whose fingerprint the
+        pre-fix seed recorded over the float form."""
+        _seed()
+        huts = _row("huts")
+        seeded_form = huts.style
+        assert seeded_form is not None and huts.seed_state() == "seeded"
+        editor_form = _editor_form(seeded_form)
+        assert editor_form == seeded_form  # Python's == hides it (5 == 5.0) …
+        assert json.dumps(editor_form) != json.dumps(seeded_form)  # … the form differs
+        assert _strict_digest(seeded_form) != _strict_digest(editor_form)
+        assert binding.content_digest(seeded_form) == binding.content_digest(
+            editor_form
+        )
+
+        # (a) digest-less (a database from before the fingerprints): the row
+        # is claimed, its document is NOT rewritten (it is the seed's) and
+        # only the digest is written — afterwards the row reads as seeded
+        MapLayer.objects.filter(pk=huts.pk).update(style=editor_form, seed_digest="")
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        writes = _style_writes(queries.captured_queries)
+        assert [verb for verb, _clause in writes] == ["UPDATE"] * len(writes), writes
+        assert all(
+            re.fullmatch(r'"seed_digest" = \'[0-9a-f]{16}\'', clause)
+            for _verb, clause in writes
+        ), writes
+        huts = _row("huts")
+        assert json.dumps(huts.style) == json.dumps(editor_form)
+        assert huts.seed_state() == "seeded"
+        assert "1 claimed (no digest recorded)" in out
+        out = _seed()
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+        assert "Seed complete: 0 created, 0 updated" in out
+
+        # (b) with the current fingerprint: the curator saves the row in the
+        # editor (the float form comes back as integers) — the next plain
+        # run finds nothing customized and writes nothing
+        MapLayer.objects.filter(pk=huts.pk).update(style=seeded_form)
+        assert _row("huts").seed_state() == "seeded"  # one content, two forms
+        MapLayer.objects.filter(pk=huts.pk).update(style=editor_form)  # the save
+        assert _row("huts").seed_state() == "seeded"
+        before = _snapshot()
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        assert _no_style_writes(queries.captured_queries) == []
+        assert _snapshot() == before
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+        # (c) a STALE fingerprint on the editor-saved row — one an earlier
+        # build recorded over the float form: the row reads customized, a
+        # plain run leaves it untouched, and --force-styles re-records the
+        # digest WITHOUT rewriting the document (the content is the
+        # seed's). Before B1 the re-recorded strict digest still
+        # described the float form, so the row stayed customized forever
+        # and every force run "wrote only the fingerprint" for nothing.
+        MapLayer.objects.filter(pk=huts.pk).update(
+            seed_digest=_strict_digest({"style": seeded_form, "bindings": None})
+        )
+        assert _row("huts").seed_state() == "customized"
+        out = _seed()
+        assert "customized — left untouched: huts [medium/full]" in out
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed(force_styles=True)
+        writes = _style_writes(queries.captured_queries)
+        assert len(writes) == 1 and writes[0][0] == "UPDATE", writes
+        assert re.fullmatch(r'"seed_digest" = \'[0-9a-f]{16}\'', writes[0][1]), writes
+        huts = _row("huts")
+        assert json.dumps(huts.style) == json.dumps(editor_form)  # not rewritten
+        assert huts.seed_state() == "seeded"
+        assert "reclaimed (--force-styles): huts [medium/full]" in out
+        assert "0 customized, 0 detached, 1 reclaimed" in out
+        before = _snapshot()
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        assert _no_style_writes(queries.captured_queries) == []
+        assert _snapshot() == before
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+    def test_an_editor_saved_template_stays_seeded_and_follows_the_seed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 3, B1 on a template row: ``poi-overlay [full]``
+        carries 18 integral floats, which the editor re-saves as integers.
+        Digest-less: not written (the content is the seed's), digest
+        recorded, seeded. With the current fingerprint: a plain run writes
+        nothing and reports nothing customized, and a changed seed
+        definition reaches the template instead of being blocked as
+        "customized — left untouched" forever."""
+        _seed()
+        template = _template("poi-overlay", FULL)
+        seeded_form = template.document
+        editor_form = _editor_form(seeded_form)
+        assert json.dumps(editor_form) != json.dumps(seeded_form)
+        assert binding.content_digest(seeded_form) == binding.content_digest(
+            editor_form
+        )
+        MapStyleTemplate.objects.filter(pk=template.pk).update(
+            document=editor_form, seed_digest=""
+        )
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        writes = _style_writes(queries.captured_queries)
+        assert len(writes) == 1 and writes[0][0] == "UPDATE", writes
+        assert re.fullmatch(r'"seed_digest" = \'[0-9a-f]{16}\'', writes[0][1]), writes
+        template = _template("poi-overlay", FULL)
+        assert json.dumps(template.document) == json.dumps(editor_form)
+        assert template.seed_state() == "seeded"
+        out = _seed()
+        assert "0 created, 0 updated, 3 unchanged" in out
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+        # the seed definition changes in code: the template follows it
+        _patch_template(monkeypatch, FULL, _retint)
+        out = _seed()
+        template = _template("poi-overlay", FULL)
+        assert "#fcfcfc" in json.dumps(template.document)
+        assert template.seed_state() == "seeded"
+        assert "style template customized" not in out
+        assert "0 created, 1 updated, 2 unchanged" in out
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+    def test_a_seed_side_template_change_reaches_untouched_rows(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 3, S4: the template identity is inside the
+        fingerprint. A row untouched since the last seed FOLLOWS when the
+        seed definition moves it to another template — it is re-bound
+        (with the seed's bindings) and reads as seeded; the reverse — a
+        curator re-binding a row — is ``test_a_row_rebound_to_another_
+        template_is_reported``."""
+        _seed()
+        v2 = next(
+            definition
+            for definition in STYLE_TEMPLATES
+            if (definition["slug"], definition["profile"])
+            == (lib.POI_OVERLAY_TEMPLATE, FULL)
+        )
+        monkeypatch.setattr(
+            map_seed,
+            "STYLE_TEMPLATES",
+            [
+                *STYLE_TEMPLATES,
+                {**v2, "slug": "poi-overlay-v2", "name": "POI overlays v2"},
+            ],
+        )
+        monkeypatch.setitem(_entry("tourism"), "style_template", "poi-overlay-v2")
+        out = _seed()
+        tourism = _row("tourism")
+        assert tourism.style_template_id == _template("poi-overlay-v2", FULL).pk
+        assert tourism.style_bindings == lib.poi_bindings("tourism")
+        assert tourism.seed_state() == "seeded"
+        assert tourism.seed_digest == binding.content_digest(
+            binding.row_seeded_content(tourism)
+        )
+        assert "cluster_max_zoom=9" in _tile_url(_served("tourism"), "wd-tourism")
+        # the other nine groups still bind the first template
+        assert _template("poi-overlay", FULL).bound_layers.count() == 9
+        assert "Style template created: poi-overlay-v2 [full]" in out
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+        before = _snapshot()
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        assert _no_style_writes(queries.captured_queries) == []
+        assert _snapshot() == before
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+    def test_materialized_rows_are_bound_again_by_one_plain_seed_run(self) -> None:
+        """Review round 3, S3: ``map_templates_materialize`` writes the
+        INLINE-form fingerprint for every row whose content still matched
+        its digest, so a roll-forward (this image again) binds them all
+        again in ONE plain run — nothing reads as detached. A row
+        customized before the rollback keeps its stale fingerprint: it is
+        reported detached, and only ``--force-styles`` re-attaches it."""
+        _seed()
+        MapLayer.objects.filter(slug="tourism", profile=FULL).update(
+            style_bindings={**lib.poi_bindings("tourism"), "cluster_max_zoom": 8}
+        )
+        stale_digest = _row("tourism").seed_digest
+        out = io.StringIO()
+        call_command("map_templates_materialize", stdout=out)
+        assert "23 of 23 template-bound row(s) materialized" in out.getvalue()
+        assert "22 row(s) keep a matching seed fingerprint" in out.getvalue()
+        assert "1 customized row(s) keep a stale one" in out.getvalue()
+        assert not MapLayer.objects.filter(style_template__isnull=False).exists()
+        for group in GROUPS:
+            for profile in (FULL, SUBSET):
+                row = _row(group, profile)
+                if (group, profile) == ("tourism", FULL):
+                    assert row.seed_state() == "customized"  # the pre-rollback edit
+                    assert row.seed_digest == stale_digest
+                else:
+                    assert row.seed_state() == "seeded", (group, profile)
+        for slug in POI_PRESENCE_SLUGS:
+            row = MapLayer.objects.get(slug=slug)
+            assert row.seed_state() == "seeded", slug
+
+        out = _seed()
+        for group in GROUPS:
+            for profile in (FULL, SUBSET):
+                row = _row(group, profile)
+                if (group, profile) == ("tourism", FULL):
+                    assert not row.is_bound  # customized before the rollback
+                    assert "detached — left untouched: tourism [medium/full]" in out
+                else:
+                    assert row.is_bound and row.seed_state() == "seeded", (
+                        group,
+                        profile,
+                    )
+        for slug in POI_PRESENCE_SLUGS:
+            assert MapLayer.objects.get(slug=slug).is_bound, slug
+        assert "0 customized, 1 detached, 0 reclaimed" in out
+        # the converting-run report: the 22 rows whose fingerprint followed
+        # the materialized document are claimed and bound (no first run —
+        # every row carries a digest)
+        assert ", 22 claimed (no digest recorded)," in out
+        assert "POI reference check" not in out
+        out = _seed(force_styles=True)
+        tourism = _row("tourism")
+        assert tourism.is_bound and tourism.seed_state() == "seeded"
+        assert tourism.style_bindings == lib.poi_bindings("tourism")
+        assert "0 customized, 0 detached, 1 reclaimed" in out
+        before = _snapshot()
+        with CaptureQueriesContext(connection) as queries:
+            out = _seed()
+        assert _no_style_writes(queries.captured_queries) == []
+        assert _snapshot() == before
+        assert "0 customized, 0 detached, 0 reclaimed" in out
+
+    def test_the_write_phase_is_one_transaction(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Review round 3, S6: templates and layer rows are written in ONE
+        transaction. A failure after the templates were written (here: on
+        the second layer row) rolls them back too — never a rewritten
+        template left behind with bound rows that were never validated
+        against it. The two-phase gate still runs before it
+        (``test_two_phase_gate_aborts_before_any_style_write``), and the
+        digest-only writes' ``pgtrigger.ignore`` runs inside the block
+        (``TestDigestOnlyWrites`` — every ``map_seed`` call there is
+        inside it now)."""
+        original = map_seed.Command._apply_layer
+        written: list[int] = []
+
+        def failing_after_one_row(
+            command: map_seed.Command,
+            plan: Any,
+            params: dict[str, MapParameter],
+            orgs: dict[str, Any],
+        ) -> tuple[int, int]:
+            result = original(command, plan, params, orgs)
+            written.append(plan.existing.pk if plan.existing is not None else 0)
+            if len(written) == 2:
+                raise RuntimeError("boom between the rows")
+            return result
+
+        monkeypatch.setattr(map_seed.Command, "_apply_layer", failing_after_one_row)
+        with pytest.raises(RuntimeError, match="boom between the rows"):
+            _seed()
+        assert len(written) == 2  # it got past the templates and a first row
+        assert MapStyleTemplate.objects.count() == 0  # … which rolled back
+        assert MapLayer.objects.count() == 0
+        assert not MapLayerParameter.objects.filter(
+            parameter__slug=lib.POI_ICON_SCALE_PARAM
+        ).exists()
+
+    def test_the_gate_rejects_fractional_zoom_bindings_and_uncastable_tile_params(
+        self,
+    ) -> None:
+        """Review round 3, S5: the seed gate checks the ``integer`` zoom
+        bindings and the values inside ``tile_extra_params`` — a bad seed
+        definition fails naming the row and the key, before any write."""
+        _seed()
+        entry = _entry("utilities")
+        seed_bindings = entry["style_bindings"]
+        before = _snapshot()
+        try:
+            entry["style_bindings"] = {**seed_bindings, "cluster_max_zoom": 9.5}
+            with pytest.raises(
+                CommandError,
+                match=r"utilities \[medium/full\] ← poi-overlay \[full\]: "
+                "cluster_max_zoom: expected an integer, got float",
+            ):
+                _seed()
+            assert _snapshot() == before
+            entry["style_bindings"] = {
+                **seed_bindings,
+                "tile_extra_params": "&importance_threshold=65.5",
+            }
+            with pytest.raises(
+                CommandError,
+                match=r"utilities \[medium/full\] ← poi-overlay \[full\]: "
+                "tile_extra_params importance_threshold='65.5' is not an integer",
+            ):
+                _seed()
+            assert _snapshot() == before
+        finally:
+            entry["style_bindings"] = seed_bindings
 
 
 def _bake_multiplier(expression: Any) -> Any:

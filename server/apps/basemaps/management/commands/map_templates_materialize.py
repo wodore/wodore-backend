@@ -12,6 +12,14 @@ current three-way style-source constraint and the previous
 ``style_xor_style_url`` hold for every row afterwards, so the previous
 image (which ignores the extra columns) serves identical documents.
 
+The seed fingerprint follows the content: a row that still hashed to its
+recorded digest as a bound row gets the digest of the inline document it
+receives, so a later roll-forward (this image again) reads it as
+untouched since the last seed and binds it again (0 detached). A row that
+was customized before the rollback keeps its stale fingerprint and is
+reported as detached on the roll-forward: ``map_seed --force-styles"
+re-attaches it.
+
 Usage::
 
     app map_templates_materialize      # every template-bound row
@@ -21,7 +29,11 @@ bound document cannot be produced (a leftover token, a missing required
 binding, …) is reported, left bound, and makes the command exit nonzero —
 fix the row or its template and run again. After the previous image is
 deployed, that image's ``map_seed`` is optional and DESTRUCTIVE (it has no
-ownership rule); orphan ``*-presence`` rows can simply be deleted.
+ownership rule; it rewrites every style WITHOUT touching the fingerprints
+the rows carry — so a roll-forward AFTER that step needs ``map_seed
+--force-styles`` for every seed row, or ``migrate basemaps 0018`` first
+with the old schema, where the rows are claimed like a first run); orphan
+``*-presence`` rows can simply be deleted.
 """
 
 from __future__ import annotations
@@ -72,6 +84,14 @@ class Command(BaseCommand):
                 "into inline styles."
             )
         )
+        seeded = sum(1 for row in rows if row.seeded)
+        if seeded != done:
+            self.stdout.write(
+                f"  {seeded} row(s) keep a matching seed fingerprint — the next "
+                "seed run of this image binds them again; "
+                f"{done - seeded} customized row(s) keep a stale one and read "
+                "as detached then (map_seed --force-styles re-attaches)."
+            )
         if done < len(rows):
             failed = len(rows) - done
             raise CommandError(

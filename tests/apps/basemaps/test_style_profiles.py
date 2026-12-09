@@ -1463,7 +1463,21 @@ class TestSweepCommand:
         type(template).objects.filter(pk=template.pk).update(
             styl_ignored_rules=["E003"]
         )
-        _make("inline-ignored", style=deepcopy(SUBSET_RASTER), version="1.0")
+        inline = _make("inline-ignored", style=deepcopy(SUBSET_RASTER), version="1.0")
+        # the sweep checks parameter tokens against the row's links too (as
+        # ``MapLayer.clean()`` does — review round 3, nit 6): the test
+        # style's ``{{test.opacity}}`` must be a linked parameter
+        from server.apps.basemaps.models import MapLayerParameter, MapParameter
+
+        parameter = MapParameter.objects.create(
+            slug="test.opacity",
+            kind=MapParameter.Kind.number,
+            label="Opacity",
+            description="",
+            default=1,
+            constraints=None,
+        )
+        MapLayerParameter.objects.create(layer=inline, parameter=parameter)
         MapLayer.objects.filter(slug="inline-ignored").update(
             styl_ignored_rules=["E003"]
         )
@@ -1474,6 +1488,71 @@ class TestSweepCommand:
         _stdout, stderr = self._sweep_failing()
         assert "sweep-bound [medium/full]: styl: E003" in stderr
         assert "inline-ignored" not in stderr
+
+    def test_sweep_fails_on_an_inline_binding_token_and_on_unlinked_parameters(
+        self,
+    ) -> None:
+        """Review round 3, nit 6: the sweep also runs the two document
+        checks ``MapLayer.clean()`` makes and an ORM write skips — no
+        binding token in a stored inline style, and every parameter token
+        the document references linked on the row (inline and bound
+        alike)."""
+        from server.apps.basemaps.models import MapLayerParameter, MapParameter
+
+        template, row = self._bound_pair()
+        smuggled: dict[str, Any] = {
+            "version": 8,
+            "name": "smuggled",
+            "sources": {"wd-x": {"type": "vector", "tiles": ["https://t/x"]}},
+            "layers": [
+                {
+                    "id": "x",
+                    "type": "circle",
+                    "source": "wd-x",
+                    "source-layer": "x",
+                    "paint": {"circle-radius": "{{layer.radius}}"},
+                }
+            ],
+        }
+        inline = _make("inline-smuggled", style=smuggled)
+        _stdout, stderr = self._sweep_failing()
+        assert (
+            "inline-smuggled [medium/full]: leftover binding token(s) in the "
+            "inline style: {{layer.radius}}"
+        ) in stderr
+        assert "sweep-bound" not in stderr  # the bound row is fine
+
+        # the token replaced by a parameter the row does not link — an
+        # inert knob on the inline row …
+        parameter = MapParameter.objects.create(
+            slug="sweep.knob",
+            kind=MapParameter.Kind.number,
+            label="Knob",
+            description="",
+            default=1,
+            constraints=None,
+        )
+        smuggled["layers"][0]["paint"]["circle-radius"] = ["*", 3, "{{sweep.knob}}"]
+        MapLayer.objects.filter(pk=inline.pk).update(style=smuggled)
+        _stdout, stderr = self._sweep_failing()
+        assert (
+            "inline-smuggled [medium/full]: unlinked parameter token(s) — the row "
+            "does not link a parameter its document references: {{sweep.knob}}"
+        ) in stderr
+        # … and on the BOUND row: its template gained the token
+        document = deepcopy(template.document)
+        document["layers"][0]["paint"]["circle-opacity"] = ["*", 1, "{{sweep.knob}}"]
+        type(template).objects.filter(pk=template.pk).update(document=document)
+        cache.clear()
+        _stdout, stderr = self._sweep_failing()
+        assert "sweep-bound [medium/full]: unlinked parameter token(s)" in stderr
+        assert "{{sweep.knob}}" in stderr
+        # linking the parameter on both rows clears both
+        for target in (inline, row):
+            MapLayerParameter.objects.create(layer=target, parameter=parameter)
+        stdout, stderr = self._sweep()
+        assert stderr == ""
+        assert "all 2 style(s) valid (1 template-bound" in stdout
 
     def test_export_fixtures_exports_the_effective_document(
         self, tmp_path: Any

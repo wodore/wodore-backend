@@ -10,9 +10,11 @@ fixture JSON files (``fixtures/styles/``).
 
 from __future__ import annotations
 
+import re
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
+from urllib.parse import parse_qsl
 
 from server.apps.envvars.registry import resolve_setting
 
@@ -1586,6 +1588,32 @@ FORWARDABLE_CLUSTER_PARAMS: frozenset[str] = frozenset(
     {"importance_threshold", "cluster_max_zoom", "cluster_radius_m", "cluster_ref_zoom"}
 )
 
+#: The forwarded parameters the tile function casts to a FLOAT
+#: (``cluster_radius_m float`` in ``get_geoplaces_for_tiles``); every other
+#: forwarded one is an INTEGER (``importance_threshold``,
+#: ``cluster_max_zoom``, ``cluster_ref_zoom`` — ``int``). A value that does
+#: not parse fails the cast, and with it every tile of the overlay that
+#: carries it (review round 3, S5).
+FLOAT_CLUSTER_PARAMS: frozenset[str] = frozenset({"cluster_radius_m"})
+
+#: Query-parameter names :data:`POI_TILE_URL_TEMPLATE` already carries —
+#: PARSED from it, never matched as a substring (review round 3, nit 1):
+#: ``name in POI_TILE_URL_TEMPLATE`` also matched a name that is part of
+#: another (``zoom`` inside ``cluster_max_zoom``) and read the trailing
+#: ``{{layer.tile_extra_params}}`` token — the VALUE of ``cache_ttl_days``
+#: — as if it were a parameter of its own. A ``tile_extra_params`` value
+#: may not set any of them a second time.
+POI_TILE_URL_TEMPLATE_PARAMS: frozenset[str] = frozenset(
+    name for name, _raw in parse_qsl(POI_TILE_URL_TEMPLATE.partition("?")[2])
+)
+
+#: What the tile function's ``::int`` / ``::float`` casts accept, in URL
+#: syntax: an optionally signed decimal, a float with an optional
+#: fraction and exponent (no whitespace, no ``_`` separators — Postgres
+#: would reject those where Python's ``int()``/``float()`` accept them).
+_INTEGER_PARAM_RE: re.Pattern[str] = re.compile(r"[+-]?\d+")
+_FLOAT_PARAM_RE: re.Pattern[str] = re.compile(r"[+-]?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?")
+
 #: The raw-icon layer's filter today: raw places only (server-side
 #: clusters carry ``count > 1``). The schema default of ``raw_filter``.
 POI_RAW_COUNT_FILTER: list[Any] = ["==", ["get", "count"], 1]
@@ -1607,17 +1635,44 @@ POI_IMPORTANCE_GATE_FILTER: list[Any] = [
 ]
 
 
+def _cluster_param_value_problem(name: str, raw: str) -> str | None:
+    """Why ``name=raw`` cannot reach the tile function (``None`` = it can):
+    the value must be what the function casts it to — an integer for
+    every forwarded parameter but ``cluster_radius_m`` (a float)."""
+    is_float = name in FLOAT_CLUSTER_PARAMS
+    pattern = _FLOAT_PARAM_RE if is_float else _INTEGER_PARAM_RE
+    if pattern.fullmatch(raw) is not None:
+        return None
+    return (
+        f"{name}={raw!r} is not {'a number' if is_float else 'an integer'} — the "
+        f"tile function casts {name} to {'a float' if is_float else 'an integer'} "
+        "and fails every tile of the overlay on a value it cannot cast"
+    )
+
+
 def tile_extra_params_problem(value: object) -> str | None:
     """Why a ``tile_extra_params`` binding cannot be used (``None`` = it can).
 
     The value is appended verbatim to the tile URL after
     ``cache_ttl_days=1``: it must be empty or an ``&``-prefixed query
-    suffix (``&importance_threshold=65``) whose every parameter is one
-    the frontend forwards on cluster clicks (:data:`FORWARDABLE_CLUSTER_PARAMS`)
-    and not one the tile URL template already carries (``cluster_max_zoom``
-    has its own binding — a second occurrence would be ambiguous). The
-    returned message names the offending parameter; the seed gate turns it
-    into a ``CommandError``.
+    suffix (``&importance_threshold=65``) whose every parameter
+
+    * is one the frontend forwards on cluster clicks
+      (:data:`FORWARDABLE_CLUSTER_PARAMS`),
+    * is not one the tile URL template already carries
+      (:data:`POI_TILE_URL_TEMPLATE_PARAMS`, parsed — ``cluster_max_zoom``
+      has its own binding; a second occurrence would be ambiguous),
+    * is set at most once (a repeated parameter is ambiguous too), and
+    * has a value the tile function can cast: an integer, except
+      ``cluster_radius_m`` (a float) — ``get_geoplaces_for_tiles`` casts
+      ``importance_threshold``, ``cluster_max_zoom`` and ``cluster_ref_zoom``
+      ``::int``, and a value that fails the cast fails every tile of the
+      overlay (review round 3, S5; the binding type ``integer`` guards
+      the bindings themselves, this guards the URL suffix).
+
+    The returned message names the offending parameter; ``MapLayer.clean()``,
+    ``MapStyleTemplate.clean()`` (the schema default) and the seed gate
+    turn it into a rejection.
     """
     if not isinstance(value, str):
         return f"must be a string, got {type(value).__name__}"
@@ -1625,6 +1680,7 @@ def tile_extra_params_problem(value: object) -> str | None:
         return None
     if not value.startswith("&"):
         return f"{value!r} must start with '&' (it is appended to the URL query)"
+    seen: set[str] = set()
     for part in value[1:].split("&"):
         name, sep, raw = part.partition("=")
         if not sep or not name or not raw:
@@ -1635,11 +1691,20 @@ def tile_extra_params_problem(value: object) -> str | None:
                 "on cluster clicks (allowed: "
                 f"{', '.join(sorted(FORWARDABLE_CLUSTER_PARAMS))})"
             )
-        if name in POI_TILE_URL_TEMPLATE:
+        if name in POI_TILE_URL_TEMPLATE_PARAMS:
             return (
                 f"{name!r} is already carried by the tile URL template — set it "
                 "through its own binding"
             )
+        if name in seen:
+            return (
+                f"{name!r} is set more than once — a repeated parameter is "
+                "ambiguous in the URL"
+            )
+        seen.add(name)
+        problem = _cluster_param_value_problem(name, raw)
+        if problem is not None:
+            return problem
     return None
 
 
@@ -2304,7 +2369,11 @@ _RAW_FILTER_DESCRIPTION = (
 #: ``bindings_schema`` per template (``basemaps.binding``: ``{key: {type,
 #: default?, min?, max?, description?}}``; "optional" means "has a
 #: default", ``default: null`` is type-less and a bound ``null`` removes
-#: the node). Required keys carry the per-group facts the seed binds.
+#: the node). Required keys carry the per-group facts the seed binds. The
+#: zoom bindings are ``integer`` (review round 3, S5): the tile function
+#: casts ``max_label_zoom`` and ``cluster_max_zoom`` ``::int``, so a
+#: fractional value would fail every tile of the overlay (the label step
+#: takes whole zooms as well) — ``number`` let ``12.5`` pass every gate.
 STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
     (POI_OVERLAY_TEMPLATE, "full"): {
         "category_tree": {
@@ -2328,7 +2397,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "cluster_max_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 18,
             "description": (
@@ -2337,7 +2406,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "max_label_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 24,
             "description": (
@@ -2395,7 +2464,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "cluster_max_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 18,
             "description": (
@@ -2404,7 +2473,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "max_label_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 24,
             "description": (
@@ -2435,7 +2504,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "label_min_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 24,
             "description": (
@@ -2453,7 +2522,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "cluster_max_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 18,
             "description": (
@@ -2461,7 +2530,7 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             ),
         },
         "max_label_zoom": {
-            "type": "number",
+            "type": "integer",
             "min": 0,
             "max": 24,
             "description": (

@@ -13,9 +13,15 @@ order). PR A's mechanism, behaviour-neutral:
   ``style_url``, or ``style_template`` — exactly one), plus "bindings only
   on bound rows" and "a bound row's ``version`` is empty".
 
+Both ``seed_digest`` columns declare a DB default (empty) beside the model
+default: the PREVIOUS image (rollback step 2, design D8) inserts layer rows
+on this schema without knowing the column — its seed deletes and
+re-creates ``transport-stops [medium/full]`` on every run, its admin adds
+layers — and Django drops a column default once ``AddField`` has run
+unless the field declares ``db_default``.
+
 FORWARD is schema-only: at this point no row is bound (the seed still
 writes inline styles; bound rows arrive with PR B).
-
 BACKWARD materializes before the old constraint returns: every bound row
 gets its bound document as inline ``style`` with the template's
 ``version`` and styl ignore list, and loses the template reference and
@@ -168,10 +174,11 @@ class Migration(migrations.Migration):
                         blank=True,
                         help_text=(
                             "Declared binding keys: {key: {type: "
-                            "string|number|boolean|json, default?, min?, max?, "
-                            "description?}} — 'optional' means 'has a default'; "
-                            "default null is type-less. Built-ins (slug, min_zoom, "
-                            "max_zoom) come from the row and cannot be declared."
+                            "string|number|integer|boolean|json, default?, "
+                            "min?, max?, description?}} — 'optional' means 'has "
+                            "a default'; default null is type-less. Built-ins "
+                            "(slug, min_zoom, max_zoom) come from the row "
+                            "and cannot be declared."
                         ),
                         null=True,
                     ),
@@ -207,6 +214,7 @@ class Migration(migrations.Migration):
                     models.CharField(
                         blank=True,
                         default="",
+                        db_default="",
                         help_text=(
                             "Ownership marker written by map_seed — the digest of the "
                             "seeded document and bindings schema; the seed overwrites "
@@ -290,11 +298,12 @@ class Migration(migrations.Migration):
             field=models.CharField(
                 blank=True,
                 default="",
+                db_default="",
                 help_text=(
                     "Ownership marker written by map_seed — the digest of the seeded "
-                    "style content (inline style and bindings); the seed overwrites "
-                    "the style only while the row still hashes to it. Empty = never "
-                    "seeded."
+                    "style content (inline style, bindings and the template the row "
+                    "binds); the seed overwrites the style only while the row still "
+                    "hashes to it. Empty = never seeded."
                 ),
                 max_length=64,
             ),

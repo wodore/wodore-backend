@@ -779,24 +779,71 @@ class EffectiveValuesTests(SimpleTestCase):
 
 
 class DigestTests(SimpleTestCase):
-    def test_canonical_json_is_sorted_and_compact(self) -> None:
+    def test_canonical_json_is_sorted_compact_and_strict(self) -> None:
         assert binding.canonical_json({"b": 1, "a": [1, 2]}) == '{"a":[1,2],"b":1}'
+        # STRICT about number types — the parity comparison relies on it
+        assert binding.canonical_json({"a": 5}) != binding.canonical_json({"a": 5.0})
 
     def test_content_digest_is_key_order_independent_and_type_sensitive(self) -> None:
         assert binding.content_digest({"a": 1, "b": 2}) == binding.content_digest(
             {"b": 2, "a": 1}
         )
-        assert binding.content_digest({"a": 5}) != binding.content_digest({"a": 5.0})
         assert binding.content_digest({"a": 5}) != binding.content_digest({"a": 6})
         assert len(binding.content_digest({"a": 5})) == 16
+
+    def test_normalized_json_reads_integral_floats_as_integers(self) -> None:
+        """Review round 3, B1: the fingerprints' canonical form. The admin
+        editor's JSON round-trip stores ``5.0`` as ``5``; the digest and
+        the seed's comparisons must read both as one content."""
+        assert (
+            binding.normalized_json({"b": 5.0, "a": [1.0, {"c": 2.5}], "d": -0.0})
+            == '{"a":[1,{"c":2.5}],"b":5,"d":0}'
+        )
+        assert binding.normalized_json({"a": 5.0}) == binding.normalized_json({"a": 5})
+        assert binding.content_digest({"a": 5.0}) == binding.content_digest({"a": 5})
+        # everything else stays as strict as canonical_json
+        assert binding.normalized_json({"a": True}) != binding.normalized_json({"a": 1})
+        assert binding.normalized_json({"a": 5.5}) != binding.normalized_json({"a": 5})
+        assert binding.normalized_json({"a": "5"}) != binding.normalized_json({"a": 5})
+        assert binding.normalized_json({"a": None}) == '{"a":null}'
+        assert binding.canonical_json({"a": 5.0}) == '{"a":5.0}'  # untouched
 
     def test_row_seeded_content_normalizes_empty_bindings(self) -> None:
         assert binding.row_seeded_content(
             MapLayer(style={"version": 8}, style_bindings={})
-        ) == {"style": {"version": 8}, "bindings": None}
+        ) == {"style": {"version": 8}, "bindings": None, "template": None}
         assert binding.row_seeded_content(
             MapLayer(style=None, style_bindings={"cluster_max_zoom": 7})
-        ) == {"style": None, "bindings": {"cluster_max_zoom": 7}}
+        ) == {"style": None, "bindings": {"cluster_max_zoom": 7}, "template": None}
+
+    def test_row_seeded_content_names_the_template(self) -> None:
+        """Review round 3, S4: WHICH template a row binds is part of its
+        fingerprint — a curator's re-binding is an edit, an untouched row
+        follows a seed-side change of template."""
+        template = MapStyleTemplate(slug="poi-overlay", profile="full")
+        bound = MapLayer(style_template=template, style_bindings=BINDINGS)
+        assert binding.row_seeded_content(bound) == {
+            "style": None,
+            "bindings": BINDINGS,
+            "template": ["poi-overlay", "full"],
+        }
+        rebound = MapLayer(
+            style_template=MapStyleTemplate(slug="curator-poi", profile="full"),
+            style_bindings=BINDINGS,
+        )
+        assert binding.content_digest(
+            binding.row_seeded_content(rebound)
+        ) != binding.content_digest(binding.row_seeded_content(bound))
+        # the seed's own definition of the content — ONE shape for both sides
+        assert binding.seeded_style_content(None, {}, ("poi-overlay", "full")) == {
+            "style": None,
+            "bindings": None,
+            "template": ["poi-overlay", "full"],
+        }
+        inline = MapLayer(style=TEMPLATE, style_bindings=BINDINGS)
+        assert binding.seeded_style_content(TEMPLATE, BINDINGS, None) == (
+            binding.row_seeded_content(inline)
+        )
 
 
 class BindingSchemaTests(SimpleTestCase):
@@ -822,7 +869,7 @@ class BindingSchemaTests(SimpleTestCase):
         assert "'Bad-Key': binding keys use [a-z0-9_]+" in errors
         assert "colour: type must be one of" in errors
         assert "colour: unknown schema key(s) label" in errors
-        assert "tree: min applies to type number only" in errors
+        assert "tree: min applies to type number or integer only" in errors
         assert "tree: default is invalid" in errors
         assert "size: max must be a number" in errors
         assert "flat: the schema entry must be an object" in errors
@@ -890,6 +937,46 @@ class BindingSchemaTests(SimpleTestCase):
         assert binding.binding_schema_errors(SCHEMA, ["x"]) == [
             "bindings must be a JSON object"
         ]
+
+    def test_integer_bindings_take_whole_numbers_only(self) -> None:
+        """Review round 3, S5: ``integer`` — a whole number, never a bool
+        (``12.5`` reached the tile URL and failed the tile function's
+        ``::int`` cast); ``min``/``max`` apply; an integral float is one."""
+        schema = {"zoom": {"type": "integer", "min": 0, "max": 18}}
+        assert binding.schema_errors(schema) == []
+        for value in (12, 12.0, 0, 18, -0.0):
+            assert binding.binding_schema_errors(schema, {"zoom": value}) == [], value
+        assert binding.binding_schema_errors(schema, {"zoom": 12.5}) == [
+            "zoom: expected an integer, got float"
+        ]
+        assert binding.binding_schema_errors(schema, {"zoom": True}) == [
+            "zoom: expected an integer, got bool"
+        ]
+        assert binding.binding_schema_errors(schema, {"zoom": "12"}) == [
+            "zoom: expected an integer, got str"
+        ]
+        assert binding.binding_schema_errors(schema, {"zoom": 19}) == [
+            "zoom: 19 is outside the allowed range 0–18"
+        ]
+        # the schema itself: a fractional or boolean default is rejected
+        assert (
+            binding.schema_errors(
+                {"zoom": {"type": "integer", "min": 0, "max": 18, "default": 12.0}}
+            )
+            == []
+        )
+        assert binding.schema_errors(
+            {"zoom": {"type": "integer", "default": 12.5}}
+        ) == ["zoom: default is invalid — expected an integer, got float"]
+        assert binding.schema_errors(
+            {"zoom": {"type": "integer", "default": True}}
+        ) == ["zoom: default is invalid — expected an integer, got bool"]
+        # min/max belong to the numeric types only
+        assert (
+            "name: min applies to type number or integer only"
+            in binding.schema_errors({"name": {"type": "string", "min": 0}})
+        )
+        assert "integer" in binding.BINDING_TYPES
 
 
 # ── Validation token split ──────────────────────────────────────────────
@@ -989,6 +1076,45 @@ class TestDbConstraints:
         assert MapStyleTemplate.objects.filter(slug="unused").exists() is False
         assert template.bound_layers.get().slug == "bound"
 
+    def test_rows_can_be_inserted_without_a_seed_digest(self) -> None:
+        """Review round 3, B2: ``seed_digest`` carries a DATABASE default.
+        The previous image (rollback step 2) does not know the column and
+        inserts rows on this schema — its seed deletes and re-creates
+        ``transport-stops [medium/full]`` on every run, its admin adds
+        layers; a column default alone is dropped once ``AddField`` has
+        run, so the insert used to fail after the delete had committed.
+        Every other NOT NULL column without a DB default is named."""
+        document = json.dumps({"version": 8, "sources": {}, "layers": []})
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "INSERT INTO basemaps_maplayer (created, modified, slug, spec, "
+                'profile, role, name, description, icon_badge, "order", show, '
+                "is_active, is_default, version, style) VALUES ("
+                "now(), now(), 'raw-insert', 'medium', 'full', 'overlay', 'Raw', '', '', "
+                "0, true, true, false, '26.4.4', %s::jsonb)",
+                [document],
+            )
+            cursor.execute(
+                "INSERT INTO basemaps_mapstyletemplate (created, modified, slug, "
+                "profile, name, description, document, version) VALUES ("
+                "now(), now(), 'raw-template', 'full', 'Raw', '', %s::jsonb, '26.4.4')",
+                [document],
+            )
+        layer = MapLayer.objects.get(slug="raw-insert", spec="medium", profile="full")
+        assert layer.seed_digest == "" and layer.seed_state() == ""
+        template = MapStyleTemplate.objects.get(slug="raw-template")
+        assert template.seed_digest == "" and template.seed_state() == ""
+        # the default is the column's, not only the model's
+        with connection.cursor() as cursor:
+            for table in ("basemaps_maplayer", "basemaps_mapstyletemplate"):
+                cursor.execute(
+                    "SELECT column_default FROM information_schema.columns "
+                    "WHERE table_name = %s AND column_name = 'seed_digest'",
+                    [table],
+                )
+                default = cursor.fetchone()[0]
+                assert default is not None and "''" in default, (table, default)
+
 
 # ── MapLayer.clean() ────────────────────────────────────────────────────
 
@@ -1029,6 +1155,96 @@ class TestBoundLayerClean:
         )
         errors = _errors(_bound_row(_make_template(), {**BINDINGS, "icon_root": 5}))
         assert "icon_root: expected string, got int" in errors["style_bindings"]
+
+    def test_a_fractional_or_boolean_zoom_binding_is_rejected_naming_the_key(
+        self,
+    ) -> None:
+        """Review round 3, S5: the zoom bindings are ``integer`` — ``12.5``
+        used to pass ``clean()`` and failed the tile function's ``::int``
+        cast on every tile; a bool is not a zoom either."""
+        template = _make_template(
+            bindings_schema={
+                **SCHEMA,
+                "cluster_max_zoom": {"type": "integer", "min": 0, "max": 18},
+            }
+        )
+        errors = _errors(_bound_row(template, {**BINDINGS, "cluster_max_zoom": 12.5}))
+        assert (
+            "cluster_max_zoom: expected an integer, got float"
+            in errors["style_bindings"]
+        )
+        errors = _errors(_bound_row(template, {**BINDINGS, "cluster_max_zoom": True}))
+        assert (
+            "cluster_max_zoom: expected an integer, got bool"
+            in errors["style_bindings"]
+        )
+        errors = _errors(_bound_row(template, {**BINDINGS, "cluster_max_zoom": "12"}))
+        assert (
+            "cluster_max_zoom: expected an integer, got str" in errors["style_bindings"]
+        )
+        # whole numbers bind — the integer and the integral float alike
+        _bound_row(template, {**BINDINGS, "cluster_max_zoom": 12}).clean()
+        _bound_row(template, {**BINDINGS, "cluster_max_zoom": 12.0}).clean()
+
+    def test_a_tile_extra_params_value_the_tile_function_cannot_cast_is_rejected(
+        self,
+    ) -> None:
+        """Review round 3, S5: the values inside ``tile_extra_params`` are
+        checked against what the tile function casts them to — an integer
+        for every forwarded parameter but the float ``cluster_radius_m``."""
+        template = _make_template()
+        errors = _errors(
+            _bound_row(
+                template,
+                {**BINDINGS, "tile_extra_params": "&importance_threshold=65.5"},
+            )
+        )
+        assert any(
+            "tile_extra_params: importance_threshold='65.5' is not an integer"
+            in message
+            for message in errors["style_bindings"]
+        ), errors
+        errors = _errors(
+            _bound_row(
+                template,
+                {**BINDINGS, "tile_extra_params": "&cluster_ref_zoom=eight"},
+            )
+        )
+        assert "cluster_ref_zoom='eight' is not an integer" in " ".join(
+            errors["style_bindings"]
+        )
+        errors = _errors(
+            _bound_row(
+                template,
+                {**BINDINGS, "tile_extra_params": "&cluster_radius_m=wide"},
+            )
+        )
+        assert "cluster_radius_m='wide' is not a number" in " ".join(
+            errors["style_bindings"]
+        )
+        # a repeated parameter is ambiguous
+        errors = _errors(
+            _bound_row(
+                template,
+                {
+                    **BINDINGS,
+                    "tile_extra_params": "&importance_threshold=60&importance_threshold=70",
+                },
+            )
+        )
+        assert "'importance_threshold' is set more than once" in " ".join(
+            errors["style_bindings"]
+        )
+        # whole integers and the float radius reach the tile function
+        _bound_row(
+            template,
+            {
+                **BINDINGS,
+                "tile_extra_params": (
+                    "&importance_threshold=65&cluster_ref_zoom=8&cluster_radius_m=5000.5"
+                ),
+            },
+        ).clean()
 
     def test_null_binding_only_where_the_default_is_null(self) -> None:
         _bound_row(_make_template(), {**BINDINGS, "icon_overlap": None}).clean()
@@ -1484,6 +1700,90 @@ class TestStyleTemplateClean:
             )
         ]
 
+    def test_an_integer_default_must_be_a_whole_number(self) -> None:
+        """Review round 3, S5: ``MapStyleTemplate.clean()`` checks the schema
+        DEFAULT of an ``integer`` key — it is what every row that does not
+        bind the key serves."""
+        errors = _errors(
+            _make_template(
+                slug="fractional-default",
+                bindings_schema={
+                    **SCHEMA,
+                    "cluster_max_zoom": {
+                        "type": "integer",
+                        "min": 0,
+                        "max": 18,
+                        "default": 12.5,
+                    },
+                },
+            )
+        )
+        assert (
+            "cluster_max_zoom: default is invalid — expected an integer, got float"
+            in errors["bindings_schema"]
+        )
+        errors = _errors(
+            _make_template(
+                slug="boolean-default",
+                bindings_schema={
+                    **SCHEMA,
+                    "cluster_max_zoom": {"type": "integer", "default": True},
+                },
+            )
+        )
+        assert (
+            "cluster_max_zoom: default is invalid — expected an integer, got bool"
+            in errors["bindings_schema"]
+        )
+        _make_template(
+            slug="whole-default",
+            bindings_schema={
+                **SCHEMA,
+                "cluster_max_zoom": {
+                    "type": "integer",
+                    "min": 0,
+                    "max": 18,
+                    "default": 12.0,
+                },
+            },
+        ).full_clean()
+
+    def test_a_tile_extra_params_default_the_tile_function_cannot_cast_is_rejected(
+        self,
+    ) -> None:
+        """Review round 3, S5: the value rule reaches the schema default."""
+        bad = {
+            **SCHEMA,
+            "tile_extra_params": {
+                "type": "string",
+                "default": "&importance_threshold=65.5",
+            },
+        }
+        errors = _errors(_make_template(bindings_schema=bad, slug="gate-cast"))
+        assert (
+            "tile_extra_params: default — importance_threshold='65.5' is not an "
+            "integer" in " ".join(errors["bindings_schema"])
+        )
+        repeated = {
+            **SCHEMA,
+            "tile_extra_params": {
+                "type": "string",
+                "default": "&importance_threshold=65&importance_threshold=70",
+            },
+        }
+        errors = _errors(_make_template(bindings_schema=repeated, slug="gate-repeat"))
+        assert "'importance_threshold' is set more than once" in " ".join(
+            errors["bindings_schema"]
+        )
+        fine = {
+            **SCHEMA,
+            "tile_extra_params": {
+                "type": "string",
+                "default": "&importance_threshold=65&cluster_radius_m=5000.5",
+            },
+        }
+        _make_template(bindings_schema=fine, slug="gate-cast-ok").full_clean()
+
     def test_the_in_memory_template_is_the_subject(self) -> None:
         template = _make_template()
         MapLayer.objects.create(
@@ -1816,7 +2116,7 @@ class TestSeedState:
                 slug="inline",
                 style=inline_style,
                 seed_digest=binding.content_digest(
-                    {"style": inline_style, "bindings": None}
+                    binding.seeded_style_content(inline_style, None, None)
                 ),
             )
         )
@@ -2011,10 +2311,9 @@ class TestMaterializeCommand:
     def test_bound_rows_become_inline_idempotently(self) -> None:
         originals, templates = _seed_and_bind_poi()
         _assert_served_equal(originals)
-        for (group, _profile), _original in originals.items():
-            row = MapLayer.objects.get(slug="restaurant", spec="medium", profile="full")
-            assert row.rules_version == templates["full"].version
-            break
+        # a bound row reports its TEMPLATE's rules version (any full row does)
+        row = MapLayer.objects.get(slug="restaurant", spec="medium", profile="full")
+        assert row.rules_version == templates["full"].version
 
         out, err = io.StringIO(), io.StringIO()
         call_command("map_templates_materialize", stdout=out, stderr=err)
@@ -2030,6 +2329,31 @@ class TestMaterializeCommand:
             "materialized restaurant [medium/full] ← test-poi-full [full]"
             in out.getvalue()
         )
+        # Review round 3, S3: the fingerprint FOLLOWS the content. The three
+        # presence rows were untouched since the seed (their digest still
+        # matched) and now carry the digest of the inline document they
+        # received — a roll-forward's seed reads them as untouched and binds
+        # them again. The twenty POI rows were re-bound through the ORM (a
+        # curator's re-binding: their digest still names the seed's
+        # template) — customized, they keep that stale digest, so the next
+        # seed run reports them detached instead of re-binding them unasked.
+        presence = MapLayer.objects.filter(role=MapLayer.Role.presence).exclude(
+            slug__in=("transport-stops-presence", "accommodations-presence")
+        )
+        assert presence.count() == 3
+        for row in presence:
+            assert not row.is_bound and row.seed_state() == "seeded", row.slug
+            assert row.seed_digest == binding.content_digest(
+                binding.row_seeded_content(row)
+            )
+        for group, profile in originals:
+            row = MapLayer.objects.get(slug=group, spec="medium", profile=profile)
+            assert row.seed_state() == "customized", (group, profile)
+            assert row.seed_digest != binding.content_digest(
+                binding.row_seeded_content(row)
+            )
+        assert "3 row(s) keep a matching seed fingerprint" in out.getvalue()
+        assert "20 customized row(s) keep a stale one" in out.getvalue()
         assert err.getvalue() == ""
 
         # Idempotent: nothing left to do, nothing written.

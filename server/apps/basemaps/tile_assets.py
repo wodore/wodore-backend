@@ -501,6 +501,34 @@ def _walk_strings(value: Any):
             yield from _walk_strings(child)
 
 
+#: (context, row, reason) triples :func:`_effective_documents` has
+#: already warned about. The Martin watcher and the external verifier run
+#: on a schedule — without the memo every run logged the same skipped
+#: row again (review round 3, nit 5). The reason is part of the key, so
+#: a changed reason re-warns, and a row that serves again drops its
+#: entries: its next failure warns afresh.
+_probe_skipped_warned: set[tuple[str, str, str]] = set()
+
+
+def _warn_probe_skipped(context: str, layer: MapLayer, reason: str | None) -> None:
+    """Log a probe collector's skipped row once per (context, row,
+    reason); ``reason=None`` forgets the row (it serves again)."""
+    row = f"{layer.pk}:{layer.slug}"
+    if reason is None:
+        # materialized first: the generator would iterate the set it changes
+        _probe_skipped_warned.difference_update(
+            [key for key in _probe_skipped_warned if key[:2] == (context, row)]
+        )
+        return
+    key = (context, row, reason)
+    if key in _probe_skipped_warned:
+        return
+    _probe_skipped_warned.add(key)
+    logger.warning(
+        "style-probe-skipped", context=context, layer=layer.slug, reason=reason
+    )
+
+
 def _effective_documents(
     layers: Iterable[MapLayer], context: str
 ) -> list[dict[str, Any]]:
@@ -513,33 +541,31 @@ def _effective_documents(
     version). A row whose bound document cannot be produced — or whose
     produced document still carries a ``{{layer.…}}`` token (the
     serve-time guard's second net: api._unservable_reason) — is skipped
-    with one warning per row: nothing of it is fetched by a client.
+    with ONE warning per row and reason across the scheduled runs
+    (:func:`_warn_probe_skipped`): nothing of it is fetched by a client.
     """
     documents: list[dict[str, Any]] = []
     for layer in layers:
+        document: dict[str, Any] | None
+        reason: str | None
         try:
             document = layer.effective_style()
         except binding.BindingError as exc:
-            logger.warning(
-                "style-probe-skipped",
-                context=context,
-                layer=layer.slug,
-                reason=str(exc),
-            )
-            continue
-        if isinstance(document, dict):
-            leftover = sorted(validation.unknown_binding_tokens(document))
-            if leftover:
-                # never probe (or rotate versions for) a document that
-                # cannot be served
-                logger.warning(
-                    "style-probe-skipped",
-                    context=context,
-                    layer=layer.slug,
-                    reason="its document still carries binding token(s): "
-                    + ", ".join(f"{{{{layer.{key}}}}}" for key in leftover),
-                )
-                continue
+            document, reason = None, str(exc)
+        else:
+            reason = None
+            if isinstance(document, dict):
+                leftover = sorted(validation.unknown_binding_tokens(document))
+                if leftover:
+                    # never probe (or rotate versions for) a document
+                    # that cannot be served
+                    document = None
+                    reason = (
+                        "its document still carries binding token(s): "
+                        + ", ".join(f"{{{{layer.{key}}}}}" for key in leftover)
+                    )
+        _warn_probe_skipped(context, layer, reason)
+        if document is not None:
             documents.append(document)
     return documents
 

@@ -782,11 +782,16 @@ class MapLayer(TimeStampedModel):
         max_length=64,
         blank=True,
         default="",
+        # DB default too: the PREVIOUS image (rollback) inserts layer rows
+        # on this schema without knowing the column — its seed deletes and
+        # re-creates `transport-stops [medium/full]` on every run, its
+        # admin adds rows (review round 3, B2).
+        db_default="",
         help_text=_(
             "Ownership marker written by map_seed — the digest of the "
-            "seeded style content (inline style and bindings); the seed "
-            "overwrites the style only while the row still hashes to it. "
-            "Empty = never seeded."
+            "seeded style content (inline style, bindings and the template "
+            "the row binds); the seed overwrites the style only while the "
+            "row still hashes to it. Empty = never seeded."
         ),
     )
 
@@ -1236,7 +1241,15 @@ class MapLayer(TimeStampedModel):
         seeded, ``"seeded"`` equal to the last seed's content,
         ``"customized"`` edited since (the seed then leaves the row's
         style content untouched). "detached" is a seed-run report, not
-        a row state."""
+        a row state.
+
+        The content is inline ``style``, ``style_bindings`` and WHICH
+        template the row binds (:func:`binding.row_seeded_content`): a
+        curator re-binding the row to another template is an edit like
+        any other. The digest runs over the number-normalized form
+        (:func:`binding.normalized_json`), so an admin save that merely
+        turned ``5.0`` into ``5`` leaves the row *seeded*.
+        """
         if not self.seed_digest:
             return ""
         current = binding.content_digest(binding.row_seeded_content(self))
@@ -1425,8 +1438,8 @@ class MapStyleTemplate(TimeStampedModel):
         null=True,
         blank=True,
         help_text=_(
-            "Declared binding keys: {key: {type: string|number|boolean|json, "
-            "default?, min?, max?, description?}} — 'optional' means 'has "
+            "Declared binding keys: {key: {type: string|number|integer|boolean|"
+            "json, default?, min?, max?, description?}} — 'optional' means 'has "
             "a default'; default null is type-less. Built-ins (slug, "
             "min_zoom, max_zoom) come from the row and cannot be declared."
         ),
@@ -1455,6 +1468,7 @@ class MapStyleTemplate(TimeStampedModel):
         max_length=64,
         blank=True,
         default="",
+        db_default="",  # as on MapLayer.seed_digest: the previous image inserts rows
         help_text=_(
             "Ownership marker written by map_seed — the digest of the "
             "seeded document and bindings schema; the seed overwrites the "
@@ -1525,6 +1539,9 @@ class MapStyleTemplate(TimeStampedModel):
         schema-only admin edit — a default, a range — changes what the
         bound rows serve as much as a document edit, so it must read as
         customized instead of being silently reverted by the next seed.
+        The digest runs over the number-normalized form
+        (:func:`binding.normalized_json`): an admin save that merely turned
+        ``5.0`` into ``5`` leaves the template *seeded*.
         """
         if not self.seed_digest:
             return ""

@@ -1048,6 +1048,40 @@ class TestServeTimeGuard:
         assert len(warnings) == 1 and "restaurant-presence" in warnings[0]
         assert "still carries binding token(s): {{layer.family}}" in warnings[0]
 
+    def test_an_inline_presence_block_with_a_leftover_token_is_skipped_with_a_warning(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review round 3, nit 2: an INLINE presence row that cannot be
+        served — here a template stored as a style, written behind the save
+        gate — is left out of the composition like an unbindable bound one,
+        and warns the same once (it used to vanish silently)."""
+        _inline_row("restaurant-presence", role=MapLayer.Role.presence, min_zoom=12.0)
+        basemap = MapLayer.objects.create(
+            slug="base",
+            spec="high",
+            profile="full",
+            role=MapLayer.Role.basemap,
+            style=deepcopy(BASEMAP),
+            version=TEMPLATE_VERSION,
+        )
+        basemap.presence_layers.set([MapLayer.objects.get(slug="restaurant-presence")])
+        client = Client()
+        api._gated_warned.clear()
+        caplog.clear()
+        served: dict[str, Any] = {}
+        with caplog.at_level(logging.WARNING, logger=API_LOGGER):
+            for _ in range(2):  # the basemap still serves, twice
+                served = _body(_served(client, "base", ""))
+            warnings = _guard_warnings(caplog)
+        assert [layer["id"] for layer in served["layers"]] == [
+            "place_point_label_rank_2",
+            "road",
+        ]
+        assert "{{layer." not in json.dumps(served)
+        assert len(warnings) == 1, warnings
+        assert "restaurant-presence" in warnings[0]
+        assert "still carries binding token(s)" in warnings[0]
+
     def test_presence_template_edit_rotates_the_composed_basemaps(self) -> None:
         template = _make_template(
             deepcopy(PRESENCE_TEMPLATE), deepcopy(PRESENCE_SCHEMA), slug="poi-presence"
@@ -1118,6 +1152,76 @@ class TestAssetProbes:
         _overlay_family()
         MapLayer.objects.filter(slug="tourism").update(style_bindings={})
         assert len(tile_assets._active_authored_styles()) == 2
+
+    def test_the_probe_collectors_warn_once_per_row_and_reason(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """Review round 3, nit 5: the watcher and the verifier run on a
+        schedule — a skipped row is logged ONCE per collector and reason,
+        not on every run; a row that serves again is forgotten, and its
+        next failure warns afresh."""
+        tile_assets._probe_skipped_warned.clear()
+        _overlay_family()
+        tourism = MapLayer.objects.get(slug="tourism")
+        skipped = tile_assets._probe_skipped_warned
+        logger_name = "server.apps.basemaps"
+
+        def warnings() -> list[tuple[Any, Any, Any]]:
+            """(context, layer, reason) of every probe warning so far."""
+            found: list[tuple[Any, Any, Any]] = []
+            for record in caplog.records:
+                if record.name != logger_name or record.levelno < logging.WARNING:
+                    continue
+                if "style-probe-skipped" not in record.getMessage():
+                    continue
+                # structlog hands the whole event dict to stdlib logging
+                event: dict[str, Any] = (
+                    record.msg if isinstance(record.msg, dict) else {}
+                )
+                found.append(
+                    (
+                        event.get("context"),
+                        event.get("layer"),
+                        event.get("reason"),
+                    )
+                )
+            return found
+
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger=logger_name):
+            MapLayer.objects.filter(pk=tourism.pk).update(style_bindings={})
+            for _ in range(3):  # three scheduled watcher runs
+                assert len(tile_assets._active_authored_styles()) == 2
+            assert warnings() == [("martin-watch", "tourism", warnings()[0][2])]
+            assert "has no value" in (warnings()[0][2] or "")
+            assert (
+                tile_assets._external_referenced({"https://tiles.example.org/pack"})
+                == set()
+            )
+            tile_assets._external_referenced({"https://tiles.example.org/pack"})
+            # the verifier is its own collector: one warning of its own
+            assert [context for context, _layer, _reason in warnings()] == [
+                "martin-watch",
+                "external-verifier",
+            ]
+            # the row serves again → forgotten (nothing stale is kept) …
+            MapLayer.objects.filter(pk=tourism.pk).update(
+                style_bindings=GROUPS["tourism"]
+            )
+            assert len(tile_assets._active_authored_styles()) == 3
+            assert (
+                tile_assets._external_referenced({"https://tiles.example.org/pack"})
+                == set()
+            )
+            assert skipped == set()
+            # … and its next failure — another reason — warns afresh
+            MapLayer.objects.filter(pk=tourism.pk).update(
+                style_bindings={**GROUPS["tourism"], "icon_root": None}
+            )
+            assert len(tile_assets._active_authored_styles()) == 2
+            assert (
+                len([entry for entry in warnings() if entry[0] == "martin-watch"]) == 2
+            )
 
     def test_a_verifier_url_from_a_document_with_a_leftover_token_is_not_referenced(
         self,

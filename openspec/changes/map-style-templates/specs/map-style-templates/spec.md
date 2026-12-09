@@ -12,7 +12,9 @@ tokens and environment tokens), an optional `bindings_schema` declaring the
 binding keys the document uses, a rules `version` (the
 `@maplibre/maplibre-gl-style-spec` release for `full`, the subset revision for
 `subset`), optional `styl_ignored_rules`, and a `seed_digest` ownership
-marker. `MapLayer` SHALL reference a template through a nullable
+marker that carries a database default of "empty" (an image that does not
+know the column can still insert rows on this schema). `MapLayer` SHALL
+reference a template through a nullable
 `style_template` foreign key (PROTECT) and carry per-row `style_bindings`
 (JSONB). A family of layers that share one grammar SHALL be representable as
 one template row per profile, each bound by many layer rows (templates
@@ -55,6 +57,12 @@ the previous style-source constraint holds again.
   equal to its last bound document and a `version`, no row references a
   template, and the previous style-source constraint holds for every row
 
+#### Scenario: Rows can be inserted without a digest
+
+- **WHEN** a layer row is inserted without a `seed_digest` (the previous
+  image's seed re-creating a row on the migrated schema)
+- **THEN** the insert succeeds and the row reads as never seeded
+
 ### Requirement: Binding tokens and resolution
 
 Templates SHALL use `{{layer.<key>}}` binding tokens (key grammar `[a-z0-9_]+`) as standalone JSON nodes
@@ -71,7 +79,7 @@ substitution SHALL be an error; a `json` binding's subtree is inserted as-is
 and is not re-scanned for binding tokens. Binding SHALL run server-side — in
 resolved and in tokenized mode — before comment stripping, environment
 substitution, parameter resolution and URL absolutization. No `{{layer.…}}`
-token SHALL appear in a served document. Any binder error while producing a bound document at serve time — a leftover binding token, a missing required key, a `null` in an inline or key position, a key collision (states the save and seed gates reject) — SHALL make the layer not servable: absent from the layers, layer-detail and catalog views, 404 on the style endpoint, and logged once naming the layer and the reason. A bound presence block that fails to bind SHALL be left out of the basemap composition with a warning, and the basemap SHALL still be served. Binding keys stored on a row that the stored template's schema does not declare SHALL be ignored at bind time (they are rejected at save and seed).
+token SHALL appear in a served document. Any binder error while producing a bound document at serve time — a leftover binding token, a missing required key, a `null` in an inline or key position, a key collision (states the save and seed gates reject) — SHALL make the layer not servable: absent from the layers, layer-detail and catalog views, 404 on the style endpoint, and logged once naming the layer and the reason. A presence block that cannot be served — a bound one that fails to bind, or an inline one that cannot be served — SHALL be left out of the basemap composition with a warning, and the basemap SHALL still be served. Binding keys stored on a row that the stored template's schema does not declare SHALL be ignored at bind time (they are rejected at save and seed).
 
 #### Scenario: Whole-node, inline and key substitution
 
@@ -111,15 +119,17 @@ token SHALL appear in a served document. Any binder error while producing a boun
 
 #### Scenario: A presence block that fails to bind is skipped
 
-- **WHEN** a bound presence row's document cannot be produced (leftover token or any other binder error)
+- **WHEN** a bound presence row's document cannot be produced (leftover token or any other binder error), or an inline presence row carries a binding token
 - **THEN** the basemaps composing it are served without that block and a warning names the presence row and the reason
 
 ### Requirement: Binding schema
 
 A template SHALL declare in `bindings_schema` every non-built-in binding key
-its document uses: a `type` (`string` | `number` | `boolean` | `json`) and
-optionally `default`, `min`, `max` and `description`. "Optional" means "has a
-default"; `default: null` is valid for any type. Saving a template that
+its document uses: a `type` (`string` | `number` | `integer` | `boolean` | `json`)
+and optionally `default`, `min`, `max` and `description`. "Optional" means "has a
+default"; `default: null` is valid for any type. An `integer` binding SHALL take a
+whole number (an integer, never a boolean); `min`/`max` apply to `number` and
+`integer`. Saving a template that
 references an undeclared key, declares a reserved built-in key, or declares an
 unknown type SHALL be rejected. Saving or seeding a bound layer with an
 undeclared key, a value of the wrong type or outside `min`/`max`, or without a
@@ -146,6 +156,13 @@ every bound row, directly or by default.
 - **WHEN** a layer binds `cluster_max_zoom: 19` to a template that declares
   the key as `number` with `min` 0 and `max` 18
 - **THEN** the save (or the seed) is rejected naming the key and the range
+
+#### Scenario: Fractional zoom binding rejected
+
+- **WHEN** a layer binds `cluster_max_zoom: 12.5` (or `true`) to a template
+  that declares the key as `integer`, or a template declares an `integer`
+  key with a fractional default
+- **THEN** the save (or the seed) is rejected naming the key
 
 #### Scenario: Missing required binding rejected
 
@@ -179,7 +196,11 @@ binds it, the template bound with the schema defaults SHALL be validated, and
 skipped with a warning when a required key has no default. Every parameter
 token a template references SHALL be linked by every layer bound to it. The
 seed SHALL validate every template × binding document it is about to write
-**before** writing any style document. The sprite/font asset watcher and the
+**before** writing any style document, and SHALL write every template and
+layer row of a run in one transaction (a failure between the templates and
+the rows leaves no rewritten template behind). The `validate_map_styles`
+sweep SHALL also fail an inline row whose stored document carries a binding
+token or references a parameter token the row does not link. The sprite/font asset watcher and the
 external-asset verifier SHALL collect their probes from bound documents too.
 `dump_map_styles` takes no database: it SHALL bind the seed's code-side
 templates with the seed's bindings and write one document per seed-defined
@@ -224,7 +245,9 @@ with parameter tokens resolved to the seed defaults.
 #### Scenario: Sweep fails on a drifted bound document
 
 - **WHEN** the `validate_map_styles` sweep runs and a bound document is
-  outside its profile's rules or still contains a binding token
+  outside its profile's rules or still contains a binding token, or an inline
+  row's stored style carries a binding token or a parameter token the row
+  does not link
 - **THEN** the sweep fails nonzero naming the layer
 
 ### Requirement: Shared POI overlay templates
@@ -396,7 +419,10 @@ frontend forwards on cluster clicks may be set through `tile_extra_params`
 (a test pins that the cluster parameters of every seeded tile URL are a subset
 of the frontend's forwarded set — today `importance_threshold`,
 `cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`); other parameters
-wait for a frontend change. The subset template SHALL keep a static count
+wait for a frontend change. Every value in `tile_extra_params` SHALL be an
+integer except `cluster_radius_m` (a float) — the tile function casts the
+others `::int` and fails every tile on a value it cannot cast — and no
+parameter SHALL be set twice. The subset template SHALL keep a static count
 filter. The schemas' descriptions SHALL state that the tile-parameter hook
 needs no frontend change; that the filter hook is replaced client-side by the
 frontend's type filter on the layers listed in the filter config until a
@@ -449,10 +475,18 @@ of what it wrote — on every template row it defines (over its `document` and
 `bindings_schema`, so a schema-only edit counts as a customization; a
 customized template is left untouched as a whole row: document, schema,
 `version`, ignore list) and on every layer row it defines (over the row's
-seeded style content: inline `style` and `style_bindings`). On a re-run the
+seeded style content: inline `style`, `style_bindings` and the template the
+row binds). Fingerprints and the seed's comparisons SHALL run over the
+canonical JSON with integral floats read as integers, so a stored document
+that differs from the seed's in number form only (an admin editor re-save)
+is the seed's document — neither rewritten nor reported customized. On a
+re-run the
 seed SHALL overwrite such content only while the stored content still hashes
 to the recorded digest (untouched since the previous seed run); content that
 hashes differently SHALL be left untouched and reported as customized. The
+template identity being part of the fingerprint, an untouched row SHALL
+follow a seed-side change of the template it binds (it is re-bound), and a
+row a curator re-bound to another template SHALL be customized. The
 seed SHALL never change a row's style-source kind on its own: a stored inline
 row whose seed definition is bound (a detached row) is left untouched —
 `style`, `version` and `styl_ignored_rules` — and reported as detached; a
@@ -472,13 +506,35 @@ document references; a parameter SHALL be linked to a row only if the row's
 stored document — inline, or the stored template of a bound row — references
 its token. All other seeded fields (name, description, `config`, legends,
 category links) SHALL keep being rewritten on every run. The admin SHALL show
-the derived state — seeded (equal to the last seed), customized, or detached —
-on template rows and on layer rows.
+the derived state — seeded (equal to the last seed) or customized — on
+template rows and on layer rows; *detached* is a report of the seed run (an
+inline row whose seed definition binds a template), not a row state.
 
 #### Scenario: Untouched content follows the seed
 
 - **WHEN** the seed definition of a template (or of a row's bindings) changes in code and `map_seed` runs on a database where the stored content equals the recorded digest
 - **THEN** the content is rewritten and the new digest recorded
+
+#### Scenario: Number form is not an edit
+
+- **WHEN** a seeded inline document or template was re-saved through the
+  admin editor, which writes integral floats as integers, and `map_seed` runs
+- **THEN** the content is not rewritten, the row still reads as seeded and the
+  run reports nothing customized
+
+#### Scenario: A seed-side template change reaches an untouched row
+
+- **WHEN** the seed definition of an untouched bound row moves to another
+  template the seed defines and `map_seed` runs
+- **THEN** the row is re-bound to that template with the seed's bindings and
+  reads as seeded
+
+#### Scenario: A curator's re-binding survives a re-seed
+
+- **WHEN** a curator re-binds a seeded row to another template and `map_seed`
+  runs
+- **THEN** the row keeps its template and bindings and is reported as
+  customized (reclaimed only by `--force-styles`)
 
 #### Scenario: Hand edit survives a re-seed
 
@@ -489,6 +545,14 @@ on template rows and on layer rows.
 
 - **WHEN** a curator detaches a bound row and `map_seed` runs
 - **THEN** the row keeps its inline document, `version` and styl ignore list, and is reported as detached
+
+#### Scenario: Materialize keeps untouched rows seed-owned
+
+- **WHEN** the schema-neutral materialize command runs and `map_seed` (this
+  image, its definitions bound) runs afterwards
+- **THEN** every row whose content still matched its fingerprint when it was
+  materialized is bound again (0 detached); a row customized before the
+  materialize keeps its stale fingerprint and is reported as detached
 
 #### Scenario: Force re-attaches and reclaims
 

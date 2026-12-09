@@ -38,9 +38,18 @@ failure is a :class:`BindingError` subclass naming the key and the path.
 The module is pure (no Django, no database): the seed, the dump, the
 admin preview and serve-time all share this one binder. One exception
 on purpose — :func:`materialize_bound_layers`, the rollback data step
-that migration 0019's reverse and the ``map_templates_materialize"
+that migration 0019's reverse and the ``map_templates_materialize``
 command share: it writes through whatever model classes it is handed
 (historical or live) and imports nothing from Django itself.
+
+It also defines the seed's content FINGERPRINTS (:func:`content_digest`,
+:func:`row_seeded_content`, :func:`template_seeded_content`) — one
+definition for ``map_seed`` and the derived ``seed_state()`` of the two
+models, so the two can never disagree. Fingerprints and seed
+comparisons run over :func:`normalized_json`, the canonical form with
+integral floats read as integers: the admin editor's JSON round-trip
+turns every ``5.0`` into ``5``, and a document that differs from the
+seed in number form only is the seed's document, not an edit.
 """
 
 from __future__ import annotations
@@ -72,7 +81,12 @@ BINDING_REVISION: int = 1
 BUILTIN_BINDING_KEYS: frozenset[str] = frozenset({"slug", "min_zoom", "max_zoom"})
 
 #: Allowed ``type`` values of a ``bindings_schema`` entry.
-BINDING_TYPES: frozenset[str] = frozenset({"string", "number", "boolean", "json"})
+BINDING_TYPES: frozenset[str] = frozenset(
+    {"string", "number", "integer", "boolean", "json"}
+)
+
+#: The numeric types — the ones ``min``/``max`` apply to.
+NUMERIC_BINDING_TYPES: frozenset[str] = frozenset({"number", "integer"})
 
 #: Allowed keys of one ``bindings_schema`` entry (typo safety).
 BINDING_SCHEMA_ENTRY_KEYS: frozenset[str] = frozenset(
@@ -494,20 +508,57 @@ def effective_binding_values(layer: MapLayer) -> dict[str, Any]:
 
 
 def canonical_json(value: Any) -> str:
-    """Deterministic JSON text: sorted keys, compact separators.
+    """Deterministic JSON text: sorted keys, compact separators — STRICT
+    about number types (``5`` and ``5.0`` stay distinct).
 
-    The text the seed fingerprints hash over and the memo digests
-    derive from — ``5`` and ``5.0`` stay distinct (the parity fixtures
-    are compared the same way).
+    The parity fixtures are compared in this form (``5`` ≠ ``5.0`` is a
+    difference there); the seed fingerprints use :func:`normalized_json`
+    on top of it.
     """
     return json.dumps(value, sort_keys=True, separators=(",", ":"))
 
 
+def _normalize_numbers(value: Any) -> Any:
+    """``value`` with every integral float turned into an integer, at any
+    depth (``5.0`` → ``5``); every other type — ``bool`` included — is
+    left as it is."""
+    if isinstance(value, float):
+        return int(value) if value.is_integer() else value
+    if isinstance(value, dict):
+        return {key: _normalize_numbers(child) for key, child in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_normalize_numbers(child) for child in value]
+    return value
+
+
+def normalized_json(value: Any) -> str:
+    """:func:`canonical_json` of ``value`` with every integral float read
+    as an integer — the form the seed's fingerprints and comparisons
+    run over (review round 3, B1).
+
+    The admin editor's JSON round-trip turns ``5.0`` into ``5`` (a
+    JavaScript number has no integer form to keep), so a stored document
+    that differs from the seed in number FORM only is the seed's
+    document: it hashes to the seed's digest and compares equal to the
+    seed's definition. Everything else stays as strict as
+    :func:`canonical_json` — ``true`` ≠ ``1``, ``5`` ≠ ``5.5``, key
+    order never matters.
+    """
+    return canonical_json(_normalize_numbers(value))
+
+
 def content_digest(value: Any) -> str:
-    """Short content digest: SHA-256 over :func:`canonical_json`, 16 hex
+    """Short content digest: SHA-256 over :func:`normalized_json`, 16 hex
     chars (collision-free at catalog scale, short enough for cache keys
-    and ``?v=`` tokens)."""
-    return hashlib.sha256(canonical_json(value).encode("utf-8")).hexdigest()[:16]
+    and ``?v=`` tokens).
+
+    The seed's ownership fingerprint: a row still "hashes to the
+    recorded digest" after an admin save that only changed number forms
+    — so it reads as *seeded*, not *customized*. Integral floats and
+    integers are therefore one content here, where the parity
+    comparison (:func:`canonical_json`) keeps them apart.
+    """
+    return hashlib.sha256(normalized_json(value).encode("utf-8")).hexdigest()[:16]
 
 
 def binding_values_digest(layer: MapLayer) -> str:
@@ -571,15 +622,38 @@ def bound_document_cache_key(layer: MapLayer) -> str:
     )
 
 
+def seeded_style_content(
+    style: Any, bindings: Any, template: tuple[str, str] | None
+) -> dict[str, Any]:
+    """The content a layer row's ``seed_digest`` fingerprints:
+    ``{"style": <inline style or null>, "bindings": <style_bindings or
+    null>, "template": [slug, profile] | null}``.
+
+    ONE definition for ``map_seed`` (over the content it is about to
+    write) and :func:`row_seeded_content` (over the stored row), so the
+    two can never disagree. An empty bindings object reads as null (the
+    seed's own convention). The template IDENTITY is part of the content
+    (review round 3, S4): a row is seeded as "bound to THIS template
+    with these bindings", so a curator re-binding it to another template
+    is an edit like any other (the digest no longer matches — customized,
+    left untouched), while a row untouched since the last seed follows a
+    seed-side change of template and is re-bound (design D7).
+    """
+    return {
+        "style": style if isinstance(style, dict) else None,
+        "bindings": bindings if bindings else None,
+        "template": [template[0], template[1]] if template is not None else None,
+    }
+
+
 def row_seeded_content(layer: MapLayer) -> dict[str, Any]:
     """The layer row's seeded style content — what its ``seed_digest``
-    fingerprints: ``{"style": <inline style or null>, "bindings":
-    <style_bindings or null>}``. An empty bindings object reads as null
-    (the seed's own convention)."""
-    return {
-        "style": layer.style if isinstance(layer.style, dict) else None,
-        "bindings": layer.style_bindings if layer.style_bindings else None,
-    }
+    fingerprints (:func:`seeded_style_content` over the stored row):
+    ``{"style": <inline style or null>, "bindings": <style_bindings or
+    null>, "template": [slug, profile] | null}``."""
+    template = layer.style_template
+    key = (template.slug, template.profile) if template is not None else None
+    return seeded_style_content(layer.style, layer.style_bindings, key)
 
 
 # ── Schema ──────────────────────────────────────────────────────────────
@@ -596,6 +670,10 @@ def _type_problem(value: Any, kind: str) -> str | None:
         if isinstance(value, bool) or not isinstance(value, (int, float)):
             return f"expected number, got {type(value).__name__}"
         return None
+    if kind == "integer":
+        if not _is_integer(value):
+            return f"expected an integer, got {type(value).__name__}"
+        return None
     if kind == "boolean":
         if not isinstance(value, bool):
             return f"expected boolean, got {type(value).__name__}"
@@ -611,12 +689,26 @@ def _is_number(value: Any) -> bool:
     return not isinstance(value, bool) and isinstance(value, (int, float))
 
 
+def _is_integer(value: Any) -> bool:
+    """An ``integer`` binding value: an ``int`` — ``bool`` excluded, it is
+    an ``int`` subclass and ``true`` is not a zoom — or an integral float
+    (``12.0``: the JSON number the editor's round-trip stores as ``12``
+    anyway, and the one :func:`normalized_json` reads as ``12``). A
+    fractional value (``12.5``) is not one: the tile URL would carry it
+    into a parameter the tile function casts ``::int`` — every tile of
+    the overlay would fail."""
+    if isinstance(value, bool):
+        return False
+    return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
+
+
 def schema_errors(schema: Any) -> list[str]:
     """Shape of a ``bindings_schema``: an object of ``{key: {type, default?,
     min?, max?, description?}}`` — key grammar ``[a-z0-9_]+``, no built-in
-    declared, a known ``type``, ``min``/``max`` on ``number`` only, a
-    default of the declared type (``null`` is type-less), no unknown entry
-    keys. Messages name the key; ``[]`` when valid (``None`` is valid).
+    declared, a known ``type``, ``min``/``max`` on the numeric types only
+    (``number``, ``integer``), a default of the declared type (``null`` is
+    type-less), no unknown entry keys. Messages name the key; ``[]`` when
+    valid (``None`` is valid).
     """
     if schema is None:
         return []
@@ -650,8 +742,8 @@ def schema_errors(schema: Any) -> list[str]:
                 f"got {kind!r}"
             )
         for bound in ("min", "max"):
-            if bound in entry and kind != "number":
-                errors.append(f"{key}: {bound} applies to type number only")
+            if bound in entry and kind not in NUMERIC_BINDING_TYPES:
+                errors.append(f"{key}: {bound} applies to type number or integer only")
             elif bound in entry and not _is_number(entry[bound]):
                 errors.append(f"{key}: {bound} must be a number")
         if "description" in entry and not isinstance(entry["description"], str):
@@ -679,7 +771,7 @@ def _value_errors(key: str, value: Any, entry: Mapping[str, Any]) -> list[str]:
     problem = _type_problem(value, kind)
     if problem is not None:
         return [f"{key}: {problem}"]
-    if kind == "number":
+    if kind in NUMERIC_BINDING_TYPES:
         low, high = entry.get("min"), entry.get("max")
         if (_is_number(low) and value < low) or (_is_number(high) and value > high):
             low_text = low if _is_number(low) else "-∞"
@@ -703,7 +795,8 @@ def binding_schema_errors(
     ``ignore_keys`` — stale keys a template rename prunes — are skipped);
     every key declared WITHOUT a default must be bound ("required");
     values must have the declared type and lie within ``min``/``max``
-    (``number`` only); ``null`` is valid only where the default is null.
+    (the numeric types only); ``null`` is valid only where the default is
+    null.
     """
     stored: dict[str, Any] = {}
     if isinstance(bindings, dict):
@@ -777,6 +870,13 @@ class MaterializedRow:
     #: The binder error that stopped the row — it was left UNTOUCHED
     #: (still bound); ``None`` on success.
     error: str | None
+    #: True when the row's fingerprint still described its bound content
+    #: and now describes the inline document it received (the next seed
+    #: run reads it as untouched and binds it again). False for a row
+    #: that was customized before the rollback: it keeps its stale
+    #: fingerprint and reads as *detached* on a roll-forward, which then
+    #: needs ``--force-styles``.
+    seeded: bool = False
 
 
 def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
@@ -791,6 +891,21 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
     ``map_templates_materialize`` command) or the HISTORICAL one
     (``apps.get_model`` in migration 0019's reverse); only its fields and
     ``save()`` are used. Idempotent: a second call finds no bound row.
+
+    The seed fingerprint FOLLOWS the content (review round 3, S3): a row
+    that still hashed to its recorded digest as a bound row gets the
+    digest of the inline content it receives — :func:`row_seeded_content`
+    of the written row — so a roll-forward (this image again, the seed
+    definition bound) reads it as *untouched since the last seed* and
+    binds it again like the converting run of design D7, instead of
+    mistaking every row for a detached one. A row that did NOT hash to
+    its digest was customized before the rollback: it keeps that stale
+    fingerprint on purpose (the digest mismatch is what keeps a
+    customized, now inline row from being re-bound behind the owner's
+    back — ``--force-styles`` reclaims it). The previous image's
+    ``map_seed`` (rollback step 3) rewrites every style without touching
+    the digest, which is why a roll-forward AFTER that step needs
+    ``--force-styles`` for every row (design D8).
 
     One entry per bound row, in pk order. A row whose document cannot be
     bound is reported (``error``) and left untouched — the migration
@@ -814,19 +929,27 @@ def materialize_bound_layers(layer_model: Any) -> list[MaterializedRow]:
         except BindingError as exc:
             rows.append(MaterializedRow(*identity, template_label, str(exc)))
             continue
+        # read BEFORE the row changes: does the recorded digest still
+        # describe the bound content?
+        seeded = bool(layer.seed_digest) and (
+            content_digest(row_seeded_content(layer)) == layer.seed_digest
+        )
         layer.style = document
         layer.version = template.version
         layer.styl_ignored_rules = template.styl_ignored_rules
         layer.style_template = None
         layer.style_bindings = None
-        layer.save(
-            update_fields=[
-                "style",
-                "version",
-                "styl_ignored_rules",
-                "style_template",
-                "style_bindings",
-            ]
-        )
-        rows.append(MaterializedRow(*identity, template_label, None))
+        update_fields = [
+            "style",
+            "version",
+            "styl_ignored_rules",
+            "style_template",
+            "style_bindings",
+        ]
+        if seeded:
+            # the fingerprint of the row as it is NOW (inline, no template)
+            layer.seed_digest = content_digest(row_seeded_content(layer))
+            update_fields.append("seed_digest")
+        layer.save(update_fields=update_fields)
+        rows.append(MaterializedRow(*identity, template_label, None, seeded))
     return rows

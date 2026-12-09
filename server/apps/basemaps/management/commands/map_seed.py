@@ -11,10 +11,17 @@ Style content is owned by content fingerprint (openspec
 seed writes carries a ``seed_digest`` of its style content — a
 template's ``document`` and ``bindings_schema`` (a schema-only edit makes
 the row customized exactly like a document edit); a row's inline
-``style`` and its ``style_bindings`` — and a re-run overwrites that
-content only while it still hashes to the recorded digest. A hand edit
-survives re-seeds and is reported as *customized*; ``--force-styles``
-reclaims it.
+``style``, its ``style_bindings`` and WHICH template it binds (a curator
+re-binding a row is an edit; an untouched row follows a seed-side change
+of template) — and a re-run overwrites that content only while it still
+hashes to the recorded digest. A hand edit survives re-seeds and is
+reported as *customized*; ``--force-styles`` reclaims it.
+
+Fingerprints and comparisons run over the number-normalized canonical
+form (``binding.normalized_json``): the admin editor's JSON round-trip
+turns every ``5.0`` into ``5``, and a stored document that differs from
+the seed in number form only IS the seed's document — not rewritten, not
+reported customized (review round 3, B1).
 
 The seed never changes a row's style-source kind behind the owner's
 back. An inline row whose seed definition binds a template is re-bound
@@ -46,6 +53,12 @@ write (profile stack, schema, parameter tokens, rules version, styl, and
 the forwarded-cluster-params rule of ``tile_extra_params``): a bad seed
 definition aborts the command with nothing style-related written.
 Templates are seeded before the layer rows that bind them.
+
+The write phase itself — every template, then every layer row — runs in
+ONE transaction (review round 3, S6): a failure between the two leaves no
+rewritten template behind whose bound rows were never validated against
+it (the serve-time guard would keep those layers out until the next
+run). The gate stays BEFORE the transaction.
 """
 
 from __future__ import annotations
@@ -60,6 +73,7 @@ import pgtrigger
 
 from django.contrib.gis.geos import MultiPolygon, Polygon
 from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
 from django.db.models import Count, Manager, Model
 
 from server.apps.basemaps import binding
@@ -1364,6 +1378,13 @@ def _ownership_state(
       recorded → ``claimed``, like a first run;
     * the stored content hashes to the recorded digest → ``owned``,
       else ``customized`` (a hand edit since the last seed).
+
+    With the template identity inside the fingerprint (review round 3,
+    S4) a seed row a curator re-bound to another template arrives here
+    with a digest MISMATCH — its content names the other template — and
+    is ``customized`` like any edit; an untouched row whose seed
+    definition moved to another template hashes to its digest, is
+    ``owned`` and follows (``_plan_layer`` writes the new reference).
     """
     if existing is None:
         return _CREATED
@@ -1428,7 +1449,39 @@ def _upsert(
     return existing
 
 
-def _diff(fields: dict[str, Any], existing: MapLayer | None) -> dict[str, Any]:
+#: Layer-row fields the fingerprint covers — compared in the
+#: fingerprints' own number-normalized form, so "equal" here means
+#: "hashes to the same digest" (review round 3, B1).
+_LAYER_FINGERPRINT_FIELDS: frozenset[str] = frozenset({"style", "style_bindings"})
+
+#: Template-row fields compared the same way.
+_TEMPLATE_FINGERPRINT_FIELDS: frozenset[str] = frozenset(
+    {"document", "bindings_schema"}
+)
+
+
+def _same_as_stored(
+    name: str, stored: Any, value: Any, fingerprinted: frozenset[str]
+) -> bool:
+    """Whether a seed value equals the stored one.
+
+    Fingerprinted JSON fields compare in the number-normalized canonical
+    form the digest uses (``binding.normalized_json``): the admin editor
+    stores ``5.0`` as ``5``, Python's ``==`` would call ``True`` and ``1``
+    equal while the digest does not — comparing anything other than the
+    fingerprint's own form let a row be left unwritten yet recorded as
+    customized (review round 3, B1). Every other field compares plainly.
+    """
+    if name in fingerprinted:
+        return binding.normalized_json(stored) == binding.normalized_json(value)
+    return stored == value
+
+
+def _diff(
+    fields: dict[str, Any],
+    existing: MapLayer | MapStyleTemplate | None,
+    fingerprinted: frozenset[str] = _LAYER_FINGERPRINT_FIELDS,
+) -> dict[str, Any]:
     """The fields whose seed value differs from the stored row (all of
     them on a new row) — exactly what is written."""
     if existing is None:
@@ -1436,7 +1489,7 @@ def _diff(fields: dict[str, Any], existing: MapLayer | None) -> dict[str, Any]:
     return {
         name: value
         for name, value in fields.items()
-        if getattr(existing, name) != value
+        if not _same_as_stored(name, getattr(existing, name), value, fingerprinted)
     }
 
 
@@ -1772,9 +1825,11 @@ class _SeedReport:
             return
         self.reference_checked += 1
         stored = _stored_document(existing)
-        if stored is not None and binding.canonical_json(
+        # compared in the fingerprints' number-normalized form: an editor
+        # re-save (``5.0`` → ``5``) is not a difference to report
+        if stored is not None and binding.normalized_json(
             strip_style_comments(stored)
-        ) != binding.canonical_json(reference):
+        ) != binding.normalized_json(reference):
             self.reference_differences.append(plan.label)
 
     def finish(self, stdout: Any, style: Any) -> None:
@@ -1906,12 +1961,22 @@ class Command(BaseCommand):
             for variant in (definition, *definition.get("variants", []))
         ]
         self._gate(template_plans, layer_plans)
-        for plan in template_plans:
-            self._apply_template(plan, report)
-        for plan in layer_plans:
-            created, updated = self._apply_layer(plan, params, orgs)
-            report.created += created
-            report.updated += updated
+        # ONE transaction for the whole write phase (review round 3, S6):
+        # a failure between the templates and the rows rolls the templates
+        # back too — never a rewritten template left behind with bound rows
+        # that were not validated against it (the serve-time guard would
+        # keep those layers out until the next run). The digest-only
+        # writes' ``pgtrigger.ignore`` is transaction-safe: on psycopg 3
+        # it prepends a transaction-local ``set_config('pgtrigger.ignore',
+        # …, true)`` to each statement of its context and flushes the
+        # setting when the context exits inside an atomic block.
+        with transaction.atomic():
+            for plan in template_plans:
+                self._apply_template(plan, report)
+            for plan in layer_plans:
+                created, updated = self._apply_layer(plan, params, orgs)
+                report.created += created
+                report.updated += updated
 
         self.stdout.write(
             self.style.SUCCESS(
@@ -2094,8 +2159,11 @@ class Command(BaseCommand):
         whose stored content no longer hashes to the recorded digest was
         edited in the admin — it is left untouched AS A WHOLE (document,
         schema, rules version, ignore list, labels) and reported, unless
-        ``--force-styles`` reclaims it. Otherwise only the fields that
-        differ are written; a row that differs in nothing is not written
+        ``(--force-styles``) reclaims it. Otherwise only the fields that
+        differ are written — ``document`` and ``bindings_schema`` compared
+        in the fingerprint's number-normalized form, so a template the
+        editor re-saved in that form is unchanged, not customized (review
+        round 3, B1); a row that differs in nothing is not written
         (no ``modified`` bump, no ``?v=`` rotation). ``document`` and
         ``schema`` are what the bound rows validate against after the
         run — the seed's, or the stored ones of a customized template.
@@ -2134,11 +2202,7 @@ class Command(BaseCommand):
                 if customized and not force:
                     state = _CUSTOMIZED
                 else:
-                    writes = {
-                        name: value
-                        for name, value in fields.items()
-                        if getattr(existing, name) != value
-                    }
+                    writes = _diff(fields, existing, _TEMPLATE_FINGERPRINT_FIELDS)
                     if (
                         customized
                         or {"document", "bindings_schema"} & set(writes)
@@ -2288,19 +2352,11 @@ class Command(BaseCommand):
         state = _ownership_state(existing, source, force)
         reported_state = _ownership_state(existing, source, False)
         stored_template = existing.style_template if existing is not None else None
-        if (
-            reported_state == _OWNED
-            and source.template is not None
-            and stored_template is not None
-            and (stored_template.slug, stored_template.profile) != source.template.key
-        ):
-            # re-bound by a curator to another template — an edit like any
-            # other (the fingerprint covers style and bindings, not the
-            # FK): reported as customized, and the seed does not take the
-            # row back without --force (``state`` is ``reclaimed`` then)
-            reported_state = _CUSTOMIZED
-            if state == _OWNED:
-                state = _CUSTOMIZED
+        # (A curator re-binding a seed row to another template needs no
+        # special case here — review round 3, S4: the fingerprint names
+        # the template, so the row arrives as ``customized`` and is left
+        # alone, while an untouched row whose seed definition moved to
+        # another template is ``owned`` and follows it below.)
         style_written = state in _STYLE_WRITTEN
 
         fields: dict[str, Any] = {
@@ -2406,8 +2462,14 @@ class Command(BaseCommand):
             )
         )
         if style_written:
+            # the fingerprint of the content the row carries after the run
+            # — inline style, bindings, and the template it binds (S4)
             digest = binding.content_digest(
-                {"style": style_fields["style"], "bindings": bindings or None}
+                binding.seeded_style_content(
+                    style_fields["style"],
+                    bindings,
+                    template.key if template is not None else None,
+                )
             )
             if existing is None or existing.seed_digest != digest:
                 writes["seed_digest"] = digest
@@ -2576,7 +2638,8 @@ class Command(BaseCommand):
             )
             raise CommandError(msg)
         self._gate([], [plan])
-        return self._apply_layer(plan, params, orgs)
+        with transaction.atomic():
+            return self._apply_layer(plan, params, orgs)
 
     # ── The gate: every style document about to be written ────────────
 

@@ -529,17 +529,23 @@ importance-gate shape under both CI validators.
   presence block that cannot bind is skipped and the basemap still serves.
 - **Seed ownership by content fingerprint** (design D7): `map_seed`
   records a `seed_digest` on every template row and layer row it defines
-  (a row's = inline `style` + `style_bindings`) and overwrites style
-  content only while it still hashes to that digest — hand edits survive
-  re-seeds and deploys; customized rows are reported and left alone; a
-  detached row (inline, seed says bound) is never re-bound without
-  `--force-styles`; a row whose seeded fields did not change is not
-  written at all (no `modified` bump, no `?v=` rotation). Styles are
-  validated two-phase — everything is checked before the first style
-  write. The run report names customized/detached rows, key gaps, and POI
-  rows that differ from the parity fixture. Parameter links are added
-  only for tokens the stored document (or the stored template of a bound
-  row) references.
+  (a row's = inline `style` + `style_bindings` + the template it binds)
+  and overwrites style content only while it still hashes to that digest
+  — hand edits survive re-seeds and deploys; customized rows are reported
+  and left alone; a detached row (inline, seed says bound) is never
+  re-bound without `--force-styles`; a row whose seeded fields did not
+  change is not written at all (no `modified` bump, no `?v=` rotation).
+  Fingerprints and seed comparisons are NUMBER-NORMALIZED
+  (`binding.normalized_json`: integral floats read as integers — the
+  admin editor re-saves `5.0` as `5`, which is not an edit), and the
+  template identity is part of a row's digest (a curator's re-binding is
+  an edit; an untouched row follows a seed-side template change). Styles
+  are validated two-phase — everything is checked before the first style
+  write, and the whole write phase (templates, then rows) is one
+  transaction. The run report names customized/detached rows, key gaps,
+  and POI rows that differ from the parity fixture. Parameter links are
+  added only for tokens the stored document (or the stored template of a
+  bound row) references.
 - **Admin / live editor**: the template editor previews the template
   bound for a chosen layer ("Preview as") with a variables panel
   (preview-only overrides) and lint findings by path; a bound layer row
@@ -551,13 +557,18 @@ importance-gate shape under both CI validators.
   existing inline row** — the add form binds new rows, an existing row is
   bound by `map_seed --force-styles` (known limitation, design D11).
 - **Rollback order**: `app map_templates_materialize` with this image
-  (schema-neutral: bound rows become inline) → previous image →
-  optionally the previous `map_seed` (it rewrites every style — export
-  customized rows first) → later `migrate basemaps 0018` from a one-off
-  job (its reverse materializes too). Lanes on an older branch that
-  inherit bound rows from the template snapshot serve the POI overlays
-  without a document: run the materialize command with a current image or
-  rebase. Deploy: `migrate` → `map_seed`, no `martin_sync`.
+  (schema-neutral: bound rows become inline; a row still matching its
+  fingerprint gets the digest of the inline document, so a plain
+  roll-forward binds it again) → previous image (it ignores the extra
+  columns, and — `seed_digest` has a DB default — still inserts rows on
+  the migrated schema) → optionally the previous `map_seed` (it rewrites
+  every style without touching the fingerprints — export customized rows
+  first; a roll-forward AFTER this step needs `map_seed --force-styles`
+  or `migrate basemaps 0018` first) → later `migrate basemaps 0018` from
+  a one-off job (its reverse materializes too). Lanes on an older branch
+  that inherit bound rows from the template snapshot serve the POI
+  overlays without a document: run the materialize command with a current
+  image or rebase. Deploy: `migrate` → `map_seed`, no `martin_sync`.
 - **Importance gating** ships as two data-only hooks, disabled:
   `tile_extra_params` (tile-URL suffix; only the cluster parameters the
   frontend forwards on cluster clicks — `importance_threshold`,
