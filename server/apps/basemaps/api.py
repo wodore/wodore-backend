@@ -220,7 +220,16 @@ class MapLayerEntry(pydantic.BaseModel):
         ),
     )
     icon_badge: str = ""
-    slot: str | None = None
+    slot: str | None = Field(
+        None,
+        description=(
+            "Insertion slot of an overlay, bottom to top: background (area "
+            "overlays), routes (line overlays, under every label), places "
+            "(point/symbol overlays, under the main labels), ways (the "
+            "reserve). A client adds the overlay before the basemap's "
+            "anchor for this slot (`anchors`). null for basemaps."
+        ),
+    )
     order: int = 0
     show: bool = True
     is_default: bool = False
@@ -261,7 +270,18 @@ class MapLayerEntry(pydantic.BaseModel):
     # Rich metadata (spec-scoped; resolved row)
     config: dict[str, Any] | None = None
     interaction: dict[str, Any] | None = None
-    anchors: dict[str, Any] | None = None
+    anchors: dict[str, Any] | None = Field(
+        None,
+        description=(
+            "Basemap only: one insertion anchor per slot, each naming the "
+            "basemap layer the slot's overlays render below — "
+            "{'background': {'before': 'layer-id'}, 'routes': {...}, "
+            "'places': {...}, 'ways': {...}}. An anchor naming a layer the "
+            "style lacks is dropped by clients (that slot lands on top). "
+            "null for overlays and raster basemaps, where overlays stack "
+            "on top in slot order."
+        ),
+    )
     parameters: list[dict[str, Any]] = []
     categories: list[dict[str, Any]] = []
     attributions: list[dict[str, Any]] = []
@@ -1320,10 +1340,12 @@ def basemap_composition(
         # the keeper-band placement (compose_basemap_style's anchorless
         # path). A slot anchor would drop it below every label again —
         # the stacking fixed on 2026-11-27. (The seed once declared
-        # ``"slot": "routes"`` for the transport presence; it was inert
-        # only because no such slot row existed.) A legacy root
-        # ``slot`` pasted into the stored document is stripped here —
-        # the style spec does not reject unknown root keys.
+        # ``"slot": "routes"`` for the transport presence — inert only
+        # while no such slot row existed; ``routes`` is a seeded slot
+        # since the places/routes split, so the rule now matters.) A
+        # legacy root ``slot`` pasted into the stored document is
+        # stripped here — the style spec does not reject unknown root
+        # keys.
         blocks.append({key: value for key, value in style.items() if key != "slot"})
         linked.append(presence.slug)
         inputs.append(f"presence:{presence.pk}:{presence.modified.isoformat()}")

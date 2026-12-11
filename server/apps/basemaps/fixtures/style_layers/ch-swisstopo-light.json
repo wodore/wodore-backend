@@ -1,0 +1,272 @@
+{
+  "layer": "ch-swisstopo-light",
+  "style_url": "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json",
+  "style_name": "lightbasemap_v1.19.0",
+  "recorded": "2026-12-11",
+  "layers": [
+    {
+      "id": "background",
+      "type": "background"
+    },
+    {
+      "id": "hillshade_grey",
+      "type": "fill"
+    },
+    {
+      "id": "hillshade_yellow",
+      "type": "fill"
+    },
+    {
+      "id": "scree_z17",
+      "type": "fill"
+    },
+    {
+      "id": "scree_z15",
+      "type": "fill"
+    },
+    {
+      "id": "scree_z13",
+      "type": "fill"
+    },
+    {
+      "id": "scree_z11",
+      "type": "fill"
+    },
+    {
+      "id": "contour_line",
+      "type": "line"
+    },
+    {
+      "id": "landcover",
+      "type": "fill"
+    },
+    {
+      "id": "landcover_casing",
+      "type": "line"
+    },
+    {
+      "id": "landuse",
+      "type": "fill"
+    },
+    {
+      "id": "landuse_outline",
+      "type": "line"
+    },
+    {
+      "id": "water_line_intermittent",
+      "type": "line"
+    },
+    {
+      "id": "water_line",
+      "type": "line"
+    },
+    {
+      "id": "water",
+      "type": "fill"
+    },
+    {
+      "id": "hachure",
+      "type": "fill"
+    },
+    {
+      "id": "contour_line_blue",
+      "type": "line"
+    },
+    {
+      "id": "water_outline",
+      "type": "line"
+    },
+    {
+      "id": "pattern_landcover",
+      "type": "fill"
+    },
+    {
+      "id": "park",
+      "type": "line"
+    },
+    {
+      "id": "boundary_disputed",
+      "type": "line"
+    },
+    {
+      "id": "boundary",
+      "type": "line"
+    },
+    {
+      "id": "tunnel_public_transport",
+      "type": "line"
+    },
+    {
+      "id": "tunnel_road",
+      "type": "line"
+    },
+    {
+      "id": "tunnel_pedestrian",
+      "type": "line"
+    },
+    {
+      "id": "construct_line",
+      "type": "line"
+    },
+    {
+      "id": "construct",
+      "type": "fill"
+    },
+    {
+      "id": "aeroway_polygon_casing",
+      "type": "line"
+    },
+    {
+      "id": "road_via_ferrata_trail",
+      "type": "line"
+    },
+    {
+      "id": "building_ln",
+      "type": "line"
+    },
+    {
+      "id": "road_path_footway_ferry",
+      "type": "line"
+    },
+    {
+      "id": "road_casing",
+      "type": "line"
+    },
+    {
+      "id": "landuse_parking",
+      "type": "fill"
+    },
+    {
+      "id": "landuse_parking_outline",
+      "type": "line"
+    },
+    {
+      "id": "road_fill",
+      "type": "line"
+    },
+    {
+      "id": "aeroway_polygon_fill",
+      "type": "fill"
+    },
+    {
+      "id": "public_transport",
+      "type": "line"
+    },
+    {
+      "id": "building",
+      "type": "fill"
+    },
+    {
+      "id": "building_casing",
+      "type": "line"
+    },
+    {
+      "id": "l1_road_casing",
+      "type": "line"
+    },
+    {
+      "id": "l1_fill",
+      "type": "line"
+    },
+    {
+      "id": "l1_2_pedestrian",
+      "type": "line"
+    },
+    {
+      "id": "l1_public_transport",
+      "type": "line"
+    },
+    {
+      "id": "l2_road_casing",
+      "type": "line"
+    },
+    {
+      "id": "l2_fill",
+      "type": "line"
+    },
+    {
+      "id": "l2_public_transport_aerialway",
+      "type": "line"
+    },
+    {
+      "id": "contour_line_pt",
+      "type": "symbol"
+    },
+    {
+      "id": "spot_elevation",
+      "type": "symbol"
+    },
+    {
+      "id": "transportation_label",
+      "type": "symbol"
+    },
+    {
+      "id": "road_number",
+      "type": "symbol"
+    },
+    {
+      "id": "area_name_glacier_point_label",
+      "type": "symbol"
+    },
+    {
+      "id": "area_name_glacier_line_label",
+      "type": "symbol"
+    },
+    {
+      "id": "poi_rank2",
+      "type": "symbol"
+    },
+    {
+      "id": "peaks_rank2",
+      "type": "symbol"
+    },
+    {
+      "id": "place_other",
+      "type": "symbol"
+    },
+    {
+      "id": "poi_rank1",
+      "type": "symbol"
+    },
+    {
+      "id": "aerodrome_label",
+      "type": "symbol"
+    },
+    {
+      "id": "place_town_village",
+      "type": "symbol"
+    },
+    {
+      "id": "peaks_rank1",
+      "type": "symbol"
+    },
+    {
+      "id": "waterway_line_label",
+      "type": "symbol"
+    },
+    {
+      "id": "water_name_point_label",
+      "type": "symbol"
+    },
+    {
+      "id": "park_label",
+      "type": "symbol"
+    },
+    {
+      "id": "area_name_massif_label",
+      "type": "symbol"
+    },
+    {
+      "id": "place_city",
+      "type": "symbol"
+    },
+    {
+      "id": "hazard",
+      "type": "fill"
+    },
+    {
+      "id": "place_country",
+      "type": "symbol"
+    }
+  ]
+}

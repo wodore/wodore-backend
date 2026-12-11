@@ -492,6 +492,36 @@ rotate every derived cache key — see `server/apps/basemaps/api.py` module
 docstring. `martin_sync` serves tiles/sprites/fonts only — styles are
 served by the API from the registry.
 
+**Slots and anchors — the overlay stacking**: an overlay renders in a
+slot (`MapSlot`, rows seeded bottom → top by `map_seed.SLOTS`):
+`background` (areas) < `routes` (lines: hiking, MTB, cycling, slopes, ski
+tours, snowshoe) < `places` (points/symbols: huts, accommodations,
+transport stops, the POI families) < `ways` (empty reserve). Every vector
+basemap row carries ONE ANCHOR PER SLOT (`MapLayer.anchors`,
+`{"<slot>": {"before": "<layer id>"}}`) naming the basemap layer its
+slot's overlays render below; the frontend inserts an overlay before its
+slot's anchor, so lines and icons never share an insertion point (owner
+2026-12-10: huts drew under ski routes while both sat in an unanchored
+`ways` and the toggle order decided).
+
+- `places` anchors are the keeper-label band bottom
+  (`seed_lib.KEEPER_LABEL_PREFIXES`) on the wodore basemaps — where the
+  passive presence is composed too; `routes` anchors sit above the road
+  network (routes run ON roads) and under every label.
+- Raster basemaps carry NO anchors (overlays stack on top in slot order).
+  An anchor naming a layer the style lacks is dropped by the client —
+  that slot lands on top.
+- `map_seed` gates the anchors of inline basemap documents (a missing
+  layer fails the seed); external `style_url` basemaps are verified by
+  `tests/apps/basemaps/test_map_slots.py` against committed layer
+  snapshots (`fixtures/style_layers/` — re-record when upstream renames
+  layers, see its README). A hand-edited basemap missing anchor layers
+  is reported, never refused.
+- Slots and anchors are catalog DATA: a change ships with `app map_seed`
+  on the environment (a manual deploy step — the deploy job only runs
+  `migrate` + `martin_sync`) and needs no API version (the map payloads
+  are schema-free).
+
 **Style templates — one shared style for many layers** (openspec
 `map-style-templates`): a layer's style source is exactly one of inline
 `style`, external `style_url`, or `MapStyleTemplate` (unique `(slug,
