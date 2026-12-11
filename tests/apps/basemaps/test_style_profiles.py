@@ -2682,7 +2682,8 @@ class TestTransportBasemapServing:
 
         call_command("map_seed", verbosity=0)
         transport = MapLayer.objects.get(slug="transport-stops-presence")
-        transport.slot = MapSlot.objects.create(slug="routes", label="Routes", order=5)
+        # ``routes`` is a seeded slot since the places/routes split
+        transport.slot = MapSlot.objects.get(slug="routes")
         transport.save()
         accommodations = MapLayer.objects.get(slug="accommodations-presence")
         # ``name`` is optional in the MapLibre style spec

@@ -1,0 +1,76 @@
+{
+  "layer": "maptiler-hybrid",
+  "style_url": "https://api.maptiler.com/maps/hybrid/style.json?key={{env:WODORE_MAPTILER_API_KEY}}",
+  "style_name": "Satellite Hybrid",
+  "recorded": "2026-12-11",
+  "layers": [
+    {
+      "id": "Satellite",
+      "type": "raster"
+    },
+    {
+      "id": "Tunnel",
+      "type": "line"
+    },
+    {
+      "id": "Path minor",
+      "type": "line"
+    },
+    {
+      "id": "Path",
+      "type": "line"
+    },
+    {
+      "id": "Road",
+      "type": "line"
+    },
+    {
+      "id": "Railway",
+      "type": "line"
+    },
+    {
+      "id": "Other border",
+      "type": "line"
+    },
+    {
+      "id": "Country dark border",
+      "type": "line"
+    },
+    {
+      "id": "Disputed border",
+      "type": "line"
+    },
+    {
+      "id": "Country border",
+      "type": "line"
+    },
+    {
+      "id": "Road labels",
+      "type": "symbol"
+    },
+    {
+      "id": "Place labels",
+      "type": "symbol"
+    },
+    {
+      "id": "City labels",
+      "type": "symbol"
+    },
+    {
+      "id": "State labels",
+      "type": "symbol"
+    },
+    {
+      "id": "Capital city labels",
+      "type": "symbol"
+    },
+    {
+      "id": "Country labels",
+      "type": "symbol"
+    },
+    {
+      "id": "Continent labels",
+      "type": "symbol"
+    }
+  ]
+}
