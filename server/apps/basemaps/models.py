@@ -55,8 +55,14 @@ class MapSlot(TimeStampedModel):
     """Insertion slot — where overlay layers render relative to the basemap.
 
     Rows, not code: adding a slot (e.g. a label-level slot for layers that
-    must render above basemap labels) is a data change. Seeded with
-    ``background`` (area overlays) and ``ways`` (line/symbol overlays).
+    must render above basemap labels) is a data change. Seeded bottom to
+    top as ``background`` (area overlays), ``routes`` (line overlays),
+    ``places`` (point/symbol overlays) and ``ways`` (the reserve at the
+    label band). A slot names a stratum of EVERY basemap: each basemap row
+    carries one anchor per slot (:attr:`MapLayer.anchors`), and a client
+    inserts an overlay before its slot's anchor — so overlays of different
+    slots never compete for one insertion point (owner 2026-12-10: huts
+    drew under ski routes while both sat in ``ways``).
     """
 
     slug = models.SlugField(
@@ -856,8 +862,12 @@ class MapLayer(TimeStampedModel):
         null=True,
         blank=True,
         help_text=_(
-            "Basemap insertion anchors for overlay slots: "
-            "{'ways': {'before': 'LayerId'}, 'background': {...}}"
+            "Basemap insertion anchors for the overlay slots — one entry per "
+            "slot (background, routes, places, ways), each naming the "
+            "basemap layer the slot's overlays render below: "
+            "{'places': {'before': 'LayerId'}, 'routes': {...}, ...}. "
+            "An anchor naming a layer the style lacks drops its slot to the "
+            "top of the map; raster basemaps carry none."
         ),
     )
     preview_url = models.URLField(
