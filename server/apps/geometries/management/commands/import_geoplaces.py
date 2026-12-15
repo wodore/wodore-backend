@@ -31,7 +31,9 @@ from typing import Any, override
 import yaml
 from django_admin_runner import register_command
 from hut_services import LocationSchema
+from pydantic import BaseModel
 
+from django.conf import settings
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.measure import D
 from django.core.management.base import BaseCommand, CommandParser
@@ -42,7 +44,12 @@ from server.apps.external_geonames.management.commands._country_groups import (
 )
 from server.apps.external_geonames.models import Feature, GeoName
 from server.apps.geometries.kinds import anchor_category, place_domain
-from server.apps.geometries.models import GeoPlace, GeoPlaceCategory
+from server.apps.geometries.models import (
+    GeoPlace,
+    GeoPlaceCategory,
+    GeoPlaceExternalLink,
+    GeoPlaceImageAssociation,
+)
 from server.apps.geometries.schemas import (
     GeoPlaceBaseInput,
     OperationInput,
@@ -50,8 +57,9 @@ from server.apps.geometries.schemas import (
     SeasonalityInput,
     SourceInput,
 )
-from server.apps.huts.models import Hut
+from server.apps.huts.models import Hut, HutImageAssociation
 from server.apps.organizations.models import Organization
+from server.apps.translations.schema import TranslationSchema
 from server.core import UpdateCreateStatus
 
 
@@ -535,6 +543,10 @@ class Command(BaseCommand):
         (``merge_owner`` dedups by owner slug — the schema party path
         would dedup by name and duplicate existing merged parties).
         Re-imports respect the protected-fields policy (AUTO_PROTECT).
+        Around the schema write, three parity steps run per hut (each
+        idempotent): the description translations ride the input; the
+        website URL becomes a ``uri.website`` place link; the hut's
+        images are linked to the place (the same ``Image`` rows).
 
         Args:
             countries: Filter by country codes
@@ -606,6 +618,8 @@ class Command(BaseCommand):
                     from_source=SourceInput(slug="wodore", source_id=hut.slug),
                 )
                 self._ensure_hut_party(place, hut)
+                self._ensure_hut_links(place, hut)
+                self._mirror_hut_images(place, hut)
 
                 if status == UpdateCreateStatus.created:
                     created_count += 1
@@ -717,6 +731,7 @@ class Command(BaseCommand):
             elevation=self._normalize_elevation(hut.elevation),  # type: ignore  # argument typing drift vs stubs
             country_code=str(hut.country_field),
             importance=importance,
+            description=self._hut_description(hut),
             is_active=hut.is_active,
             is_public=hut.is_public,
             place_type_identifiers=place_types,
@@ -932,3 +947,67 @@ class Command(BaseCommand):
 
         party, _created, _linked = merge_owner(hut.hut_owner)
         GeoPlaceParty.objects.get_or_create(geo_place=place, party=party, role=role)
+
+    @staticmethod
+    def _hut_description(hut: Hut) -> BaseModel | None:
+        """Hut description translations → the place description.
+
+        modeltrans keeps the default language in the base field
+        (``Hut.description``) and every other language in ``Hut.i18n`` as
+        ``description_<lang>``. Languages without text stay unset, so a
+        re-import never blanks a translation (the schema path writes only
+        the languages it is given — hand-edited text stays protected
+        through ``protected_fields``).
+        """
+        i18n = hut.i18n or {}
+        texts: dict[str, str] = {}
+        for code in settings.LANGUAGE_CODES:
+            raw = (
+                (hut.description if code == settings.LANGUAGE_CODE else "")
+                or i18n.get(f"description_{code}")
+                or ""
+            )
+            if raw.strip():
+                texts[code] = raw.strip()
+        return TranslationSchema(**texts) if texts else None
+
+    def _ensure_hut_links(self, place: GeoPlace, hut: Hut) -> None:
+        """Attach the hut's website to the place as a ``uri.website`` link.
+
+        Idempotent: one ``ExternalLink`` per URL (a shared entity) and one
+        ``GeoPlaceExternalLink`` per (place, link). Hand-curated links are
+        shielded — ``"links"`` in the place's ``protected_fields`` skips the
+        write entirely (same rule as the OSM importer). No network I/O: the
+        health check is skipped and the URI kind follows the URL on save.
+        """
+        if not hut.url or "links" in (place.protected_fields or []):
+            return
+
+        from server.apps.external_links.models import ExternalLink
+
+        link = ExternalLink.objects.filter(url=hut.url).first()
+        if link is None:
+            link = ExternalLink(url=hut.url, label=hut.name or hut.slug)
+            link.save(skip_health_check=True)
+        GeoPlaceExternalLink.objects.get_or_create(geo_place=place, external_link=link)
+
+    def _mirror_hut_images(self, place: GeoPlace, hut: Hut) -> None:
+        """Link the hut's images to the place (the same ``Image`` rows).
+
+        The hut gallery is ``HutImageAssociation``; places have the mirror
+        model ``GeoPlaceImageAssociation`` with the same display-score
+        bands. Linking the same rows (no file copies) makes the place's
+        image endpoint serve the hut's curated photos first — its pins
+        fast path serves associated images only, exactly like the hut
+        endpoint — so the place stands on its own once the huts model is
+        retired.
+
+        Idempotent (get_or_create per image) and additive on purpose: an
+        image removed from the hut is not unlinked here.
+        """
+        for association in HutImageAssociation.objects.filter(hut=hut):
+            GeoPlaceImageAssociation.objects.get_or_create(
+                geo_place=place,
+                image=association.image,
+                defaults={"score": association.score},
+            )
