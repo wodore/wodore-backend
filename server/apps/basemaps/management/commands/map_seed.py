@@ -54,6 +54,19 @@ the forwarded-cluster-params rule of ``tile_extra_params``): a bad seed
 definition aborts the command with nothing style-related written.
 Templates are seeded before the layer rows that bind them.
 
+Slots and anchors are seed-owned data too (``SLOTS``, the basemaps'
+``anchors``): an overlay's slot names the stratum of every basemap it
+renders in, and each basemap row names — per slot — the layer its
+overlays render below. The gate checks the anchors of every basemap
+definition with a document of ours against that document (an anchor
+naming a layer the style lacks would silently drop the slot to the top
+of the map — the stacking fixed here); an external ``style_url`` row is
+verified against its committed layer snapshot by the test suite. On a
+database seeded before the slots existed the run creates the new slot
+rows, moves the overlays and rewrites the anchors — style content stays
+with its owner (see below), so a hand-edited overlay changes its slot and
+nothing else.
+
 The write phase itself — every template, then every layer row — runs in
 ONE transaction (review round 3, S6): a failure between the two leaves no
 rewritten template behind whose bound rows were never validated against
@@ -120,10 +133,61 @@ STYLE_SPEC_VERSION = "26.4.4"
 #: skip list (kept for now as defense in depth; same slugs, see
 #: ``.github/workflows/test.yml``).
 
-SLOTS = [
+#: The overlay slots, bottom to top — the stratum of every basemap an
+#: overlay renders in (owner 2026-12-10: "hut is below ski routes and
+#: other more base layers" — routes and areas are the base layers, place
+#: icons belong above them). Each basemap row carries one ANCHOR per slot
+#: (``anchors``) naming the basemap layer the slot's overlays render
+#: below, and the client inserts an overlay before its slot's anchor:
+#:
+#: * ``background`` — area overlays (steep slopes, protected areas,
+#:   guard-dog zones): above the base fills, under the line work;
+#: * ``routes`` — line overlays (hiking, MTB, cycling, ski slopes, ski
+#:   tours, snowshoe routes): above the road network, under every label;
+#: * ``places`` — point/symbol overlays (huts, accommodations, transport
+#:   stops, the ten POI families): at the label band, under the main
+#:   place and peak labels — where the passive presence sits too;
+#: * ``ways`` — the slot every non-area overlay shared before the split.
+#:   Kept as the reserve (and for rows the seed does not define): its
+#:   anchor is the label band as well.
+#:
+#: Distinct anchors are the point: before the split, lines and icons
+#: shared one insertion point and the client's toggle order decided the
+#: stacking (the ski route toggled after the huts drew over them). The
+#: seed's anchors sit at different depths of every basemap, so a slot
+#: always renders above the slots beneath it. ``order`` sorts the slot
+#: registry itself (lower renders beneath).
+SLOTS: list[dict[str, Any]] = [
     {"slug": "background", "label": "Background (area overlays)", "order": 0},
-    {"slug": "ways", "label": "Ways (line/symbol overlays)", "order": 1},
+    {"slug": "routes", "label": "Routes (line overlays)", "order": 1},
+    {"slug": "places", "label": "Places (point/symbol overlays)", "order": 2},
+    {"slug": "ways", "label": "Ways (reserve slot, at the label band)", "order": 3},
 ]
+
+#: Anchor definitions shared by basemap rows (copies — a row's ``anchors``
+#: is written to the database as its own value).
+#:
+#: The three Maptoolkit-derived basemaps (the product pair and the
+#: upstream reference) share their layer ids; only the hillshade layer
+#: differs between the hill and the server-relief variant.
+#: ``routes`` sits above the whole road network (cycling and MTB routes
+#: run ON roads — under the road fill they would vanish) and below the
+#: first label; ``places``/``ways`` at the keeper band bottom
+#: (``seed_lib.KEEPER_LABEL_PREFIXES`` — the first keeper label in style
+#: order), where the passive presence is composed too.
+_MTK_ANCHORS: dict[str, dict[str, str]] = {
+    "background": {"before": "relief_contour_shadow"},
+    "routes": {"before": "relief_contour_multicolored_label"},
+    "places": {"before": "place_peak_label_rank_3"},
+    "ways": {"before": "place_peak_label_rank_3"},
+}
+
+#: The upstream reference numbers buildings: ``building_num_label`` is a
+#: label below the contour labels there, so routes go under it too.
+_MTK_UPSTREAM_ANCHORS: dict[str, dict[str, str]] = {
+    **_MTK_ANCHORS,
+    "routes": {"before": "building_num_label"},
+}
 
 PARAMETERS: list[dict[str, Any]] = [
     {
@@ -480,6 +544,8 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
     the floor stays the row's ``min_zoom``. The full row links the shared
     ``poi.icon_scale`` knob; the subset twin links nothing — its
     icon-size ladder is baked (the whitelist has no multiplication).
+    Slot ``places``: symbols, stacked with huts, accommodations and the
+    transport stops above the route lines.
     """
     entries: list[dict[str, Any]] = []
     for spec in lib.AMENITY_OVERLAYS.values():
@@ -490,7 +556,7 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
                 "role": MapLayer.Role.overlay,
                 "name": spec.name,
                 "description": spec.description,
-                "slot": "ways",
+                "slot": "places",
                 "order": spec.order,
                 "min_zoom": spec.min_zoom,
                 "style_template": lib.POI_OVERLAY_TEMPLATE,
@@ -680,7 +746,9 @@ LAYERS: list[dict[str, Any]] = [
             "availability per day (one overlay, both sources — frontend "
             "hutsStyle parity)."
         ),
-        "slot": "ways",
+        # Point/symbol overlays: slot ``places`` — above the route lines,
+        # at the label band (see SLOTS).
+        "slot": "places",
         "order": 0,
         "min_zoom": 5,
         "style": lib.HUTS_STYLE,
@@ -765,7 +833,7 @@ LAYERS: list[dict[str, Any]] = [
             "served as MLT through Martin) — first overlay of the geoplaces "
             "family, the other POI groups follow the same pattern."
         ),
-        "slot": "ways",
+        "slot": "places",
         "order": 1,
         "min_zoom": 5,
         "style": lib.ACCOMMODATIONS_STYLE,
@@ -826,7 +894,7 @@ LAYERS: list[dict[str, Any]] = [
             "Train, bus, tram, metro and ferry stops (Transitland vector "
             "tiles, served as MLT through Martin)."
         ),
-        "slot": "ways",
+        "slot": "places",
         "order": 2,
         "min_zoom": 11,
         # FULL row + subset twin (accommodations pattern, owner
@@ -908,7 +976,9 @@ LAYERS: list[dict[str, Any]] = [
         "description": "Swiss hiking trail network (swisstopo).",
         "categories": [{"slug": "hiking_trails", "use": "primary"}],
         "icon_badge": "ch",
-        "slot": "ways",
+        # Line overlays: slot ``routes`` — above the basemap's road
+        # network, under every label and under the ``places`` symbols.
+        "slot": "routes",
         "order": 3,
         "style": lib.swisstopo_overlay_style(
             "ch.swisstopo.swisstlm3d-wanderwege",
@@ -940,7 +1010,7 @@ LAYERS: list[dict[str, Any]] = [
         "name": "Mountain bike routes",
         "description": "MTB routes (Waymarked Trails).",
         "categories": [{"slug": "mtb", "use": "primary"}],
-        "slot": "ways",
+        "slot": "routes",
         "order": 4,
         "style": lib.raster_style(
             "mtb", lib.waymarkedtrails_urls("mtb"), opacity_token="mtb.opacity"
@@ -956,7 +1026,7 @@ LAYERS: list[dict[str, Any]] = [
         "name": "Cycling routes",
         "description": "Cycling routes (Waymarked Trails).",
         "categories": [{"slug": "cycling", "use": "primary"}],
-        "slot": "ways",
+        "slot": "routes",
         "order": 5,
         "style": lib.raster_style(
             "cycling",
@@ -974,7 +1044,7 @@ LAYERS: list[dict[str, Any]] = [
         "name": "Ski slopes",
         "description": "Ski slopes by difficulty (Waymarked Trails).",
         "categories": [{"slug": "ski_slopes", "use": "primary"}],
-        "slot": "ways",
+        "slot": "routes",
         "order": 6,
         "min_zoom": 8,
         "style": lib.raster_style(
@@ -995,7 +1065,7 @@ LAYERS: list[dict[str, Any]] = [
         "description": "Skitour routes (swisstopo skitourenkarte).",
         "categories": [{"slug": "ski_tours", "use": "primary"}],
         "icon_badge": "ch",
-        "slot": "ways",
+        "slot": "routes",
         "order": 7,
         "min_zoom": 8,
         "style": lib.swisstopo_overlay_style(
@@ -1016,7 +1086,7 @@ LAYERS: list[dict[str, Any]] = [
         "description": "Snowshoe trails (swisstopo).",
         "categories": [{"slug": "snowshoe_tours", "use": "primary"}],
         "icon_badge": "ch",
-        "slot": "ways",
+        "slot": "routes",
         "order": 8,
         "min_zoom": 8,
         "style": lib.swisstopo_overlay_style(
@@ -1112,16 +1182,10 @@ LAYERS: list[dict[str, Any]] = [
         "show": True,
         "style": _fixture_style("wd-outdoor-base-mtk-hill"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
-        # Overlay-slot anchors (catalog-wins over the frontend's legacy
-        # map — which still anchors routes on the REMOVED wd-station-
-        # label): routes at the transit-POI band, places under the
-        # rank-2 place labels. Interactive overlays insert at these
-        # anchors; the passive presence does not use them — it is
-        # composed directly below the keeper-label band.
-        "anchors": {
-            "routes": {"before": "road_path_oneway_symbol"},
-            "places": {"before": "place_point_label_rank_2"},
-        },
+        # One anchor per slot (see ``_MTK_ANCHORS``): interactive
+        # overlays insert at these; the passive presence does not use
+        # them — it is composed directly below the keeper-label band.
+        "anchors": dict(_MTK_ANCHORS),
         "attributions": ["maptoolkit"],
     },
     {
@@ -1143,10 +1207,7 @@ LAYERS: list[dict[str, Any]] = [
         "show": False,  # A/B variant — not a picker product
         "style": _fixture_style("wd-outdoor-base-mtk"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
-        "anchors": {
-            "routes": {"before": "road_path_oneway_symbol"},
-            "places": {"before": "place_point_label_rank_2"},
-        },
+        "anchors": dict(_MTK_ANCHORS),
         "attributions": ["maptoolkit"],
     },
     {
@@ -1160,8 +1221,16 @@ LAYERS: list[dict[str, Any]] = [
         "show": False,  # A/B variant of the hidden fallback
         "style": _fixture_style("wd-outdoor-base-ofm-hill"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
+        # Areas above the water fill and under the relief; routes above
+        # roads and bridges, under the street names (PR #508's anchor,
+        # kept); icons at the keeper band — the fixture moved the four
+        # peak layers up next to the village/city labels, and
+        # ``peak-rank1`` is the first of them in style order.
         "anchors": {
+            "background": {"before": "hillshade"},
             "routes": {"before": "highway-name-path"},
+            "places": {"before": "peak-rank1"},
+            "ways": {"before": "peak-rank1"},
         },
         "attributions": ["openfreemap"],
     },
@@ -1178,6 +1247,7 @@ LAYERS: list[dict[str, Any]] = [
         "show": False,  # upstream visual reference, not shipped
         "style": _fixture_style("mtk-outdoor"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
+        "anchors": dict(_MTK_UPSTREAM_ANCHORS),
         "attributions": ["maptoolkit"],
     },
     {
@@ -1190,6 +1260,9 @@ LAYERS: list[dict[str, Any]] = [
         "style": _fixture_style("world-topo"),
         "profile": MapLayer.Profile.subset,
         "version": SUBSET_REVISION,
+        # A raster basemap anchors nothing: there is no basemap layer to
+        # render below — overlays stack on top of it in slot order.
+        "anchors": None,
         "attributions": ["openstreetmap"],
     },
     {
@@ -1204,6 +1277,15 @@ LAYERS: list[dict[str, Any]] = [
         "order": 2,
         "style": _fixture_style("world-satellite-hybrid"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
+        # Imagery, then the street overlay (1–24), then the labels
+        # (25–35): areas above the imagery, routes above the streets and
+        # under every label, icons under every place label.
+        "anchors": {
+            "background": {"before": "road_motorway_link_casing"},
+            "routes": {"before": "waterway_line_label"},
+            "places": {"before": "label_country_3"},
+            "ways": {"before": "label_country_3"},
+        },
         "attributions": ["openstreetmap", "openfreemap"],
     },
     {
@@ -1218,15 +1300,27 @@ LAYERS: list[dict[str, Any]] = [
             "https://vectortiles.geo.admin.ch/styles/"
             "ch.swisstopo.lightbasemap.vt/style.json"
         ),
+        # Upstream layer ids (``fixtures/style_layers/ch-swisstopo-light.json``
+        # — the seed cannot fetch the style; the test suite checks the
+        # anchors against that snapshot). The two ids this row carried
+        # before ("Other place labels", "Building line") exist in no
+        # released style: an anchor the style lacks drops the slot to the
+        # top of the map. Areas above the terrain and land-use fills and
+        # under the transport network; routes under every label (the
+        # contour labels come first); icons under the place labels.
         "anchors": {
-            "ways": {"before": "Other place labels"},
-            "background": {"before": "Building line"},
+            "background": {"before": "tunnel_public_transport"},
+            "routes": {"before": "contour_line_pt"},
+            "places": {"before": "place_other"},
+            "ways": {"before": "place_other"},
         },
         "variants": [
             {
                 "spec": MapLayer.Spec.low,
                 "style": lib.osm_raster_style(),
                 "styl_ignored_rules": ["*"],  # external-derived (variant-level)
+                # a raster twin anchors nothing (see world-topo)
+                "anchors": None,
             }
         ],
         "attributions": ["swisstopo", "openstreetmap"],
@@ -1243,6 +1337,7 @@ LAYERS: list[dict[str, Any]] = [
         "fallback_min_zoom": 7,
         "style": lib.swisstopo_pixelkarte_style(),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
+        "anchors": None,  # raster — overlays stack on top in slot order
         "attributions": ["swisstopo"],
     },
     {
@@ -1257,9 +1352,17 @@ LAYERS: list[dict[str, Any]] = [
             "https://api.maptiler.com/maps/hybrid/style.json"
             "?key={{env:WODORE_MAPTILER_API_KEY}}"
         ),
+        # Upstream "Satellite Hybrid": imagery, the street overlay
+        # ("Tunnel" … "Country border") and the labels ("Road labels"
+        # … "Continent labels") — 17 layers, snapshotted under
+        # ``fixtures/style_layers/maptiler-hybrid.json``. The row's
+        # former anchors put ``ways`` under the streets and ``background``
+        # above them — swapped strata from a different style generation.
         "anchors": {
-            "ways": {"before": "Tunnel"},
-            "background": {"before": "State labels"},
+            "background": {"before": "Tunnel"},
+            "routes": {"before": "Road labels"},
+            "places": {"before": "Place labels"},
+            "ways": {"before": "Place labels"},
         },
         "attributions": ["maptiler"],
     },
@@ -1272,6 +1375,17 @@ LAYERS: list[dict[str, Any]] = [
         "order": 10,
         "show": False,  # automatic keyless fallback, not a product entry
         "style_url": "https://tiles.openfreemap.org/styles/liberty",
+        # Upstream layer ids (``fixtures/style_layers/openfreemap-liberty.json``).
+        # Unlike the wodore fixture of it, the upstream style keeps no
+        # peak layers and lists its place labels last: areas above the
+        # fills, routes above roads and bridges and under every label,
+        # icons under the place labels (village first in style order).
+        "anchors": {
+            "background": {"before": "aeroway_runway"},
+            "routes": {"before": "waterway_line_label"},
+            "places": {"before": "label_village"},
+            "ways": {"before": "label_village"},
+        },
         "attributions": ["openfreemap"],
     },
     {
@@ -1287,6 +1401,7 @@ LAYERS: list[dict[str, Any]] = [
         "show": False,  # reference/compare entry, not a product basemap
         "style": _fixture_style("mapy-outdoor"),
         "styl_ignored_rules": ["*"],  # external-derived: styl skips wholesale
+        "anchors": None,  # raster — overlays stack on top in slot order
         "attributions": ["mapy"],
     },
 ]
@@ -1491,6 +1606,117 @@ def _diff(
         for name, value in fields.items()
         if not _same_as_stored(name, getattr(existing, name), value, fingerprinted)
     }
+
+
+#: Every slot a basemap's ``anchors`` must name. A partial set is how the
+#: stacking broke: only ``routes`` and ``places`` were anchored, so lines
+#: and icons shared the client's fallback insertion point.
+SLOT_SLUGS: tuple[str, ...] = tuple(slot["slug"] for slot in SLOTS)
+
+
+def _layer_ids(document: dict[str, Any] | None) -> list[str]:
+    """The layer ids of a style document in style order (render order —
+    the first is drawn first); empty without a document."""
+    if not isinstance(document, dict):
+        return []
+    return [
+        str(layer.get("id", ""))
+        for layer in document.get("layers", [])
+        if isinstance(layer, dict)
+    ]
+
+
+def anchor_shape_problems(anchors: Any) -> list[str]:
+    """Shape of a basemap's slot ``anchors``: a key for EVERY slot of the
+    registry (``None`` — a raster basemap — is fine) and nothing else,
+    each ``{{"before": "<layer id>"}}``."""
+    if anchors is None:
+        return []
+    if not isinstance(anchors, dict):
+        return ["anchors must be an object keyed by slot, or null"]
+    problems: list[str] = []
+    missing = [slug for slug in SLOT_SLUGS if slug not in anchors]
+    if missing:
+        problems.append("no anchor for slot(s) " + ", ".join(missing))
+    unknown = sorted(str(key) for key in anchors if key not in SLOT_SLUGS)
+    if unknown:
+        problems.append(
+            "anchor key(s) outside the slot registry: " + ", ".join(unknown)
+        )
+    for slug in SLOT_SLUGS:
+        before = anchors.get(slug)
+        before = before.get("before") if isinstance(before, dict) else None
+        if not isinstance(before, str) or not before:
+            problems.append(
+                f"{slug}: the anchor must be {{'before': '<layer id>'}}, "
+                f"got {anchors.get(slug)!r}"
+            )
+    return problems
+
+
+def anchor_target_problems(anchors: Any, layer_ids: list[str]) -> list[str]:
+    """Which slot anchors of a basemap name a layer its style lacks —
+    the client drops an anchor it cannot resolve, so that slot lands on
+    top of the map whatever the other anchors say."""
+    if not isinstance(anchors, dict):
+        return []
+    return [
+        f"{slug}: anchor layer {anchors[slug]['before']!r} is not a layer of "
+        "this basemap's style"
+        for slug in SLOT_SLUGS
+        if isinstance(anchors.get(slug), dict)
+        and isinstance(anchors[slug].get("before"), str)
+        and anchors[slug]["before"] not in layer_ids
+    ]
+
+
+def _anchor_check(
+    label: str,
+    role: str,
+    anchors: Any,
+    source: _StyleSource,
+    style_written: bool,
+    existing: MapLayer | None,
+) -> tuple[list[str], list[str]]:
+    """Slot ``anchors`` of a row as ``(problems, notes)`` — the problems
+    fail the gate (a bad seed definition), the notes are only reported.
+
+    Only basemap rows carry anchors. The shape is checked always; the
+    anchor LAYERS against the document the row serves AFTER the run when
+    that document is ours: the seed's when the style is written (a
+    problem fails the gate), the stored one of a row whose style the seed
+    leaves alone — a hand-edited basemap (the seed writes its anchors
+    there like any other non-style field; anchors the stored style lacks
+    are reported, the row is never refused on them). An external
+    ``style_url`` is not our document: the shape is all the seed checks
+    — the test suite verifies the ids against the committed layer
+    snapshot (``fixtures/style_layers/``)."""
+    if role != MapLayer.Role.basemap:
+        if anchors is not None:
+            return [f"{label}: only basemap rows carry slot anchors"], []
+        return [], []
+    shape = anchor_shape_problems(anchors)
+    if anchors is None:
+        return shape, []
+    if source.kind != _INLINE:
+        return shape, []
+    document: dict[str, Any] | None
+    if style_written:
+        document = source.style
+    elif existing is not None:
+        document = _stored_document(existing)
+    else:
+        document = None
+    if document is None:
+        return shape, []
+    targets = anchor_target_problems(anchors, _layer_ids(document))
+    if style_written:
+        return [f"{label}: {problem}" for problem in (*shape, *targets)], []
+    return shape, [
+        f"{label}: anchor(s) name layers the stored (hand-edited) style lacks — "
+        + "; ".join(targets)
+        + " — the row keeps its style; map_seed --force-styles reclaims it"
+    ]
 
 
 #: Name prefix of the ``modified``-stamping trigger every TimeStamped model
@@ -1753,6 +1979,9 @@ class _LayerPlan:
     #: problems found while planning (profile mismatch) — the gate turns
     #: them into a ``CommandError``
     schema_problems: list[str]
+    #: slot-anchor problems of a basemap definition (``_anchor_check``) —
+    #: the gate turns them into a ``CommandError`` too
+    anchor_problems: list[str]
     #: non-failing notes (a customized template's key gaps) — reported
     reports: list[str]
     template_fk_changes: bool
@@ -1798,6 +2027,9 @@ class _SeedReport:
         self.reference_checked = 0
         self.reference_differences: list[str] = []
         self.key_gaps: list[str] = []
+        #: anchors of a basemap whose STORED (hand-edited) style lacks the
+        #: anchor layers — reported, never refused (``_anchor_check``)
+        self.anchor_warnings: list[str] = []
 
     def note_layer(self, plan: _LayerPlan) -> None:
         """Record one row's ownership outcome — and, for a digest-less POI
@@ -1862,6 +2094,8 @@ class _SeedReport:
             )
         for label in self.reclaimed:
             stdout.write(style.WARNING(f"  ↺ reclaimed (--force-styles): {label}"))
+        for note in self.anchor_warnings:
+            stdout.write(style.WARNING(f"  ⚠ {note}"))
         for note in self.key_gaps:
             stdout.write(f"  ℹ {note}")
         for label in self.reference_differences:
@@ -2038,6 +2272,9 @@ class Command(BaseCommand):
             MapLegend.objects.filter(pk__in=legend_ids, layers__isnull=True).delete()
 
     def _seed_slots(self) -> dict[str, MapSlot]:
+        """Upsert the slot registry (``SLOTS``) — written only where a row
+        differs, so the run that adds ``routes`` and ``places`` and
+        re-sorts ``ways`` writes exactly those and a no-op run nothing."""
         slots: dict[str, MapSlot] = {}
         for data in SLOTS:
             slot = _upsert(MapSlot.objects, {"slug": data["slug"]}, dict(data))
@@ -2389,6 +2626,15 @@ class Command(BaseCommand):
         bindings: dict[str, Any] | None = None
         schema_problems: list[str] = []
         reports: list[str] = []
+        anchor_problems, anchor_notes = _anchor_check(
+            label,
+            str(parent["role"]),
+            fields["anchors"],
+            source,
+            style_written,
+            existing,
+        )
+        report.anchor_warnings.extend(anchor_notes)
         if template is not None:
             if profile != template.profile:
                 schema_problems.append(
@@ -2541,6 +2787,7 @@ class Command(BaseCommand):
             bindings=bindings,
             reported_state=reported_state,
             schema_problems=schema_problems,
+            anchor_problems=anchor_problems,
             reports=reports,
             template_fk_changes=template_fk_changes,
             wanted_parameters=wanted,
@@ -2650,8 +2897,10 @@ class Command(BaseCommand):
         template × binding document about to be written — plus every
         inline document about to be written — passes the profile's stack
         (structure, schema, parameter tokens, subset walker, styl, rules
-        version) BEFORE the first style write. Raises ``CommandError``
-        naming every problem; nothing style-related has been written."""
+        version) BEFORE the first style write, and every basemap
+        definition's slot anchors name layers of its document
+        (``_anchor_check``). Raises ``CommandError`` naming every
+        problem; nothing style-related has been written."""
         problems: list[str] = []
         for template in template_plans:
             problems.extend(self._template_problems(template))
@@ -2728,6 +2977,7 @@ class Command(BaseCommand):
             if not subjects and document_written:
                 problems.extend(self._template_defaults_problems(template))
         for plan in layer_plans:
+            problems.extend(plan.anchor_problems)
             if (
                 plan.source.kind == _INLINE
                 and plan.style_written
