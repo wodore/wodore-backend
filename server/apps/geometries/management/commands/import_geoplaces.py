@@ -25,30 +25,36 @@ Usage:
 """
 
 import math
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, override
 
 import yaml
 from django_admin_runner import register_command
 from hut_services import LocationSchema
-from pydantic import BaseModel
 
 from django.conf import settings
 from django.contrib.gis.db.models.functions import Distance
 from django.contrib.gis.measure import D
 from django.core.management.base import BaseCommand, CommandParser
+from django.db import transaction
+from django.utils import timezone
 
 from server.apps.categories.models import Category
 from server.apps.external_geonames.management.commands._country_groups import (
     expand_countries,
 )
 from server.apps.external_geonames.models import Feature, GeoName
+from server.apps.external_links.uri import is_web_url
+from server.apps.geometries.image_response_cache import invalidate_for_place
 from server.apps.geometries.kinds import anchor_category, place_domain
 from server.apps.geometries.models import (
     GeoPlace,
     GeoPlaceCategory,
     GeoPlaceExternalLink,
     GeoPlaceImageAssociation,
+    GeoPlaceSourceAssociation,
+    UpdatePolicy,
 )
 from server.apps.geometries.schemas import (
     GeoPlaceBaseInput,
@@ -544,9 +550,11 @@ class Command(BaseCommand):
         would dedup by name and duplicate existing merged parties).
         Re-imports respect the protected-fields policy (AUTO_PROTECT).
         Around the schema write, three parity steps run per hut (each
-        idempotent): the description translations ride the input; the
-        website URL becomes a ``uri.website`` place link; the hut's
-        images are linked to the place (the same ``Image`` rows).
+        idempotent, each isolated — a failing step is reported and the run
+        continues): the description translations ride the input (a language
+        edited in the admin stays protected); the website URL becomes a
+        ``uri.website`` place link (reconciled when the hut's URL changes);
+        the hut's images are linked to the place (the same ``Image`` rows).
 
         Args:
             countries: Filter by country codes
@@ -574,6 +582,7 @@ class Command(BaseCommand):
         created_count = 0
         updated_count = 0
         skipped_count = 0
+        failed_count = 0
         processed = 0
 
         from server.apps.geometries.kinds import contract_cache
@@ -613,13 +622,15 @@ class Command(BaseCommand):
                     continue
 
                 schema = self._hut_to_place_input(hut, importance)
-                place, status = GeoPlace.update_or_create(
-                    schema=schema,
-                    from_source=SourceInput(slug="wodore", source_id=hut.slug),
-                )
-                self._ensure_hut_party(place, hut)
-                self._ensure_hut_links(place, hut)
-                self._mirror_hut_images(place, hut)
+                with transaction.atomic():
+                    place, status = GeoPlace.update_or_create(
+                        schema=schema,
+                        from_source=SourceInput(slug="wodore", source_id=hut.slug),
+                    )
+                    # A ``protected`` wodore source owns none of the place's
+                    # fields — the parity steps included.
+                    if not self._source_is_protected(place):
+                        failed_count += self._run_parity_steps(place, hut)
 
                 if status == UpdateCreateStatus.created:
                     created_count += 1
@@ -632,6 +643,13 @@ class Command(BaseCommand):
                     self.stdout.write(
                         f"  Processed {processed}/{total_count} ({created_count} created, {updated_count} updated, {skipped_count} skipped)"
                     )
+
+        if failed_count:
+            self.stdout.write(
+                self.style.WARNING(
+                    f"  {failed_count} parity step(s) failed — see the warnings above"
+                )
+            )
 
         return created_count, updated_count, skipped_count
 
@@ -948,16 +966,66 @@ class Command(BaseCommand):
         party, _created, _linked = merge_owner(hut.hut_owner)
         GeoPlaceParty.objects.get_or_create(geo_place=place, party=party, role=role)
 
+    def _run_parity_steps(self, place: GeoPlace, hut: Hut) -> int:
+        """Run the parity steps for one hut; return the number of failures.
+
+        Each step is isolated: a failed step is rolled back to its own
+        savepoint, reported with the hut slug, and the run continues —
+        one bad hut row must never stop an import (``Hut.url`` is only
+        form-validated; a model validation error would otherwise abort
+        the loop and leave every later hut unwritten).
+        """
+        steps: tuple[Callable[[GeoPlace, Hut], None], ...] = (
+            self._ensure_hut_party,
+            self._ensure_hut_links,
+            self._mirror_hut_images,
+        )
+        failed = 0
+        for step in steps:
+            with transaction.atomic():  # savepoint inside the hut's transaction
+                try:
+                    step(place, hut)
+                except Exception as exc:  # reported, never fatal
+                    failed += 1
+                    self.stdout.write(
+                        self.style.WARNING(
+                            f"  {hut.slug}: {step.__name__.removeprefix('_')}"
+                            f" failed: {exc!r}"
+                        )
+                    )
+        return failed
+
     @staticmethod
-    def _hut_description(hut: Hut) -> BaseModel | None:
+    def _source_is_protected(place: GeoPlace) -> bool:
+        """Whether the place's ``wodore`` source is marked ``protected``.
+
+        The schema path refuses every field of such a record; the parity
+        steps (party, link, images) follow the same policy.
+        """
+        return GeoPlaceSourceAssociation.objects.filter(
+            geo_place=place,
+            organization__slug="wodore",
+            update_policy=UpdatePolicy.PROTECTED,
+        ).exists()
+
+    def _wodore_organization(self) -> Organization | None:
+        """The ``wodore`` source organization — provenance for links."""
+        organization = getattr(self, "_wodore_org", None)
+        if organization is None:
+            organization = Organization.objects.filter(slug="wodore").first()
+            self._wodore_org = organization  # type: ignore[attr-defined]  # per-run cache
+        return organization
+
+    @staticmethod
+    def _hut_description(hut: Hut) -> TranslationSchema | None:
         """Hut description translations → the place description.
 
         modeltrans keeps the default language in the base field
         (``Hut.description``) and every other language in ``Hut.i18n`` as
         ``description_<lang>``. Languages without text stay unset, so a
         re-import never blanks a translation (the schema path writes only
-        the languages it is given — hand-edited text stays protected
-        through ``protected_fields``).
+        the languages it is given — a language edited in the admin stays
+        protected through ``protected_fields``).
         """
         i18n = hut.i18n or {}
         texts: dict[str, str] = {}
@@ -974,22 +1042,67 @@ class Command(BaseCommand):
     def _ensure_hut_links(self, place: GeoPlace, hut: Hut) -> None:
         """Attach the hut's website to the place as a ``uri.website`` link.
 
-        Idempotent: one ``ExternalLink`` per URL (a shared entity) and one
-        ``GeoPlaceExternalLink`` per (place, link). Hand-curated links are
-        shielded — ``"links"`` in the place's ``protected_fields`` skips the
-        write entirely (same rule as the OSM importer). No network I/O: the
+        Idempotent and reconciled: one ``ExternalLink`` per URL (a shared
+        entity), one ``GeoPlaceExternalLink`` per (place, link). When the
+        hut's URL changes, the link this import attached for the previous
+        URL is removed again (provenance: the ``wodore`` source on the
+        link) — links from other sources stay. Hand-curated links are
+        shielded: ``"links"`` in the place's ``protected_fields`` skips the
+        step entirely (same rule as the OSM importer). No network I/O: the
         health check is skipped and the URI kind follows the URL on save.
+
+        ``Hut.url`` is only form-validated, so bare hosts
+        (``www.example.ch``) are normalized to ``https://`` and anything
+        that is not a web URL is skipped with a warning —
+        ``ExternalLink.save`` rejects a URL without a scheme, which must
+        never abort the run. An existing link with the same URL is reused
+        whatever its review state: a retired URL stays retired (not
+        served).
         """
-        if not hut.url or "links" in (place.protected_fields or []):
+        if "links" in (place.protected_fields or []):
             return
 
         from server.apps.external_links.models import ExternalLink
 
-        link = ExternalLink.objects.filter(url=hut.url).first()
-        if link is None:
-            link = ExternalLink(url=hut.url, label=hut.name or hut.slug)
-            link.save(skip_health_check=True)
-        GeoPlaceExternalLink.objects.get_or_create(geo_place=place, external_link=link)
+        url = (hut.url or "").strip()
+        if url and not is_web_url(url):
+            if ":" in url:
+                self.stdout.write(
+                    self.style.WARNING(
+                        f"  {hut.slug}: website link skipped ({url!r} is not a web URL)"
+                    )
+                )
+                url = ""
+            else:
+                url = f"https://{url}"  # legacy row: a bare host
+
+        link = None
+        if url:
+            link = ExternalLink.objects.filter(url=url).first()
+            if link is None:
+                link = ExternalLink(
+                    url=url,
+                    # Shared links outlive one hut's name: a label true for
+                    # every place (an empty label would trigger a title
+                    # fetch).
+                    label="Website",
+                    source=self._wodore_organization(),
+                )
+                link.save(skip_health_check=True)
+            GeoPlaceExternalLink.objects.get_or_create(
+                geo_place=place, external_link=link
+            )
+
+        # Reconcile: drop the website links this import attached for a URL
+        # the hut no longer has (other sources' links are not ours).
+        stale = GeoPlaceExternalLink.objects.filter(
+            geo_place=place,
+            external_link__uri_kind__identifier="uri.website",
+            external_link__source__slug="wodore",
+        )
+        if link is not None:
+            stale = stale.exclude(external_link=link)
+        stale.delete()
 
     def _mirror_hut_images(self, place: GeoPlace, hut: Hut) -> None:
         """Link the hut's images to the place (the same ``Image`` rows).
@@ -997,17 +1110,29 @@ class Command(BaseCommand):
         The hut gallery is ``HutImageAssociation``; places have the mirror
         model ``GeoPlaceImageAssociation`` with the same display-score
         bands. Linking the same rows (no file copies) makes the place's
-        image endpoint serve the hut's curated photos first — its pins
-        fast path serves associated images only, exactly like the hut
-        endpoint — so the place stands on its own once the huts model is
-        retired.
+        image endpoint serve the hut's photos — its pins fast path serves
+        linked images only, exactly like the hut endpoint — so the place
+        stands on its own once the huts model is retired.
 
         Idempotent (get_or_create per image) and additive on purpose: an
-        image removed from the hut is not unlinked here.
+        image removed from the hut is not unlinked; a changed hut score is
+        followed. New rows stamp the place's pin clock (the background
+        refresh takes over from there and adds external photos) and drop
+        its cached image response.
         """
-        for association in HutImageAssociation.objects.filter(hut=hut):
-            GeoPlaceImageAssociation.objects.get_or_create(
+        created = False
+        hut_images = HutImageAssociation.objects.filter(hut=hut).select_related("image")
+        for association in hut_images:
+            row, was_created = GeoPlaceImageAssociation.objects.get_or_create(
                 geo_place=place,
                 image=association.image,
                 defaults={"score": association.score},
             )
+            created = created or was_created
+            if not was_created and row.score != association.score:
+                row.score = association.score
+                row.save(update_fields=["score"])
+        if created:
+            place.images_pinned_at = timezone.now()
+            place.save(update_fields=["images_pinned_at"])
+            invalidate_for_place(place.slug)  # type: ignore  # slug: str | None (migration-nullable)
