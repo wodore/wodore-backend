@@ -4,6 +4,8 @@ Shared logic for the owner merge — used by ``import_parties`` (task 3.1)
 and the wodore hut import (task 3.2).
 """
 
+from typing import Any
+
 from server.apps.external_links.models import ExternalLink
 from server.apps.owners.models import Owner
 from server.apps.parties.models import Party, PartyLink
@@ -41,6 +43,31 @@ def resolve_party_by_name(
     )
 
 
+def _backfill_party_identity(
+    party: Party, owner_name: str, i18n: dict[str, Any]
+) -> None:
+    """Name a nameless party from its owner (hut → place parity).
+
+    ``get_or_create`` writes ``defaults`` only on creation, so a party
+    minted before names were carried over — or by a source without one —
+    stays nameless through later merges. Only a party without any name is
+    touched: it takes the owner's name and the translations it lacks. A
+    named party is left alone, whatever its translations look like.
+    """
+    if (party.name or "").strip() or not owner_name:
+        return
+    translations = dict(party.i18n or {})
+    missing = {
+        key: value for key, value in i18n.items() if value and not translations.get(key)
+    }
+    party.name = owner_name
+    update_fields = ["name"]
+    if missing:
+        party.i18n = {**translations, **missing}
+        update_fields.append("i18n")
+    party.save(update_fields=update_fields)
+
+
 def merge_owner(owner: Owner) -> tuple[Party, bool, bool]:
     """Merge an ``owners.Owner`` row into a ``Party`` (idempotent).
 
@@ -50,6 +77,11 @@ def merge_owner(owner: Owner) -> tuple[Party, bool, bool]:
     ``PartyLink`` (shared link entity, reused when the URL already
     exists). The private ``comment`` and the (data-empty) contacts M2M
     do not carry over.
+
+    An existing party without any name takes the owner's name and the
+    translations it lacks (never overwrites) — a party minted before
+    names were carried over stays nameless through ``get_or_create``
+    alone.
 
     New links are created with an explicit label and
     ``skip_health_check`` — importing must not do network I/O.
@@ -77,6 +109,8 @@ def merge_owner(owner: Owner) -> tuple[Party, bool, bool]:
             "extra": {"osm_name": key},
         },
     )
+    if not party_created:
+        _backfill_party_identity(party, owner_name=owner.name or owner.slug, i18n=i18n)
 
     link_created = False
     if owner.url:

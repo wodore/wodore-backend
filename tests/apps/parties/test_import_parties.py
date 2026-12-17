@@ -15,6 +15,7 @@ from django.core.management import call_command
 from server.apps.external_links.models import ExternalLink
 from server.apps.geometries.models import GeoPlace
 from server.apps.parties.models import Party, PartyLink
+from server.apps.parties.services import merge_owner
 
 pytestmark = pytest.mark.django_db
 
@@ -123,3 +124,41 @@ class TestOwnerProvisioningMigration:
         module.merge_owners(global_apps, None)
 
         assert Party.objects.count() == before
+
+
+class TestMergeOwnerBackfill:
+    """A party minted before names were carried over takes the owner's
+    name/translations it is still missing (hut → place parity)."""
+
+    def test_fills_the_name_an_existing_party_lacks(self) -> None:
+        owner = OwnerFactory(name="SAC Blüemlisalp")
+        owner.i18n = {"name_de": "SAC Blüemlisalp", "name_en": "SAC Blüemlisalp"}
+        owner.save()
+        party = Party.objects.create(
+            name="", i18n={}, extra={"osm_name": Party.normalize_key(owner.slug)}
+        )
+
+        merged, created, _linked = merge_owner(owner)
+
+        assert not created
+        assert merged.pk == party.pk
+        merged.refresh_from_db()
+        assert merged.name == "SAC Blüemlisalp"
+        assert merged.i18n["name_en"] == "SAC Blüemlisalp"
+        assert merged.i18n["name_de"] == "SAC Blüemlisalp"
+
+    def test_never_overwrites(self) -> None:
+        owner = OwnerFactory(name="SAC Blüemlisalp")
+        owner.i18n = {"name_de": "SAC Blüemlisalp", "name_en": "SAC Blüemlisalp"}
+        owner.save()
+        party = Party.objects.create(
+            name="SAC Blüemlisalp Sektion",
+            i18n={"name_en": "Blüemlisalp"},
+            extra={"osm_name": Party.normalize_key(owner.slug)},
+        )
+
+        merge_owner(owner)
+
+        party.refresh_from_db()
+        assert party.name == "SAC Blüemlisalp Sektion"
+        assert party.i18n == {"name_en": "Blüemlisalp"}

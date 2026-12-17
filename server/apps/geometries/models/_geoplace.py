@@ -1511,10 +1511,15 @@ class GeoPlace(TimeStampedModel):
                         i18n_dirty = True
                         place_updated = True
 
-        # Update description translations
+        # Update description translations. A bare ``description`` protects
+        # the whole field; the admin's change tracking records the edited
+        # language instead (``description_de``/``description_en``) — each
+        # is honored for its own language.
         if "description" not in protected:
             description_dict = schema.get_description_dict()
             for lang_code, desc_value in description_dict.items():
+                if f"description_{lang_code}" in protected:
+                    continue
                 if lang_code == settings.LANGUAGE_CODE:
                     if place.description != desc_value:
                         place.description = desc_value

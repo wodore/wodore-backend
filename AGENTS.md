@@ -614,6 +614,32 @@ importance-gate shape under both CI validators.
   families need two frontend edits (no-fade list `PRESENCE_FAMILIES` and
   the selection claims) before or with the backend rows.
 
+### Hut → geoplace import (accommodation detail parity)
+
+Accommodation/hut detail sheets read the **geoplace** API
+(`/v1/geo/places/{slug}`, images `/v1/geo/images/place/{slug}`); the
+huts model is being retired. Places linked to a hut (source `wodore`,
+`source_id` = hut slug) are filled by
+`app import_geoplaces -s wodore --update`:
+
+- schema write: name, location, elevation, types per mode
+  (`mode.standard` / `mode.reduced`), bed counts (per-mode
+  `GeoPlaceOperation`), opening months (seasonality), **description**
+  per language (unless `description` is in `protected_fields`);
+- owner → operator party (`merge_owner`; backfills a name the party is
+  missing);
+- hut website → a `uri.website` place link (skipped when `links` is
+  protected);
+- hut images → `GeoPlaceImageAssociation` (the same `Image` rows, same
+  display score; additive — nothing is unlinked).
+
+The API projects bed counts into `extra.capacity` of the type entries
+(`categories[]`) and of `kind` — the standard-mode type is only served
+as `kind`. The place image endpoint serves linked images first (its
+pins fast path, no external providers). **The deploy job does not run
+this import** — run it by hand after a deploy when hut data should
+reach places; re-runs are idempotent.
+
 ### Category icon packs (`iconpacks/`)
 
 Map POI icons are authored as iconpilot packs (skill: `iconpilot`), one pack

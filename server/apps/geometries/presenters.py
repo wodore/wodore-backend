@@ -7,6 +7,7 @@ place-dict projection.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from django.db.models import QuerySet
@@ -56,7 +57,46 @@ def prefetch_categories(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
         # (geoplace-capacity-and-types-via-categories) — build_categories_data
         # maps them onto the category entries.
         "category_associations__classifier",
+        # Per-mode capacities ride their own rows; the presenters project
+        # them into the category entries' ``extra.capacity``.
+        "operations",
     )
+
+
+def prefetch_operations(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
+    """Prefetch the per-mode operation rows (kind-only projections)."""
+    return queryset.prefetch_related("operations")
+
+
+def capacity_by_mode(place: GeoPlace) -> dict[int, int | None]:
+    """``mode`` category id → the capacity stored for the place.
+
+    Capacities live on ``GeoPlaceOperation`` rows, one per mode
+    (geoplace-kinds-operations-graph). The API projects each onto the
+    type association that carries the same mode classifier, so a client
+    reads type and bed count from one entry.
+    """
+    return {
+        operation.mode_id: operation.capacity
+        for operation in place.operations.all()  # type: ignore  # reverse FK: plugin-less inference gap
+    }
+
+
+def extra_with_capacity(
+    extra: Mapping[str, Any],
+    classifier_id: int | None,
+    capacities: Mapping[int, int | None],
+) -> dict[str, Any]:
+    """An association's ``extra`` plus its mode's capacity.
+
+    ``extra.capacity`` is the wire shape clients read (hut parity); a
+    capacity already stored in ``extra`` is left untouched.
+    """
+    merged = dict(extra)
+    capacity = capacities.get(classifier_id) if classifier_id is not None else None
+    if capacity is not None:
+        merged.setdefault("capacity", capacity)
+    return merged
 
 
 def annotate_sources(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
@@ -91,6 +131,8 @@ def build_categories_data(
         for association in place.category_associations.all()  # type: ignore  # reverse through-model accessor
     }
 
+    capacities = capacity_by_mode(place)
+
     categories_data = []
     for category in place.categories.all():
         # Sub-categories only (geoplace-kind-fk): the anchor kind row
@@ -109,7 +151,11 @@ def build_categories_data(
                 if association and association.classifier
                 else None
             ),
-            "extra": (association.extra or {}) if association else {},
+            "extra": extra_with_capacity(
+                (association.extra or {}) if association else {},
+                association.classifier_id if association else None,
+                capacities,
+            ),
         }
         symbol_data = resolve_symbol_urls(category, {"request": request})
         if symbol_data:
@@ -118,7 +164,12 @@ def build_categories_data(
     return categories_data
 
 
-def kind_ref_for(category: Any, request: Any, assoc: Any = None) -> dict[str, Any]:
+def kind_ref_for(
+    category: Any,
+    request: Any,
+    assoc: Any = None,
+    capacities: Mapping[int, int | None] | None = None,
+) -> dict[str, Any]:
     """Serialize a kind Category into the preview ref member.
 
     ``{identifier, slug, color, name, symbol, classifier, extra}`` —
@@ -141,8 +192,14 @@ def kind_ref_for(category: Any, request: Any, assoc: Any = None) -> dict[str, An
     if assoc is not None:
         if assoc.classifier is not None:
             kind_ref["classifier"] = assoc.classifier.identifier
-        if assoc.extra:
-            kind_ref["extra"] = assoc.extra
+        # The anchor kind is the standard-mode type for hut-derived
+        # places: its capacity is projected here (never repeated in
+        # ``categories``).
+        extra = extra_with_capacity(
+            assoc.extra or {}, assoc.classifier_id, capacities or {}
+        )
+        if extra:
+            kind_ref["extra"] = extra
     return kind_ref
 
 

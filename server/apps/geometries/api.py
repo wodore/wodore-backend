@@ -27,9 +27,11 @@ from server.apps.geometries.presenters import (
     build_links_data,
     build_parties_data,
     build_sources,
+    capacity_by_mode,
     kind_ref_for,
     prefetch_categories,
     prefetch_links,
+    prefetch_operations,
     prefetch_parties,
 )
 from server.apps.geometries.schemas import CategoryPlaceTypeSchema as CategorySchema
@@ -422,6 +424,9 @@ class GeoSearchController(ApiController):
         wants_kind = field_selected(query, "places", "kind")
         if wants_categories:
             queryset = prefetch_categories(queryset)
+        elif wants_kind:
+            # kind.extra carries the mode's capacity (presenter projection)
+            queryset = prefetch_operations(queryset)
         if wants_sources:
             queryset = annotate_sources(queryset)
         if wants_parties:
@@ -735,7 +740,10 @@ class GeoSearchController(ApiController):
                 anchor = anchor_kinds.get(place.pk)
                 if anchor is not None:
                     result["kind"] = kind_ref_for(
-                        anchor["category"], request, anchor["assoc"]
+                        anchor["category"],
+                        request,
+                        anchor["assoc"],
+                        capacity_by_mode(place),
                     )
             if wants_categories:
                 result["categories"] = build_categories_data(place, request) or []
@@ -813,6 +821,9 @@ class GeoNearbyController(ApiController):
         wants_kind = field_selected(query, "places", "kind")
         if wants_categories:
             queryset = prefetch_categories(queryset)
+        elif wants_kind:
+            # kind.extra carries the mode's capacity (presenter projection)
+            queryset = prefetch_operations(queryset)
         if wants_sources:
             queryset = annotate_sources(queryset)
         if wants_parties:
@@ -844,7 +855,10 @@ class GeoNearbyController(ApiController):
                 anchor = anchor_kinds.get(place.pk)
                 if anchor is not None:
                     result["kind"] = kind_ref_for(
-                        anchor["category"], request, anchor["assoc"]
+                        anchor["category"],
+                        request,
+                        anchor["assoc"],
+                        capacity_by_mode(place),
                     )
 
             result["categories"] = build_categories_data(place, request) or []
@@ -948,6 +962,9 @@ class PlaceController(ApiController):
             queryset = queryset.select_related("amenity_detail")
         if wants_categories:
             queryset = prefetch_categories(queryset)
+        elif wants_kind:
+            # kind.extra carries the mode's capacity (presenter projection)
+            queryset = prefetch_operations(queryset)
         if wants_sources:
             queryset = annotate_sources(queryset)
         if wants_parties:
@@ -1000,7 +1017,10 @@ class PlaceController(ApiController):
                 anchor = anchor_kinds_for([place]).get(place.pk)
                 if anchor is not None:
                     result["kind"] = kind_ref_for(
-                        anchor["category"], request, anchor["assoc"]
+                        anchor["category"],
+                        request,
+                        anchor["assoc"],
+                        capacity_by_mode(place),
                     )
 
             if wants_categories:
