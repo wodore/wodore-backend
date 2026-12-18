@@ -296,6 +296,87 @@ class AmenityStyleContractTests(SimpleTestCase):
             assert sel_icon["filter"] == ["==", ["get", "slug"], ""], subtree
             assert sel_icon["layout"]["icon-allow-overlap"] is True, subtree
 
+    def test_selected_icon_twin_matches_its_icon_size(self) -> None:
+        """The ``*-selected-icon`` twin is a declutter-proof REDRAW of a
+        layer's own icon on its selection plate — it has to draw at the
+        icon's size, or the selected place shows a second, differently
+        sized copy of its icon (owner report 2026-12-17: the
+        accommodations twin rode the CLUSTER ladder — 0.4 against the
+        icon's 0.75 at z13, while the plate is cut as 24 × the icon +
+        3 px). The accommodations twin is EXPRESSION-identical to its
+        icon (its filter matches one place — no count scale); the amenity
+        template's twin carries the same zooms, sizes and multiplier and
+        may only append the count scale, which is 1.0 at count 1."""
+        # accommodations: one ladder (owner-tuned) for the icon and its
+        # twin, the icon_scale parameter on every stop
+        token = lib.ACCOMMODATIONS_ICON_SCALE_TOKEN
+        by_id = {layer["id"]: layer for layer in lib.ACCOMMODATIONS_STYLE["layers"]}
+        icon = by_id["wd-accommodations"]["layout"]
+        twin = by_id["wd-accommodations-selected-icon"]
+        assert icon["icon-size"] == [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            7,
+            ["*", 0.1, token],
+            9,
+            ["*", 0.3, token],
+            11,
+            ["*", 0.55, token],
+            13,
+            ["*", 0.75, token],
+            16,
+            ["*", 1.0, token],
+            20,
+            ["*", 1.25, token],
+        ]
+        assert twin["layout"]["icon-size"] == icon["icon-size"]
+        # the twin's own contract is untouched by the size fix
+        assert twin["filter"] == ["==", ["get", "slug"], ""]
+        assert twin["layout"]["icon-allow-overlap"] is True
+        assert twin["layout"]["icon-ignore-placement"] is True
+        # clusters keep the (smaller) cluster ladder
+        clusters = by_id["wd-accommodations-clusters"]["layout"]["icon-size"]
+        assert [value[1] for _zoom, value in _stops(clusters)] == [
+            size for _zoom, size in lib._AMENITY_ICON_SIZE_STOPS
+        ]
+        # the subset twin bakes the same individual stops (no token there)
+        subset = next(
+            layer
+            for layer in lib.ACCOMMODATIONS_STYLE_SUBSET["layers"]
+            if layer["id"] == "wd-accommodations"
+        )
+        assert subset["layout"]["icon-size"] == [
+            "interpolate",
+            ["linear"],
+            ["zoom"],
+            7,
+            0.1,
+            9,
+            0.3,
+            11,
+            0.55,
+            13,
+            0.75,
+            16,
+            1.0,
+            20,
+            1.25,
+        ]
+        # amenity overlays (``poi-overlay`` template, multiplier resolved
+        # to its default 1): the twin is the icon's ladder + the count
+        # scale on every stop — nothing else
+        for subtree in EXPECTED_BANDS:
+            by_id = {layer["id"]: layer for layer in _bound(subtree)["layers"]}
+            icon_size = by_id[f"wd-{subtree}"]["layout"]["icon-size"]
+            twin_size = by_id[f"wd-{subtree}-selected-icon"]["layout"]["icon-size"]
+            assert _stops(twin_size) == [
+                (zoom, [*value, lib._CLUSTER_COUNT_SCALE])
+                for zoom, value in _stops(icon_size)
+            ], subtree
+            # ... and that scale is the identity for a single place
+            assert lib._CLUSTER_COUNT_SCALE[3:5] == [1, 1.0], subtree
+
     def test_accommodations_overlap_exemption_from_z11(self) -> None:
         """Overlay icons never evict basemap labels (mobile report
         2026-11-23): the icon bands carry icon-ignore-placement and
@@ -348,6 +429,12 @@ class AmenityStyleContractTests(SimpleTestCase):
             assert stops == sorted(stops) and len(set(stops)) == len(stops), subtree
             raw = by_id[subtree if subtree.startswith("wd-") else f"wd-{subtree}"]
             assert stops[0] > raw["layout"]["icon-size"][4], subtree
+
+
+def _stops(ladder: list[Any]) -> list[tuple[Any, Any]]:
+    """(zoom, value) stops of a zoom ``interpolate`` ladder."""
+    assert ladder[:3] == ["interpolate", ["linear"], ["zoom"]]
+    return list(zip(ladder[3::2], ladder[4::2], strict=True))
 
 
 def _fallbacks(expression: Any) -> set[str]:
