@@ -628,6 +628,11 @@ huts model is being retired. Places linked to a hut (source `wodore`,
   per language (unless `description` is in `protected_fields`);
 - owner → operator party (`merge_owner`; backfills a name the party is
   missing);
+- hut sources (Alpsonline, SAC, Refuges.info, OpenStreetMap, …) →
+  place source associations with `update_policy=protected` /
+  `delete_policy=keep` — informational provenance, so an importer that
+  matches a place through such an id writes nothing; never touches the
+  `wodore` identity row or another importer's own row;
 - hut website → a `uri.website` place link (skipped when `links` is
   protected);
 - hut images → `GeoPlaceImageAssociation` (the same `Image` rows, same
@@ -635,7 +640,13 @@ huts model is being retired. Places linked to a hut (source `wodore`,
 
 The API projects bed counts into `extra.capacity` of the type entries
 (`categories[]`) and of `kind` — the standard-mode type is only served
-as `kind`. The place image endpoint serves linked images first (its
+as `kind`. Each `sources[]` entry carries the
+organization (`slug`, `name`, `fullname`, `logo`, `public`) and its
+`link` — the organization's `link_hut_pattern` rendered for the source
+id in the request language (only when the rendered URL depends on the
+id/props — an organization's general page is not a source link;
+`server/apps/organizations/links.py` is the one renderer, shared with
+the hut sheet's source buttons). The place image endpoint serves linked images first (its
 pins fast path, no external providers). **The deploy job does not run
 this import** — run it by hand after a deploy when hut data should
 reach places; re-runs are idempotent.

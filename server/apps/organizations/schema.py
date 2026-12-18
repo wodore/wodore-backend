@@ -41,11 +41,22 @@ class OrganizationSourceIdSlugSchema(pydantic.BaseModel):
     source_id: str | None = None
 
 
+class OrganizationSourceSchema(OrganizationSearchSchema):
+    """An organization listed on a geoplace's ``sources[]`` entry."""
+
+    fullname: str | None = None
+    public: bool | None = None
+
+
 class OrganizationSourceIdDetailSchema(pydantic.BaseModel):
     """Schema for organization with source ID - full details version."""
 
-    source: OrganizationSearchSchema
+    source: OrganizationSourceSchema
     source_id: str | None = None
+    #: The organization's link to this object — its ``link_hut_pattern``
+    #: rendered for the source id and the request language; absent when the
+    #: organization has no pattern or the entry no id.
+    link: str | None = None
 
 
 class OrganizationOptional(pydantic.BaseModel):

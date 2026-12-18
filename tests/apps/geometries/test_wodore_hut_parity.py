@@ -12,10 +12,13 @@ import io
 
 import pytest
 
+from tests.factories import GeoPlaceFactory
 from tests.factories.huts import HutFactory
 
+from django.conf import settings
 from django.core.management import call_command
 from django.test import Client
+from django.utils.translation import get_language
 
 from server.apps.categories.models import Category
 from server.apps.external_links.models import ExternalLink
@@ -29,9 +32,10 @@ from server.apps.geometries.models import (
 )
 from server.apps.geometries.pinning import place_has_visible_pins
 from server.apps.geometries.presenters import extra_with_capacity
-from server.apps.huts.models import Hut, HutImageAssociation
+from server.apps.huts.models import Hut, HutImageAssociation, HutOrganizationAssociation
 from server.apps.images.models import Image
 from server.apps.licenses.models import License
+from server.apps.organizations.models import Organization
 
 pytestmark = pytest.mark.django_db
 
@@ -452,3 +456,155 @@ def test_extra_with_capacity() -> None:
         "capacity": 0,
     }
     assert extra_with_capacity({}, 2, {1: 71}) == {}
+
+
+class TestSources:
+    """The hut's listing organizations become place sources with their links."""
+
+    HRS = "https://www.alpsonline.org/reservation/calendar?hut_id={{id}}&lang={{lang}}"
+    OSM = "https://www.openstreetmap.org/node/{{id}}"
+
+    @staticmethod
+    def _listing(slug: str, pattern: str, *, public: bool = True) -> Organization:
+        organization, _created = Organization.objects.get_or_create(
+            slug=slug, defaults={"name": slug}
+        )
+        organization.name = slug
+        organization.fullname = f"{slug} (full name)"
+        organization.link_hut_pattern = pattern
+        organization.is_public = public
+        organization.save()
+        return organization
+
+    @staticmethod
+    def _rows(place: GeoPlace) -> dict[str, GeoPlaceSourceAssociation]:
+        return {
+            row.organization.slug: row
+            for row in GeoPlaceSourceAssociation.objects.filter(
+                geo_place=place
+            ).select_related("organization")
+        }
+
+    def test_the_hut_link_renderer_is_unchanged(self, hut_category: Category) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+
+        ref = HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+
+        language = get_language() or settings.LANGUAGE_CODE
+        assert (
+            ref.link
+            == f"https://www.alpsonline.org/reservation/calendar?hut_id=349&lang={language}"
+        )
+
+    def test_carried_as_protected_provenance(self, hut_category: Category) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        osm = self._listing("parity-osm", self.OSM)
+        noid = self._listing("parity-noid", "https://example.org/{{id}}")
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349", props={"season": "summer"}
+        )
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=osm, source_id="8857192925"
+        )
+        HutOrganizationAssociation.objects.create(hut=hut, organization=noid)
+
+        _import()
+        _import("--update")  # idempotent
+
+        rows = self._rows(_place(hut))
+        # the import's own identity row + every listing with an id
+        assert set(rows) == {"wodore", "parity-hrs", "parity-osm"}
+        for slug in ("parity-hrs", "parity-osm"):
+            assert (rows[slug].update_policy, rows[slug].delete_policy) == (
+                "protected",
+                "keep",
+            )
+        assert rows["parity-hrs"].source_id == "349"
+        assert rows["parity-hrs"].source_props == {"season": "summer"}
+        assert rows["wodore"].source_id == hut.slug  # untouched
+
+    def test_another_importers_row_is_left_alone(self, hut_category: Category) -> None:
+        osm = self._listing("parity-osm", self.OSM)
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        _import()  # the place exists before the hut gets that source
+        own = GeoPlaceSourceAssociation.objects.create(
+            geo_place=_place(hut),
+            organization=osm,
+            source_id="node/1",
+            update_policy=UpdatePolicy.AUTO_PROTECT.value,
+        )
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=osm, source_id="8857192925"
+        )
+
+        _import("--update")
+
+        own.refresh_from_db()
+        assert (own.source_id, own.update_policy) == ("node/1", "auto_protect")
+        assert (
+            GeoPlaceSourceAssociation.objects.filter(
+                geo_place=_place(hut), organization=osm
+            ).count()
+            == 1
+        )
+
+    def test_an_id_claimed_by_another_place_is_skipped(
+        self, hut_category: Category
+    ) -> None:
+        osm = self._listing("parity-osm", self.OSM)
+        GeoPlaceSourceAssociation.objects.create(
+            geo_place=GeoPlaceFactory(), organization=osm, source_id="8857192925"
+        )
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None, url=WEBSITE)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=osm, source_id="8857192925"
+        )
+
+        out = _import()
+
+        place = _place(hut)
+        assert "parity-osm" not in self._rows(place)
+        assert "another place already claims that id" in out.getvalue()
+        assert set(_links(place)) == {WEBSITE}  # the run went on
+
+    def test_api_sources_carry_the_link(
+        self, hut_category: Category, client: Client
+    ) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        private = self._listing(
+            "parity-wikidata", "https://www.wikidata.org/wiki/{{id}}", public=False
+        )
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=private, source_id="Q805816"
+        )
+        _import()
+
+        data = client.get(f"/v1/geo/places/{_place(hut).slug}", {"lang": "en"}).json()
+        sources = {item["source"]["slug"]: item for item in data["sources"]}
+
+        assert sources["parity-hrs"]["link"] == (
+            "https://www.alpsonline.org/reservation/calendar?hut_id=349&lang=en"
+        )
+        assert sources["parity-hrs"]["source_id"] == "349"
+        assert sources["parity-hrs"]["source"] == {
+            "slug": "parity-hrs",
+            "name": "parity-hrs",
+            "fullname": "parity-hrs (full name)",
+            # the model's placeholder logo, as an absolute URL
+            "logo": f"http://testserver{settings.MEDIA_URL}{hrs.logo}",
+            "public": True,
+        }
+        assert sources["parity-wikidata"]["source"]["public"] is False
+        assert (
+            sources["parity-wikidata"]["link"]
+            == "https://www.wikidata.org/wiki/Q805816"
+        )
+        assert "link" not in sources["wodore"]  # the import identity has no pattern

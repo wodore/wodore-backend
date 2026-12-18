@@ -1,16 +1,14 @@
 # from django.db import models
 from computedfields.models import ComputedFieldsModel, computed
-from jinja2 import Environment
 
 from modeltrans.manager import MultilingualManager
 
-from django.conf import settings
 from django.contrib.gis.db import models
-from django.utils.translation import get_language
 from django.utils.translation import gettext_lazy as _
 
 from server.apps.contacts.models import Contact
 from server.apps.images.models import Image
+from server.apps.organizations.links import render_source_link
 from server.apps.organizations.models import Organization
 from server.core.models import TimeStampedModel
 
@@ -136,17 +134,8 @@ class HutOrganizationAssociation(TimeStampedModel, ComputedFieldsModel):
         ],
     )
     def link(self):
-        lang = get_language() or settings.LANGUAGE_CODE  # TODO lang replace by query
-        link_pattern = self.organization.link_hut_pattern
-        # pi-lens-ignore: python.flask.security.xss.audit.direct-use-of-jinja2.direct-use-of-jinja2, Semgrep:python.flask.security.xss.audit.direct-use-of-jinja2.direct-use-of-jinja2 -- deliberate: renders org-admin-configured link_hut_pattern templates (Django, not Flask; pattern source is admin-controlled)
-        _tmpl = Environment().from_string(link_pattern)
-        return _tmpl.render(
-            lang=lang,
-            slug=self.organization.slug,
-            id=self.source_id,
-            props=self.props,
-            config=self.organization.config,
-        )
+        # TODO lang: stored with the active language at write time
+        return render_source_link(self.organization, self.source_id, self.props)
 
     @property
     def link_i18n(self):

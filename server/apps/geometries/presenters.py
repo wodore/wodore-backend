@@ -109,8 +109,14 @@ def annotate_sources(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
             JSONObject(
                 slug="source_set__slug",
                 name="source_set__name_i18n",
+                fullname="source_set__fullname_i18n",
                 logo="source_set__logo",
+                public="source_set__is_public",
+                # the organization's link template + what it is rendered with
+                pattern="source_set__link_hut_pattern",
+                config="source_set__config",
                 source_id="source_associations__source_id",
+                props="source_associations__source_props",
             ),
             distinct=True,
         )
@@ -204,6 +210,9 @@ def kind_ref_for(
 
 
 def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> None:
+    from django.utils.translation import get_language
+
+    from server.apps.organizations.links import object_link
     from server.apps.organizations.schema import (
         OrganizationSourceIdDetailSchema,
     )
@@ -213,20 +222,42 @@ def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> No
     # model field — django-stubs cannot model .annotate() attributes. The
     # getattr keeps nearby-without-sources working (annotation only applied
     # when the field is selected).
+    lang = get_language()
     for src in getattr(place, "sources_data", None) or []:
-        if src.get("slug") is not None:
-            org_data = {
-                "slug": src["slug"],
-                "name": src.get("name"),
-                "logo": (f"{media_url}{src['logo']}" if src.get("logo") else None),
-            }
-            source_item = OrganizationSourceIdDetailSchema(
-                source=org_data,  # type: ignore[arg-type]
-                source_id=src.get("source_id"),
+        if src.get("slug") is None:
+            continue
+        source_id = src.get("source_id")
+        link = None
+        if source_id and src.get("pattern"):
+            # the organization's link to this object, in the request language
+            # (None when the pattern is the organization's general page)
+            link = object_link(
+                src["pattern"],
+                slug=src["slug"],
+                source_id=source_id,
+                props=src.get("props"),
+                config=src.get("config"),
+                lang=lang,
             )
-            sources.append(
-                source_item.dict(exclude_unset=True, exclude={"source": {"logo"}})
-            )
+        # Unset optionals stay absent from the JSON (never null).
+        organization: dict[str, Any] = {
+            "slug": src["slug"],
+            "name": src.get("name"),
+            "public": src.get("public"),
+        }
+        if src.get("fullname"):
+            organization["fullname"] = src["fullname"]
+        if src.get("logo"):
+            organization["logo"] = f"{media_url}{src['logo']}"
+        entry: dict[str, Any] = {
+            "source": organization,
+            "source_id": source_id,
+        }
+        if link:
+            entry["link"] = link
+        sources.append(
+            OrganizationSourceIdDetailSchema(**entry).model_dump(exclude_unset=True)
+        )
     if sources:
         result["sources"] = sources
 
