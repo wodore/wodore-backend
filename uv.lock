@@ -1122,15 +1122,15 @@ wheels = [
 
 [[package]]
 name = "django-permissions-policy"
-version = "4.34.0"
+version = "4.35.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "asgiref" },
     { name = "django" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/fd/86/02b1ce8cf345a59ec93538994760497d6cd6bc881621235c185f021c0804/django_permissions_policy-4.34.0.tar.gz", hash = "sha256:5026d2de614de1e29eb06fbf89e3a89b9fcda50a3e8f918c058f091e5b0dbd1f", size = 8701, upload-time = "2026-09-16T22:54:51.79Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/ac/5f/87b4960f21a4b3a6c565cb26acd0fcbcefe17b6333b8e948f81bfe5d1110/django_permissions_policy-4.35.0.tar.gz", hash = "sha256:f50682cfe8d743b018c6098b1bcae4378915d0a1e21ef3a5e1195dcb9a6937a4", size = 9265, upload-time = "2026-12-09T12:22:09.534Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/45/79/1f12cf6c14dfd7d83e0b7e108a17999a6377938b53ee5542dda21a63bbf2/django_permissions_policy-4.34.0-py3-none-any.whl", hash = "sha256:3022c1a067b80fadf6e79788b4bd379bfb5b16a51e8f43bdbee526a5c08db0eb", size = 9302, upload-time = "2026-09-16T22:54:50.405Z" },
+    { url = "https://files.pythonhosted.org/packages/fe/09/c554c57b37e04644f00dd4a91dd4ec9fa195cf885919e3a0e27f11f64831/django_permissions_policy-4.35.0-py3-none-any.whl", hash = "sha256:b2766559754a77966aea186a68d7d4c54ec440670b77ed26480b0c2ae866440e", size = 9310, upload-time = "2026-12-09T12:22:08.475Z" },
 ]
 
 [[package]]
