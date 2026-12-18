@@ -135,6 +135,8 @@
         "icon-halo-blur": 0,
         "icon-halo-color": [
           "case",
+          ["boolean", ["feature-state", "selected"], false],
+          "#ffffff",
           ["boolean", ["feature-state", "hovered"], false],
           ["coalesce", ["get", "color"], "#718096"],
           "#ffffff"
@@ -530,6 +532,8 @@
         "icon-halo-blur": 0,
         "icon-halo-color": [
           "case",
+          ["boolean", ["feature-state", "selected"], false],
+          "#ffffff",
           ["boolean", ["feature-state", "hovered"], false],
           ["coalesce", ["get", "color"], "#718096"],
           "#ffffff"

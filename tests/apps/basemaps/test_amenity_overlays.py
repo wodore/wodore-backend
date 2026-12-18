@@ -18,6 +18,7 @@ and binding assertions.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -251,16 +252,25 @@ class AmenityStyleContractTests(SimpleTestCase):
                 ], (subtree, layer_id)
                 # hover = halo COLOR change only (owner 2026-11-08):
                 # the halo recolors to the category color; NO plate,
-                # NO size change, NO opacity change
+                # NO size change, NO opacity change — and a SELECTED
+                # feature keeps the default halo (owner 2026-12-18:
+                # the selected gate is the first branch, hover second;
+                # test_hover_halo_yields_to_selected evaluates it)
                 halo_color = layer["paint"]["icon-halo-color"]
                 assert halo_color[0] == "case", subtree
-                assert halo_color[1][1] == ["feature-state", "hovered"], subtree
-                assert halo_color[2] == [
+                assert halo_color[1] == [
+                    "boolean",
+                    ["feature-state", "selected"],
+                    False,
+                ], subtree
+                assert halo_color[2] == "#ffffff", subtree
+                assert halo_color[3][1] == ["feature-state", "hovered"], subtree
+                assert halo_color[4] == [
                     "coalesce",
                     ["get", "color"],
                     "#718096",
                 ], subtree
-                assert halo_color[3] == "#ffffff", subtree
+                assert halo_color[5] == "#ffffff", subtree
                 # halo WIDTH back to the plain zoom ladder
                 assert layer["paint"]["icon-halo-width"][0] == "interpolate"
             # selection plate
@@ -377,6 +387,45 @@ class AmenityStyleContractTests(SimpleTestCase):
             # ... and that scale is the identity for a single place
             assert lib._CLUSTER_COUNT_SCALE[3:5] == [1, 1.0], subtree
 
+    def test_hover_halo_yields_to_selected(self) -> None:
+        """Owner 2026-12-18: "sometimes a selected icon changes line
+        width or color. This should never happen — only the ring."
+        The hover-halo expression of every hover-aware icon layer (the
+        accommodations overlay and the ten amenity overlays, raw +
+        clusters) puts the ``selected`` gate FIRST: a selected feature
+        keeps the default white halo whatever ``hovered`` says — a
+        stray hover state (a touch tap, a client that does not keep
+        the selected feature un-hovered) must not recolor it; the plate,
+        the ring and the selected-icon twin stay the only active
+        signals. Hover still recolors an UNSELECTED halo (owner
+        2026-11-08), and nothing else about the layer moves."""
+        documents = {
+            "accommodations": lib.ACCOMMODATIONS_STYLE,
+            **{subtree: _bound(subtree) for subtree in EXPECTED_BANDS},
+        }
+        for name, style in documents.items():
+            prefix = "wd-accommodations" if name == "accommodations" else f"wd-{name}"
+            for layer_id in (f"{prefix}-clusters", prefix):
+                paint = _layer(style, layer_id)["paint"]
+                assert paint["icon-halo-color"] == [
+                    "case",
+                    ["boolean", ["feature-state", "selected"], False],
+                    "#ffffff",
+                    ["boolean", ["feature-state", "hovered"], False],
+                    ["coalesce", ["get", "color"], "#718096"],
+                    "#ffffff",
+                ], (name, layer_id)
+                halo = eval_paint(paint["icon-halo-color"], {"color": "#123456"})
+                assert halo(selected=True, hovered=True) == "#ffffff", layer_id
+                assert halo(selected=True, hovered=False) == "#ffffff", layer_id
+                assert halo(selected=False, hovered=True) == "#123456", layer_id
+                assert halo(selected=False, hovered=False) == "#ffffff", layer_id
+                # a feature without a category color falls back to the
+                # neutral gray on hover — never on selection
+                no_color = eval_paint(paint["icon-halo-color"], {})
+                assert no_color(selected=False, hovered=True) == "#718096", layer_id
+                assert no_color(selected=True, hovered=True) == "#ffffff", layer_id
+
     def test_accommodations_overlap_exemption_from_z11(self) -> None:
         """Overlay icons never evict basemap labels (mobile report
         2026-11-23): the icon bands carry icon-ignore-placement and
@@ -429,6 +478,49 @@ class AmenityStyleContractTests(SimpleTestCase):
             assert stops == sorted(stops) and len(set(stops)) == len(stops), subtree
             raw = by_id[subtree if subtree.startswith("wd-") else f"wd-{subtree}"]
             assert stops[0] > raw["layout"]["icon-size"][4], subtree
+
+
+def _layer(style: dict[str, Any], layer_id: str) -> dict[str, Any]:
+    return next(layer for layer in style["layers"] if layer["id"] == layer_id)
+
+
+def eval_paint(expression: Any, properties: dict[str, Any]) -> Callable[..., Any]:
+    """Evaluate a paint expression for a given feature-state: the few
+    operators the halo paints use (``case``, ``boolean``, ``coalesce``,
+    ``feature-state``, ``get``) over the feature's ``properties``; any
+    other expression comes back as-is (an opaque color expression).
+    Returns an ``evaluate(selected=..., hovered=...)`` callable — the
+    keyword names are the feature-state keys. Shared with the transport
+    contract tests (``test_style_profiles``)."""
+
+    def run(node: Any, state: dict[str, bool]) -> Any:
+        if not isinstance(node, list):
+            return node
+        op, *args = node
+        if op == "feature-state":
+            return state.get(args[0])
+        if op == "get":
+            return properties.get(args[0])
+        if op == "boolean":
+            value = run(args[0], state)
+            return bool(value) if value is not None else run(args[1], state)
+        if op == "coalesce":
+            return next(
+                (value for arg in args if (value := run(arg, state)) is not None),
+                None,
+            )
+        if op == "case":
+            *pairs, fallback = args
+            for condition, value in zip(pairs[::2], pairs[1::2], strict=True):
+                if run(condition, state):
+                    return run(value, state)
+            return run(fallback, state)
+        return node
+
+    def evaluate(**state: bool) -> Any:
+        return run(expression, state)
+
+    return evaluate
 
 
 def _stops(ladder: list[Any]) -> list[tuple[Any, Any]]:
