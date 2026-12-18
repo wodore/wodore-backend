@@ -32,6 +32,8 @@ from typing import Any
 
 import pytest
 
+from tests.apps.basemaps.test_amenity_overlays import eval_paint
+
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.management import call_command
@@ -673,11 +675,16 @@ class TransportVectorContractTests(SimpleTestCase):
             assert paint["icon-color"][0] == "let"
             assert paint["icon-color"][3][2:-1:2] == mode_colors
             assert paint["icon-color"][3][-1] == TRANSPORT_FALLBACK_COLORS["other"]
-            # hover recolors ONLY the halo (mode color); rest stays white
+            # hover recolors ONLY the halo (mode color); rest stays white —
+            # and a SELECTED stop keeps the white halo while hovered
+            # (owner 2026-12-18: the selected gate is the first branch,
+            # hover the second; test_hover_halo_yields_to_selected)
             halo = paint["icon-halo-color"]
             assert halo[0] == "case"
-            assert halo[1] == ["boolean", ["feature-state", "hovered"], False]
-            assert halo[2][3][2:-1:2] == mode_colors
+            assert halo[1] == ["boolean", ["feature-state", "selected"], False]
+            assert halo[2] == "#ffffff"
+            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
+            assert halo[4][3][2:-1:2] == mode_colors
             assert halo[-1] == "#ffffff"
             # crisp outline, zoom-scaled width ladder
             assert paint["icon-halo-blur"] == 0
@@ -876,6 +883,61 @@ class TransportVectorContractTests(SimpleTestCase):
         assert color_expr[0] == "let"
         assert color_expr[3][2] == "#ff0000"  # rail (first mode) overridden
         assert color_expr[3][4] != "#ff0000"  # tram keeps the fallback
+
+    def test_hover_halo_yields_to_selected(self) -> None:
+        """Owner 2026-12-18: "sometimes a selected icon changes line
+        width or color. This should never happen — only the ring."
+        Every hover-aware transport icon band puts the ``selected`` gate
+        FIRST in its hover-halo expression: a selected stop keeps the
+        white halo whatever ``hovered`` says — a stray hover state must
+        not recolor it, the plate + ring stay the only active signal.
+        Hover still recolors an UNSELECTED halo in the mode color — the
+        very chain ``icon-color`` paints, so a palette override reaches
+        both."""
+        from server.apps.basemaps.seed_lib import transport_style
+
+        bands = [
+            layer
+            for layer in TRANSPORT_STYLE["layers"]
+            if "icon-halo-color" in layer.get("paint", {})
+        ]
+        assert [band["id"] for band in bands] == [
+            "transport-stops-primitives",
+            "transport-stops-icons-major",
+            "transport-stops-icons-stations",
+            "transport-stops-icons",
+            "transport-stops-icons-detail",
+        ]
+        for band in bands:
+            paint = band["paint"]
+            halo = paint["icon-halo-color"]
+            assert halo[:3] == [
+                "case",
+                ["boolean", ["feature-state", "selected"], False],
+                "#ffffff",
+            ], band["id"]
+            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
+            assert halo[4] == paint["icon-color"], band["id"]
+            assert halo[5:] == ["#ffffff"], band["id"]
+            evaluate = eval_paint(halo, {})
+            assert evaluate(selected=True, hovered=True) == "#ffffff", band["id"]
+            assert evaluate(selected=True, hovered=False) == "#ffffff", band["id"]
+            # the hover branch is the opaque mode chain — NOT white
+            assert evaluate(selected=False, hovered=True) == paint["icon-color"]
+            assert evaluate(selected=False, hovered=True) != "#ffffff"
+            assert evaluate(selected=False, hovered=False) == "#ffffff", band["id"]
+        # a live palette override rides the hover branch like icon-color
+        styled = transport_style({"rail": "#ff0000"})
+        band = next(
+            layer
+            for layer in styled["layers"]
+            if layer["id"] == "transport-stops-icons"
+        )
+        hover_color = eval_paint(band["paint"]["icon-halo-color"], {})(
+            selected=False, hovered=True
+        )
+        assert hover_color[3][2] == "#ff0000"
+        assert hover_color == band["paint"]["icon-color"]
 
     def test_style_passes_walker(self) -> None:
         """The subset twin is walker-clean — the whitelist admits

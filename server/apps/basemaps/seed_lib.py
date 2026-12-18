@@ -873,17 +873,41 @@ _HOVER_STATE: list[Any] = [
     False,
 ]
 
+#: feature-state selection condition (same form). SELECTED WINS OVER
+#: HOVERED in the hover-halo expressions: a selected icon never
+#: changes its halo color while it is hovered (owner 2026-12-18:
+#: "sometimes a selected icon changes line width or color. This should
+#: never happen — only the ring"). The clients keep a selected feature
+#: from being hovered, but a stray ``hovered`` state (a touch tap, a
+#: client that does not know the rule) must not recolor a selected icon
+#: either — the plate + ring (and the selected-icon twin) stay the only
+#: active signals, in every renderer.
+_SELECTED_STATE: list[Any] = [
+    "boolean",
+    ["feature-state", "selected"],
+    False,
+]
+
+#: The halo color at rest — also what a SELECTED feature keeps while it
+#: is hovered (:data:`_SELECTED_STATE` is the first branch of both
+#: hover-halo expressions, hover the second).
+_HALO_DEFAULT_COLOR = "#ffffff"
+
 
 def _hover_halo_color() -> list[Any]:
     """Halo color on hover: the marker's own category color instead of
     white (owner 2026-11-08: hover must be clearly distinct from the
     selected state — selected shows the white plate + ring; hover ONLY
-    recolors the halo: no plate, no size change, no opacity change)."""
+    recolors the halo: no plate, no size change, no opacity change).
+    A selected feature keeps the white halo even while hovered
+    (owner 2026-12-18: selected beats hovered)."""
     return [
         "case",
+        _SELECTED_STATE,
+        _HALO_DEFAULT_COLOR,
         _HOVER_STATE,
         ["coalesce", ["get", "color"], "#718096"],
-        "#ffffff",
+        _HALO_DEFAULT_COLOR,
     ]
 
 
@@ -900,12 +924,15 @@ def _transport_hover_halo_color(palette: dict[str, str]) -> list[Any]:
     MODE color instead of white — the transport twin of
     :func:`_hover_halo_color` (transitland stops carry no ``color``
     property; the mode case chain is the color source). Same owner
-    rule: hover ONLY recolors the halo."""
+    rule: hover ONLY recolors the halo — and a selected stop keeps its
+    white halo while hovered (:data:`_SELECTED_STATE` first)."""
     return [
         "case",
+        _SELECTED_STATE,
+        _HALO_DEFAULT_COLOR,
         _HOVER_STATE,
         _transport_color_expr(palette),
-        "#ffffff",
+        _HALO_DEFAULT_COLOR,
     ]
 
 
