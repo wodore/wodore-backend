@@ -35,7 +35,7 @@ from server.apps.geometries.presenters import (
     prefetch_parties,
 )
 from server.apps.geometries.schemas import CategoryPlaceTypeSchema as CategorySchema
-from server.apps.organizations.schema import OrganizationSourceIdSlugSchema
+from server.apps.organizations.schema import OrganizationSourceIdDetailSchema
 from server.apps.translations import LanguageQuery
 
 from .converters import GeoPlaceSlugConverter  # noqa: F401  # registers <geoplace:slug>
@@ -56,7 +56,7 @@ __all__ = ["paths"]
 GeoPlaceFields = sparse_fields_query(
     places=GeoPlaceSearchSchema,
     categories=CategorySchema,
-    sources=OrganizationSourceIdSlugSchema,
+    sources=OrganizationSourceIdDetailSchema,
     parties=PartySchema,
 )
 
@@ -68,7 +68,7 @@ GeoPlaceFields = sparse_fields_query(
 PlaceDetailFields = sparse_fields_query(
     places=GeoPlaceDetailSchema,
     categories=CategorySchema,
-    sources=OrganizationSourceIdSlugSchema,
+    sources=OrganizationSourceIdDetailSchema,
     parties=PartySchema,
     links=LinkSchema,
 )
@@ -748,7 +748,7 @@ class GeoSearchController(ApiController):
             if wants_categories:
                 result["categories"] = build_categories_data(place, request) or []
             if wants_sources:
-                build_sources(result, place, media_url)
+                build_sources(result, place, media_url, lang=query.lang)
             if wants_parties:
                 result["parties"] = build_parties_data(place, request) or []
             results.append(result)
@@ -862,7 +862,7 @@ class GeoNearbyController(ApiController):
                     )
 
             result["categories"] = build_categories_data(place, request) or []
-            build_sources(result, place, media_url)
+            build_sources(result, place, media_url, lang=query.lang)
             if wants_parties:
                 result["parties"] = build_parties_data(place, request) or []
             results.append(
@@ -1029,7 +1029,7 @@ class PlaceController(ApiController):
                     result["categories"] = categories_data
 
             if wants_sources:
-                build_sources(result, place, media_url)
+                build_sources(result, place, media_url, lang=query.lang)
 
             if wants_parties:
                 parties_data = build_parties_data(place, request)

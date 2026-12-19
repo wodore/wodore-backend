@@ -11,7 +11,6 @@ from hut_services import (
     PhotosMode,
 )
 from hut_services.core.guess import guess_slug_name
-from jinja2 import Environment
 
 from django_countries.fields import CountryField
 from modeltrans.fields import TranslationField
@@ -34,6 +33,7 @@ from django.utils.translation import gettext_lazy as _
 
 from server.apps.contacts.models import Contact, ContactFunction
 from server.apps.images.models import Image
+from server.apps.organizations.links import render_link_pattern
 from server.apps.organizations.models import Organization
 from server.apps.owners.models import Owner
 from server.apps.translations.detect import detect_main_language
@@ -1197,10 +1197,13 @@ class Hut(TimeStampedModel):
 
         for org in organizations:
             lang = get_language() or settings.LANGUAGE_CODE
-            link_pattern = org.get("link_hut_pattern", "")
-            _tmpl = Environment().from_string(link_pattern)
-            org["link"] = _tmpl.render(
-                lang=lang, slug=self.slug, id=org.get("source_id"), **org
+            org["link"] = render_link_pattern(
+                org.get("link_hut_pattern", ""),
+                slug=self.slug,
+                source_id=org.get("source_id"),
+                props=org.get("props"),
+                config=org.get("config"),
+                lang=lang,
             )
             # link = _tmpl.render(lang=lang, config=config, slug=self.slug, id=source_id, props=props)
             org["logo"] = org["logo_url"]

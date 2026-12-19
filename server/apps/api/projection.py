@@ -46,14 +46,18 @@ def project_fields(
     # e.g. fields[places]=id,parties on nearby with matches).
     top_spec = fields_map.get(top_type)
     if top_spec is not None:
-        names = set(_parse(top_spec, list(result.keys())))
         top_dto = getattr(parsed, "FIELD_TYPES", {}).get(top_type)
-        if top_dto is not None:
-            names |= {
-                field_name
-                for field_name, info in top_dto.model_fields.items()
-                if info.is_required()
-            }
+        declared = set(top_dto.model_fields) if top_dto is not None else set()
+        # A selection may name any field the DTO declares: an optional
+        # member this row happens to omit is still a valid name.
+        names = set(
+            _parse(top_spec, list(result.keys()) + sorted(declared - result.keys()))
+        )
+        names |= {
+            field_name
+            for field_name, info in (top_dto.model_fields.items() if top_dto else ())
+            if info.is_required()
+        }
         result = {k: v for k, v in result.items() if k in names}
 
     # Nested type selections — required fields of the nested DTO stay
@@ -71,7 +75,9 @@ def project_fields(
 
         nested_dto = getattr(parsed, "FIELD_TYPES", {}).get(type_name)
         required: set[str] = set()
+        declared: set[str] = set()
         if nested_dto is not None:
+            declared = set(nested_dto.model_fields)
             required = {
                 nested_name
                 for nested_name, info in nested_dto.model_fields.items()
@@ -80,16 +86,23 @@ def project_fields(
 
         if isinstance(value, list):
             result[field_name] = [
-                _narrow_item(item, spec, type_name, required) for item in value
+                _narrow_item(item, spec, type_name, required, declared)
+                for item in value
             ]
         elif isinstance(value, dict):
-            result[field_name] = _narrow_item(value, spec, type_name, required)
+            result[field_name] = _narrow_item(
+                value, spec, type_name, required, declared
+            )
 
     return result
 
 
 def _narrow_item(
-    item: Any, spec: str, type_name: str, required: set[str] | None = None
+    item: Any,
+    spec: str,
+    type_name: str,
+    required: set[str] | None = None,
+    declared: set[str] | frozenset[str] = frozenset(),
 ) -> Any:
     """Narrow one nested object based on the spec."""
     if not isinstance(item, dict):
@@ -98,11 +111,11 @@ def _narrow_item(
     # each inner object rather than the wrapper keys.
     if all(isinstance(v, dict) for v in item.values()) and spec != "__all__":
         return {
-            key: _narrow_object(obj, spec, type_name, required)
+            key: _narrow_object(obj, spec, type_name, required, declared)
             for key, obj in item.items()
             if isinstance(obj, dict)
         }
-    return _narrow_object(item, spec, type_name, required)
+    return _narrow_object(item, spec, type_name, required, declared)
 
 
 def _narrow_object(
@@ -110,11 +123,13 @@ def _narrow_object(
     spec: str,
     type_name: str,
     required: set[str] | None = None,
+    declared: set[str] | frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """Narrow a flat object to the selected fields (required kept)."""
     if spec == "__all__":
         return obj
-    available = list(obj.keys())
+    # valid names: what this entry carries plus what its DTO declares
+    available = list(obj.keys()) + sorted(set(declared) - obj.keys())
     names = set(_parse(spec, available))
     names |= required or set()
     return {k: v for k, v in obj.items() if k in names}
