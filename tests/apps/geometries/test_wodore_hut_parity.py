@@ -9,9 +9,11 @@ run needs on real data (unvalidated hut URLs, one failing step).
 """
 
 import io
+import pathlib
 from typing import Any
 
 import pytest
+import yaml
 
 from tests.factories import GeoPlaceFactory
 from tests.factories.huts import HutFactory
@@ -21,6 +23,7 @@ from django.core.management import call_command
 from django.test import Client
 from django.utils.translation import get_language
 
+import server.apps.organizations
 from server.apps.categories.models import Category
 from server.apps.external_links.models import ExternalLink
 from server.apps.geometries.management.commands.import_geoplaces import Command
@@ -36,7 +39,7 @@ from server.apps.geometries.presenters import extra_with_capacity
 from server.apps.huts.models import Hut, HutImageAssociation, HutOrganizationAssociation
 from server.apps.images.models import Image
 from server.apps.licenses.models import License
-from server.apps.organizations.links import object_link
+from server.apps.organizations.links import object_link, render_link_pattern
 from server.apps.organizations.models import Organization
 
 pytestmark = pytest.mark.django_db
@@ -719,6 +722,99 @@ class TestSources:
             for item in mine[0]["sources"]
             if item["source"]["slug"] == "parity-hrs"
         ] == [expected]  # the list endpoints render in the requested language
+        nearby = client.get(
+            "/v1/geo/places/nearby",
+            {
+                "lat": str(_place(hut).location.y),
+                "lon": str(_place(hut).location.x),
+                "lang": "en",
+                "fields[sources]": "source,link",
+            },
+        )
+        assert nearby.status_code == 200
+        assert [
+            item["link"]
+            for row in nearby.json()
+            if row["slug"] == slug
+            for item in row["sources"]
+            if item["source"]["slug"] == "parity-hrs"
+        ] == [expected]
+
+    def test_an_unknown_source_field_is_still_rejected(
+        self, hut_category: Category, client: Client
+    ) -> None:
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        _import()
+
+        response = client.get(
+            f"/v1/geo/places/{_place(hut).slug}",
+            {"lang": "en", "fields[sources]": "source,bogus"},
+        )
+
+        assert response.status_code == 400
+
+    def test_only_a_project_language_reaches_the_link(
+        self, hut_category: Category, client: Client
+    ) -> None:
+        """The ``lang`` query pattern is not anchored — never template-render it raw."""
+        hrs = self._listing("parity-hrs", self.HRS)
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+        _import()
+
+        data = client.get(
+            f"/v1/geo/places/{_place(hut).slug}", {"lang": "xx&evil=1de"}
+        ).json()
+
+        link = next(
+            item["link"]
+            for item in data["sources"]
+            if item["source"]["slug"] == "parity-hrs"
+        )
+        assert link == (
+            "https://www.alpsonline.org/reservation/calendar"
+            f"?hut_id=349&lang={settings.LANGUAGE_CODE}"
+        )
+
+
+def _fixture_patterns() -> list[tuple[str, str, dict[str, Any]]]:
+    """(slug, link_hut_pattern, config) of every organization that has a pattern."""
+    fixture = (
+        pathlib.Path(server.apps.organizations.__file__).parent
+        / "fixtures"
+        / "organizations.yaml"
+    )
+    rows = yaml.safe_load(fixture.read_text())
+    return [
+        (
+            row["fields"]["slug"],
+            row["fields"]["link_hut_pattern"],
+            row["fields"].get("config") or {},
+        )
+        for row in rows
+        if row["fields"].get("link_hut_pattern")
+    ]
+
+
+@pytest.mark.parametrize(
+    ("slug", "pattern", "config"),
+    _fixture_patterns(),
+    ids=[slug for slug, _pattern, _config in _fixture_patterns()],
+)
+def test_every_fixture_pattern_renders_in_the_sandbox(
+    slug: str, pattern: str, config: dict[str, Any]
+) -> None:
+    """The link templates are org-admin configured and sandboxed — none may break."""
+    render_link_pattern(  # must not raise
+        pattern,
+        slug=slug,
+        source_id="1",
+        props={"osm_type": "node", "slug": "x"},
+        config=config,
+        lang="de",
+    )
 
 
 def _link(

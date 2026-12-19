@@ -223,7 +223,7 @@ def build_sources(
     language without switching the active one; the rendered links follow
     the request the same way.
     """
-    from django.utils.translation import get_language
+    from django.conf import settings
 
     from server.apps.organizations.links import object_link
     from server.apps.organizations.schema import (
@@ -235,7 +235,9 @@ def build_sources(
     # model field — django-stubs cannot model .annotate() attributes. The
     # getattr keeps nearby-without-sources working (annotation only applied
     # when the field is selected).
-    language = lang or get_language()
+    # ``lang`` reaches the link templates unescaped and the query pattern is
+    # not anchored — only a project language code may get through.
+    language = lang if lang in settings.LANGUAGE_CODES else settings.LANGUAGE_CODE
     for src in getattr(place, "sources_data", None) or []:
         if src.get("slug") is None:
             continue
