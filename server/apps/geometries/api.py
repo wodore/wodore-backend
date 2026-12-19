@@ -298,16 +298,24 @@ def anchor_kinds_for(places: Any) -> dict[int, dict[str, Any]]:
     # the page's kinds, so a place may match an association whose
     # category is some OTHER place's kind (its own sub-category) —
     # keying by place alone let that steal the anchor's classifier.
-    # order_by("id") makes duplicate (place, category) rows — the
-    # (geo_place, category, classifier) unique constraint allows
-    # them — resolve deterministically to the first-created.
+    # Duplicate (place, category) rows exist — the (geo_place, category,
+    # classifier) unique constraint allows them: a legacy mode-less row
+    # (the kind-fk anchor predates mode classifiers) next to the
+    # classified one. The classified row is the anchor's; otherwise
+    # order_by("id") resolves to the first-created.
     assocs: dict[tuple[int, int], Any] = {}
     for assoc in GeoPlaceCategory.objects.filter(
         geo_place_id__in=place_ids, category_id__in=kind_ids
     ).order_by("id"):
         category_id = assoc.category_id
-        if category_id is not None:  # narrow the FK-id union for the key
-            assocs.setdefault((assoc.geo_place_id, category_id), assoc)
+        if category_id is None:
+            continue  # narrow the FK-id union for the key
+        key = (assoc.geo_place_id, category_id)
+        current = assocs.get(key)
+        if current is None or (
+            current.classifier_id is None and assoc.classifier_id is not None
+        ):
+            assocs[key] = assoc
     anchors: dict[int, dict[str, Any]] = {}
     for place in places:
         if place.kind_id is not None and place.kind_id in categories:

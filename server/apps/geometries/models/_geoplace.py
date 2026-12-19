@@ -1429,6 +1429,18 @@ class GeoPlace(TimeStampedModel):
                     spec.classifier.pk if spec.classifier is not None else None,
                 )
                 assoc = existing.get(key)
+                adopted = False
+                if assoc is None and spec.classifier is not None:
+                    # A legacy row of the category without a mode (the kind-fk
+                    # anchor predates mode classifiers) is adopted — given the
+                    # classifier — instead of stacking a second row under the
+                    # same category.
+                    legacy = existing.get((spec.category.pk, None))
+                    if legacy is not None:
+                        assoc = legacy
+                        adopted = True
+                        del existing[(spec.category.pk, None)]
+                        existing[key] = assoc
                 if assoc is None:
                     GeoPlaceCategory.objects.create(
                         geo_place=place,
@@ -1448,6 +1460,26 @@ class GeoPlace(TimeStampedModel):
                     if schema_row is not None
                     else set()
                 )
+                legacy = (
+                    existing.pop((spec.category.pk, None), None)
+                    if spec.classifier is not None and not adopted
+                    else None
+                )
+                folded = False
+                if legacy is not None and legacy is not assoc:
+                    # Already stacked by an earlier run (a mode-less row next
+                    # to the classified one): fold the legacy row's non-schema
+                    # extras into the classified row and drop the duplicate.
+                    carried = {
+                        key_: value
+                        for key_, value in (legacy.extra or {}).items()
+                        if key_ not in schema_keys and key_ not in (assoc.extra or {})
+                    }
+                    folded = bool(carried)
+                    if carried:
+                        assoc.extra = {**(assoc.extra or {}), **carried}
+                    legacy.delete()
+                    categories_updated = True
                 if schema_keys:
                     merged_extra = {
                         key_: value
@@ -1457,9 +1489,17 @@ class GeoPlace(TimeStampedModel):
                     merged_extra.update(spec.extra)
                 else:
                     merged_extra = {**assoc.extra, **spec.extra}
-                if assoc.extra != merged_extra:
+                changed: list[str] = []
+                if adopted:
+                    assoc.classifier = spec.classifier
+                    changed.append("classifier")
+                if folded or assoc.extra != merged_extra:
                     assoc.extra = merged_extra
-                    assoc.save(update_fields=["extra", "modified"])
+                    changed.append(
+                        "extra"
+                    )  # persisted even when only folded keys changed
+                if changed:
+                    assoc.save(update_fields=[*changed, "modified"])
                     categories_updated = True
 
         # domain + kind derived on write from the category tree

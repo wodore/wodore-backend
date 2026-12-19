@@ -29,8 +29,10 @@ from server.apps.external_links.models import ExternalLink
 from server.apps.geometries.management.commands.import_geoplaces import Command
 from server.apps.geometries.models import (
     GeoPlace,
+    GeoPlaceCategory,
     GeoPlaceExternalLink,
     GeoPlaceImageAssociation,
+    GeoPlaceOperation,
     GeoPlaceSourceAssociation,
     UpdatePolicy,
 )
@@ -68,6 +70,10 @@ def reduced_category(hut_category: Category) -> Category:
         slug="selfhut", parent=hut_category.parent, defaults={"name": "unattended"}
     )
     return category
+
+
+def _mode(slug: str) -> Category:
+    return Category.objects.get(slug=slug, parent__slug="mode")
 
 
 def _import(*args: str) -> io.StringIO:
@@ -874,3 +880,103 @@ class TestLinkRenderer:
         assert _link("https://example.org/{{id}}", props=["a"], config="b") == (
             "https://example.org/1"
         )
+
+
+class TestLegacyKindRow:
+    """Places that predate mode classifiers carry their ``hut`` row without a
+    mode (the kind-fk anchor) — staging's state for every hut place."""
+
+    @staticmethod
+    def _legacy(place: GeoPlace, category: Category) -> None:
+        GeoPlaceCategory.objects.filter(geo_place=place, category=category).update(
+            classifier=None
+        )
+        GeoPlaceOperation.objects.filter(geo_place=place).delete()
+
+    def test_reimport_adopts_the_modeless_row(
+        self, hut_category: Category, reduced_category: Category, client: Client
+    ) -> None:
+        hut = HutFactory(
+            hut_type_open=hut_category,
+            hut_type_closed=reduced_category,
+            capacity_open=71,
+            capacity_closed=10,
+        )
+        _import()
+        place = _place(hut)
+        self._legacy(place, hut_category)
+
+        _import("--update")
+
+        assert (
+            GeoPlaceCategory.objects.filter(
+                geo_place=place, category=hut_category
+            ).count()
+            == 1
+        )  # adopted, not duplicated
+        data = client.get(f"/v1/geo/places/{place.slug}", {"lang": "en"}).json()
+        assert data["kind"]["classifier"] == "mode.standard"
+        assert data["kind"]["extra"] == {"capacity": 71}
+
+    def test_reimport_folds_an_already_stacked_legacy_row(
+        self, hut_category: Category, reduced_category: Category, client: Client
+    ) -> None:
+        """An earlier run stacked a mode-less row next to the classified one."""
+        hut = HutFactory(
+            hut_type_open=hut_category,
+            hut_type_closed=reduced_category,
+            capacity_open=71,
+            capacity_closed=10,
+        )
+        _import()
+        place = _place(hut)
+        GeoPlaceCategory.objects.create(  # what staging carries today
+            geo_place=place,
+            category=hut_category,
+            classifier=None,
+            extra={"note": "curator text"},
+        )
+
+        _import("--update")
+
+        rows = GeoPlaceCategory.objects.filter(geo_place=place, category=hut_category)
+        assert rows.count() == 1  # the duplicate is gone …
+        assert (
+            rows.get().classifier_id == _mode("standard").pk
+        )  # … the classified one stays
+        data = client.get(f"/v1/geo/places/{place.slug}", {"lang": "en"}).json()
+        assert data["kind"]["extra"] == {  # non-schema extras carried over
+            "note": "curator text",
+            "capacity": 71,
+        }
+
+    def test_api_prefers_the_classified_row_while_both_exist(
+        self, hut_category: Category, reduced_category: Category, client: Client
+    ) -> None:
+        """Before a re-import: the classified row must win over the legacy one."""
+        hut = HutFactory(
+            hut_type_open=hut_category,
+            hut_type_closed=reduced_category,
+            capacity_open=71,
+            capacity_closed=10,
+        )
+        _import()
+        place = _place(hut)
+        self._legacy(place, hut_category)  # the legacy row, first-created
+        GeoPlaceCategory.objects.create(  # what the old update path stacked
+            geo_place=place, category=hut_category, classifier=_mode("standard")
+        )
+        GeoPlaceOperation.objects.create(
+            geo_place=place, mode=_mode("standard"), capacity=71
+        )
+
+        data = client.get(f"/v1/geo/places/{place.slug}", {"lang": "en"}).json()
+
+        assert data["kind"]["classifier"] == "mode.standard"
+        assert data["kind"]["extra"] == {"capacity": 71}
+        search = client.get(
+            "/v1/geo/places/search",
+            {"q": hut.name, "lang": "en", "fields[places]": "slug,kind"},
+        ).json()
+        mine = [row for row in search if row["slug"] == place.slug]
+        assert [row["kind"]["extra"] for row in mine] == [{"capacity": 71}]
