@@ -1407,13 +1407,13 @@ class GeoPlace(TimeStampedModel):
         update_fields = []
         i18n_dirty = False
 
-        # Update categories: create missing associations AND refresh
-        # classifier/extra on existing rows — the wodore backfill's
-        # core guarantee (additive-only used to leave existing
-        # associations untouched, silently dropping closed types and
-        # capacities). Stale associations (category no longer claimed
-        # by this source) are not removed — reconciliation is a
-        # documented follow-up.
+        # Update categories: create missing associations, refresh
+        # classifier/extra on existing rows, adopt legacy mode-less rows
+        # and fold stacked duplicates — the wodore backfill's core
+        # guarantee (additive-only used to leave existing associations
+        # untouched, silently dropping closed types and capacities). Stale
+        # associations (category no longer claimed by this source) are not
+        # removed — reconciliation is a documented follow-up.
         if "categories" not in protected and place_types:
             from ._category_extra_schema import resolve_extra_schema
 
@@ -1423,12 +1423,46 @@ class GeoPlace(TimeStampedModel):
                 (assoc.category_id, assoc.classifier_id): assoc
                 for assoc in GeoPlaceCategory.objects.filter(geo_place=place)
             }
+            # A spec that claims the category without a mode owns the
+            # mode-less row — the legacy handling below must not take it.
+            claimed_modeless = {
+                spec.category.pk for spec in place_types if spec.classifier is None
+            }
             for spec in place_types:
                 key = (
                     spec.category.pk,
                     spec.classifier.pk if spec.classifier is not None else None,
                 )
                 assoc = existing.get(key)
+                adopted = False
+                if (
+                    assoc is None
+                    and spec.classifier is not None
+                    and spec.category.pk not in claimed_modeless
+                ):
+                    # A legacy row of the category without a mode (the kind-fk
+                    # anchor predates mode classifiers) is adopted — given
+                    # the classifier — instead of stacking a second row
+                    # under the same category.
+                    legacy = existing.get((spec.category.pk, None))
+                    if legacy is not None:
+                        assoc = legacy
+                        adopted = True
+                        del existing[(spec.category.pk, None)]
+                        existing[key] = assoc
+                if (
+                    assoc is None
+                    and spec.classifier is None
+                    and any(
+                        category_id == spec.category.pk and classifier_id is not None
+                        for category_id, classifier_id in existing
+                    )
+                ):
+                    # A plain-identifier importer (OSM, geonames) re-claiming
+                    # a category the place already carries under a mode: the
+                    # claim is satisfied — no mode-less duplicate is stacked
+                    # (and the classified row's extras stay untouched).
+                    continue
                 if assoc is None:
                     GeoPlaceCategory.objects.create(
                         geo_place=place,
@@ -1448,6 +1482,29 @@ class GeoPlace(TimeStampedModel):
                     if schema_row is not None
                     else set()
                 )
+                legacy = (
+                    existing.pop((spec.category.pk, None), None)
+                    if spec.classifier is not None
+                    and not adopted
+                    and spec.category.pk not in claimed_modeless
+                    else None
+                )
+                folded = False
+                if legacy is not None and legacy is not assoc:
+                    # Already stacked by an earlier run (a mode-less row
+                    # next to the classified one): fold the legacy row's
+                    # non-schema extras into the classified row and drop
+                    # the duplicate.
+                    carried = {
+                        key_: value
+                        for key_, value in (legacy.extra or {}).items()
+                        if key_ not in schema_keys and key_ not in (assoc.extra or {})
+                    }
+                    folded = bool(carried)
+                    if carried:
+                        assoc.extra = {**(assoc.extra or {}), **carried}
+                    legacy.delete()
+                    categories_updated = True
                 if schema_keys:
                     merged_extra = {
                         key_: value
@@ -1457,9 +1514,16 @@ class GeoPlace(TimeStampedModel):
                     merged_extra.update(spec.extra)
                 else:
                     merged_extra = {**assoc.extra, **spec.extra}
-                if assoc.extra != merged_extra:
+                changed: list[str] = []
+                if adopted:
+                    assoc.classifier = spec.classifier
+                    changed.append("classifier")
+                # persisted even when only folded keys changed
+                if folded or assoc.extra != merged_extra:
                     assoc.extra = merged_extra
-                    assoc.save(update_fields=["extra", "modified"])
+                    changed.append("extra")
+                if changed:
+                    assoc.save(update_fields=[*changed, "modified"])
                     categories_updated = True
 
         # domain + kind derived on write from the category tree

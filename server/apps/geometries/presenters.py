@@ -46,6 +46,19 @@ def apply_type_filters(
     return queryset
 
 
+def prefer_classified(current: Any, candidate: Any) -> bool:
+    """Whether ``candidate`` replaces ``current`` as a category's row.
+
+    A legacy mode-less row of a category may sit next to its classified one
+    (the kind-fk anchor predates mode classifiers): the classified row
+    carries the entry's classifier and capacity. Otherwise the first row
+    wins.
+    """
+    return current is None or (
+        current.classifier_id is None and candidate.classifier_id is not None
+    )
+
+
 def prefetch_categories(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
     return queryset.prefetch_related(
         "categories",
@@ -133,10 +146,10 @@ def build_categories_data(
     # Association-level attributes (classifier/extra) keyed by category
     # id — prefetched by prefetch_categories (reverse through-model
     # accessor: plugin-less inference gap).
-    associations = {
-        association.category_id: association
-        for association in place.category_associations.all()  # type: ignore  # reverse through-model accessor
-    }
+    associations: dict[int, Any] = {}
+    for association in place.category_associations.all():  # type: ignore  # reverse through-model accessor
+        if prefer_classified(associations.get(association.category_id), association):
+            associations[association.category_id] = association
 
     capacities = capacity_by_mode(place)
 
