@@ -770,6 +770,11 @@ ACCOMMODATIONS_ICON_FALLBACK = (
 ACCOMMODATIONS_ICON_FALLBACK_SUBSET = (
     "wd-accommodations:mono/amenity.accommodation.unknown"
 )
+#: The overlay's ``icon_scale`` parameter, on every stop of the
+#: individual icon ladder AND its selected-icon twin (:func:`
+#: accommodations_style`); the subset twin bakes the ladder (the
+#: whitelist has no ``*``).
+ACCOMMODATIONS_ICON_SCALE_TOKEN = "{{accommodations.icon_scale}}"
 
 #: Flat primary-category props the tiles carry (mirror of the function's
 #: raw/cluster projections).
@@ -789,6 +794,25 @@ _AMENITY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
     (13, 0.4),
     (16, 0.48),
     (20, 0.56),
+]
+
+#: The accommodations overlay's INDIVIDUAL icons (``wd-accommodations``)
+#: ride their own, larger ladder — owner-tuned, unchanged since the
+#: overlay's first release (#479) — and so does their selected-icon
+#: twin: it is a redraw of that very icon on its selection plate, and
+#: the plate's ``circle-radius`` (5.4 / 10 / 16 / 21 / 27 / 33) is cut as
+#: 24 × these stops + 3 px. Sized with the cluster ladder above instead
+#: (as the twin was from #492 to 2026-12-18), it drew a SMALLER copy of
+#: the icon nested inside the selected one (z13: 0.4 against 0.75).
+#: Clusters keep the cluster ladder; these sizes are the owner's —
+#: never change the twin on its own.
+_ACCOMMODATIONS_ICON_SIZE_STOPS: list[tuple[int, float]] = [
+    (7, 0.1),
+    (9, 0.3),
+    (11, 0.55),
+    (13, 0.75),
+    (16, 1.0),
+    (20, 1.25),
 ]
 
 #: Cluster nodes render the SAME per-kind icon as individuals, NO
@@ -849,17 +873,41 @@ _HOVER_STATE: list[Any] = [
     False,
 ]
 
+#: feature-state selection condition (same form). SELECTED WINS OVER
+#: HOVERED in the hover-halo expressions: a selected icon never
+#: changes its halo color while it is hovered (owner 2026-12-18:
+#: "sometimes a selected icon changes line width or color. This should
+#: never happen — only the ring"). The clients keep a selected feature
+#: from being hovered, but a stray ``hovered`` state (a touch tap, a
+#: client that does not know the rule) must not recolor a selected icon
+#: either — the plate + ring (and the selected-icon twin) stay the only
+#: active signals, in every renderer.
+_SELECTED_STATE: list[Any] = [
+    "boolean",
+    ["feature-state", "selected"],
+    False,
+]
+
+#: The halo color at rest — also what a SELECTED feature keeps while it
+#: is hovered (:data:`_SELECTED_STATE` is the first branch of both
+#: hover-halo expressions, hover the second).
+_HALO_DEFAULT_COLOR = "#ffffff"
+
 
 def _hover_halo_color() -> list[Any]:
     """Halo color on hover: the marker's own category color instead of
     white (owner 2026-11-08: hover must be clearly distinct from the
     selected state — selected shows the white plate + ring; hover ONLY
-    recolors the halo: no plate, no size change, no opacity change)."""
+    recolors the halo: no plate, no size change, no opacity change).
+    A selected feature keeps the white halo even while hovered
+    (owner 2026-12-18: selected beats hovered)."""
     return [
         "case",
+        _SELECTED_STATE,
+        _HALO_DEFAULT_COLOR,
         _HOVER_STATE,
         ["coalesce", ["get", "color"], "#718096"],
-        "#ffffff",
+        _HALO_DEFAULT_COLOR,
     ]
 
 
@@ -876,12 +924,15 @@ def _transport_hover_halo_color(palette: dict[str, str]) -> list[Any]:
     MODE color instead of white — the transport twin of
     :func:`_hover_halo_color` (transitland stops carry no ``color``
     property; the mode case chain is the color source). Same owner
-    rule: hover ONLY recolors the halo."""
+    rule: hover ONLY recolors the halo — and a selected stop keeps its
+    white halo while hovered (:data:`_SELECTED_STATE` first)."""
     return [
         "case",
+        _SELECTED_STATE,
+        _HALO_DEFAULT_COLOR,
         _HOVER_STATE,
         _transport_color_expr(palette),
-        "#ffffff",
+        _HALO_DEFAULT_COLOR,
     ]
 
 
@@ -890,6 +941,17 @@ def _size_ladder(stops: list[tuple[int, float]]) -> list[Any]:
     flat: list[Any] = []
     for zoom, size in stops:
         flat.extend((zoom, size))
+    return ["interpolate", ["linear"], ["zoom"], *flat]
+
+
+def _scaled_size_ladder(stops: list[tuple[int, float]], multiplier: Any) -> list[Any]:
+    """Zoom ladder with ``multiplier`` on every stop value —
+    ``["*", size, multiplier]``, the shape the ``icon_scale`` parameter
+    rides on (:func:`_cluster_icon_size` is this plus the count scale).
+    """
+    flat: list[Any] = []
+    for zoom, size in stops:
+        flat.extend((zoom, ["*", size, multiplier]))
     return ["interpolate", ["linear"], ["zoom"], *flat]
 
 
@@ -1008,7 +1070,7 @@ def accommodations_style() -> dict[str, Any]:
                     "icon-image": icon_ladder,
                     "icon-size": _cluster_icon_size(
                         _AMENITY_ICON_SIZE_STOPS,
-                        multiplier="{{accommodations.icon_scale}}",
+                        multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
                     ),
                     # Collision-aware declutter EXCEPT from z11: the
                     # accommodations overlay is the owner-exempted
@@ -1098,6 +1160,11 @@ def accommodations_style() -> dict[str, Any]:
             {
                 # SELECTED ICON on top of the plate (declutter-proof).
                 # Frontend sets the filter to the selected slug on click.
+                # The SAME icon-size ladder as wd-accommodations below —
+                # a redraw of that icon, it has to coincide with it
+                # (the cluster ladder here drew a smaller copy inside
+                # the selected icon). No count scale: the filter
+                # matches a single place.
                 "//#id": "The selected icon redrawn ON TOP of the plate (declutter-proof) - the frontend sets the filter to the selected slug on click",
                 "id": "wd-accommodations-selected-icon",
                 "type": "symbol",
@@ -1106,9 +1173,9 @@ def accommodations_style() -> dict[str, Any]:
                 "filter": ["==", ["get", "slug"], ""],
                 "layout": {
                     "icon-image": icon_ladder,
-                    "icon-size": _cluster_icon_size(
-                        _AMENITY_ICON_SIZE_STOPS,
-                        multiplier="{{accommodations.icon_scale}}",
+                    "icon-size": _scaled_size_ladder(
+                        _ACCOMMODATIONS_ICON_SIZE_STOPS,
+                        ACCOMMODATIONS_ICON_SCALE_TOKEN,
                     ),
                     "icon-allow-overlap": True,
                     "icon-ignore-placement": True,  # never evict basemap labels
@@ -1158,23 +1225,10 @@ def accommodations_style() -> dict[str, Any]:
                     "icon-overlap": "always",  # icons never yield NOR claim — labels survive
                     "icon-ignore-placement": True,
                     "icon-image": icon_ladder,
-                    "icon-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        7,
-                        ["*", 0.1, "{{accommodations.icon_scale}}"],
-                        9,
-                        ["*", 0.3, "{{accommodations.icon_scale}}"],
-                        11,
-                        ["*", 0.55, "{{accommodations.icon_scale}}"],
-                        13,
-                        ["*", 0.75, "{{accommodations.icon_scale}}"],
-                        16,
-                        ["*", 1.0, "{{accommodations.icon_scale}}"],
-                        20,
-                        ["*", 1.25, "{{accommodations.icon_scale}}"],
-                    ],
+                    "icon-size": _scaled_size_ladder(
+                        _ACCOMMODATIONS_ICON_SIZE_STOPS,
+                        ACCOMMODATIONS_ICON_SCALE_TOKEN,
+                    ),
                     "visibility": "visible",
                 },
                 "paint": {
@@ -1300,23 +1354,9 @@ def _accommodations_style_subset() -> dict[str, Any]:
                 "filter": _ACCOMMODATION_COUNT_FILTER,
                 "layout": {
                     "icon-image": ACCOMMODATIONS_ICON_FALLBACK_SUBSET,
-                    "icon-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        7,
-                        0.1,
-                        9,
-                        0.3,
-                        11,
-                        0.55,
-                        13,
-                        0.75,
-                        16,
-                        1.0,
-                        20,
-                        1.25,
-                    ],
+                    # the individual ladder baked (same stops as the
+                    # full profile's icon, no parameter token)
+                    "icon-size": _size_ladder(_ACCOMMODATIONS_ICON_SIZE_STOPS),
                     "icon-allow-overlap": True,
                     "icon-ignore-placement": True,  # never evict basemap labels
                 },
