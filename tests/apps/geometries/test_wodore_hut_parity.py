@@ -14,6 +14,7 @@ from typing import Any
 
 import pytest
 import yaml
+from hut_services import LocationSchema
 
 from tests.factories import GeoPlaceFactory
 from tests.factories.huts import HutFactory
@@ -38,6 +39,11 @@ from server.apps.geometries.models import (
 )
 from server.apps.geometries.pinning import place_has_visible_pins
 from server.apps.geometries.presenters import extra_with_capacity
+from server.apps.geometries.schemas import (
+    GeoPlaceBaseInput,
+    PlaceTypeInput,
+    SourceInput,
+)
 from server.apps.huts.models import Hut, HutImageAssociation, HutOrganizationAssociation
 from server.apps.images.models import Image
 from server.apps.licenses.models import License
@@ -917,6 +923,25 @@ class TestLegacyKindRow:
         data = client.get(f"/v1/geo/places/{place.slug}", {"lang": "en"}).json()
         assert data["kind"]["classifier"] == "mode.standard"
         assert data["kind"]["extra"] == {"capacity": 71}
+        # the reduced type keeps its own row and capacity
+        assert [c["extra"] for c in data["categories"] if c["slug"] == "selfhut"] == [
+            {"capacity": 10}
+        ]
+
+        before = sorted(
+            GeoPlaceCategory.objects.filter(geo_place=place).values_list(
+                "pk", "modified"
+            )
+        )
+        _import("--update")  # a second run is a no-op
+        assert (
+            sorted(
+                GeoPlaceCategory.objects.filter(geo_place=place).values_list(
+                    "pk", "modified"
+                )
+            )
+            == before
+        )
 
     def test_reimport_folds_an_already_stacked_legacy_row(
         self, hut_category: Category, reduced_category: Category, client: Client
@@ -980,3 +1005,70 @@ class TestLegacyKindRow:
         ).json()
         mine = [row for row in search if row["slug"] == place.slug]
         assert [row["kind"]["extra"] for row in mine] == [{"capacity": 71}]
+
+    @staticmethod
+    def _plain_claim(hut: Hut, hut_category: Category, *, classified: bool) -> None:
+        """A source re-claims the place's category — without a mode (OSM,
+        geonames style), optionally next to the classified spec."""
+        types: list[str | PlaceTypeInput] = [hut_category.identifier]
+        if classified:
+            types.append(
+                PlaceTypeInput(
+                    identifier=hut_category.identifier, classifier="mode.standard"
+                )
+            )
+        GeoPlace.update_or_create(
+            schema=GeoPlaceBaseInput(
+                name="Plain claim",
+                location=LocationSchema(lon=8.0, lat=46.5),
+                country_code="CH",
+                importance=80,
+                place_type_identifiers=types,
+            ),
+            from_source=SourceInput(slug="wodore", source_id=hut.slug),
+        )
+
+    @staticmethod
+    def _rows(place: GeoPlace, category: Category) -> list[tuple[int, int | None]]:
+        return sorted(
+            GeoPlaceCategory.objects.filter(
+                geo_place=place, category=category
+            ).values_list("pk", "classifier_id")
+        )
+
+    def test_a_modeless_spec_keeps_its_row_next_to_the_classified_one(
+        self, hut_category: Category, reduced_category: Category
+    ) -> None:
+        """A schema claiming the category both plainly and under a mode must
+        not make the two specs delete and recreate the mode-less row on
+        every run (review finding: the classified spec adopted or folded
+        the plain spec's row, which the plain spec then recreated)."""
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=reduced_category)
+        _import()
+        place = _place(hut)
+        self._legacy(place, hut_category)  # the mode-less row, as on staging
+
+        self._plain_claim(hut, hut_category, classified=True)
+        after_first = self._rows(place, hut_category)
+        self._plain_claim(hut, hut_category, classified=True)
+
+        assert len(after_first) == 2  # the plain row stays, the classified one is added
+        assert self._rows(place, hut_category) == after_first  # no churn
+
+    def test_a_plain_claim_stacks_no_modeless_duplicate(
+        self, hut_category: Category, reduced_category: Category
+    ) -> None:
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=reduced_category)
+        _import()  # the place carries `hut` under mode.standard
+
+        self._plain_claim(hut, hut_category, classified=False)
+        self._plain_claim(hut, hut_category, classified=False)
+
+        assert self._rows(_place(hut), hut_category) == [
+            (
+                GeoPlaceCategory.objects.get(
+                    geo_place=_place(hut), category=hut_category
+                ).pk,
+                _mode("standard").pk,
+            )
+        ]
