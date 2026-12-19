@@ -133,10 +133,16 @@ def build_categories_data(
     # Association-level attributes (classifier/extra) keyed by category
     # id — prefetched by prefetch_categories (reverse through-model
     # accessor: plugin-less inference gap).
-    associations = {
-        association.category_id: association
-        for association in place.category_associations.all()  # type: ignore  # reverse through-model accessor
-    }
+    # A legacy mode-less row of a category may sit next to its classified
+    # one (the kind-fk anchor predates mode classifiers) — the classified
+    # row carries the entry's classifier and capacity.
+    associations: dict[int, Any] = {}
+    for association in place.category_associations.all():  # type: ignore  # reverse through-model accessor
+        current = associations.get(association.category_id)
+        if current is None or (
+            current.classifier_id is None and association.classifier_id is not None
+        ):
+            associations[association.category_id] = association
 
     capacities = capacity_by_mode(place)
 
