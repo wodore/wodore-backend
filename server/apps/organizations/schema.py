@@ -19,6 +19,14 @@ class OrganizationSearchSchema(pydantic.BaseModel):
     slug: str
     name: str | None = None
     logo: str | None = None
+    fullname: str | None = pydantic.Field(
+        None, description="Full organization name (absent when not set)."
+    )
+    public: bool | None = pydantic.Field(
+        None,
+        description="Whether the organization is shown to everyone (hut-source"
+        " semantics: false → admins only).",
+    )
 
     @staticmethod
     def resolve_logo(obj: Any, request: HttpRequest | None = None) -> str | None:
@@ -41,22 +49,18 @@ class OrganizationSourceIdSlugSchema(pydantic.BaseModel):
     source_id: str | None = None
 
 
-class OrganizationSourceSchema(OrganizationSearchSchema):
-    """An organization listed on a geoplace's ``sources[]`` entry."""
-
-    fullname: str | None = None
-    public: bool | None = None
-
-
 class OrganizationSourceIdDetailSchema(pydantic.BaseModel):
     """Schema for organization with source ID - full details version."""
 
-    source: OrganizationSourceSchema
+    source: OrganizationSearchSchema
     source_id: str | None = None
-    #: The organization's link to this object — its ``link_hut_pattern``
-    #: rendered for the source id and the request language; absent when the
-    #: organization has no pattern or the entry no id.
-    link: str | None = None
+    link: str | None = pydantic.Field(
+        None,
+        description="The organization's link to this place — its link pattern"
+        " rendered for the source id in the request language. Absent when the"
+        " organization has no pattern, the entry no id, or the pattern does"
+        " not depend on them (the organization's general page).",
+    )
 
 
 class OrganizationOptional(pydantic.BaseModel):

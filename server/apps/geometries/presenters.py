@@ -109,6 +109,7 @@ def annotate_sources(queryset: QuerySet[GeoPlace]) -> QuerySet[GeoPlace]:
             JSONObject(
                 slug="source_set__slug",
                 name="source_set__name_i18n",
+                order="source_set__order",
                 fullname="source_set__fullname_i18n",
                 logo="source_set__logo",
                 public="source_set__is_public",
@@ -209,7 +210,19 @@ def kind_ref_for(
     return kind_ref
 
 
-def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> None:
+def build_sources(
+    result: dict[str, Any],
+    place: GeoPlace,
+    media_url: str,
+    *,
+    lang: str | None = None,
+) -> None:
+    """Serialize the place's sources ( hut-sheet order: organization ``order``).
+
+    ``lang`` is the requested language — the list endpoints pick names per
+    language without switching the active one; the rendered links follow
+    the request the same way.
+    """
     from django.utils.translation import get_language
 
     from server.apps.organizations.links import object_link
@@ -222,7 +235,7 @@ def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> No
     # model field — django-stubs cannot model .annotate() attributes. The
     # getattr keeps nearby-without-sources working (annotation only applied
     # when the field is selected).
-    lang = get_language()
+    language = lang or get_language()
     for src in getattr(place, "sources_data", None) or []:
         if src.get("slug") is None:
             continue
@@ -237,9 +250,10 @@ def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> No
                 source_id=source_id,
                 props=src.get("props"),
                 config=src.get("config"),
-                lang=lang,
+                lang=language,
             )
-        # Unset optionals stay absent from the JSON (never null).
+        # New optional members stay absent from the JSON when unset (the
+        # pre-existing ``source_id`` keeps its own shape).
         organization: dict[str, Any] = {
             "slug": src["slug"],
             "name": src.get("name"),
@@ -259,6 +273,19 @@ def build_sources(result: dict[str, Any], place: GeoPlace, media_url: str) -> No
             OrganizationSourceIdDetailSchema(**entry).model_dump(exclude_unset=True)
         )
     if sources:
+        # the hut sheet orders its source buttons by ``Organization.order``
+        order = {
+            src.get("slug"): (
+                src.get("order") if src.get("order") is not None else 2**16
+            )
+            for src in getattr(place, "sources_data", None) or []
+        }
+        sources.sort(
+            key=lambda item: (
+                order.get(item["source"]["slug"], 2**16),
+                item["source"]["slug"],
+            )
+        )
         result["sources"] = sources
 
 

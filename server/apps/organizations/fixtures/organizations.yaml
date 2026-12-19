@@ -132,7 +132,7 @@
     description: Grösster Kartendienst mit frei verfügbaren Daten.
     url: https://www.openstreetmap.org
     attribution: null
-    link_hut_pattern: https://www.openstreetmap.org/{{props.osm_type}}/{{id}}
+    link_hut_pattern: "https://www.openstreetmap.org/{% if props.osm_type %}{{props.osm_type}}/{% endif %}{{id}}"
     logo: organizations/logos/osm_icon.png
     color_light: "#13325d"
     color_dark: "#13325d"

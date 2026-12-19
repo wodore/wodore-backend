@@ -9,6 +9,7 @@ run needs on real data (unvalidated hut URLs, one failing step).
 """
 
 import io
+from typing import Any
 
 import pytest
 
@@ -35,6 +36,7 @@ from server.apps.geometries.presenters import extra_with_capacity
 from server.apps.huts.models import Hut, HutImageAssociation, HutOrganizationAssociation
 from server.apps.images.models import Image
 from server.apps.licenses.models import License
+from server.apps.organizations.links import object_link
 from server.apps.organizations.models import Organization
 
 pytestmark = pytest.mark.django_db
@@ -513,8 +515,9 @@ class TestSources:
         HutOrganizationAssociation.objects.create(hut=hut, organization=noid)
 
         _import()
-        _import("--update")  # idempotent
+        again = _import("--update")  # idempotent
 
+        assert "already claims" not in again.getvalue()
         rows = self._rows(_place(hut))
         # the import's own identity row + every listing with an id
         assert set(rows) == {"wodore", "parity-hrs", "parity-osm"}
@@ -525,6 +528,7 @@ class TestSources:
             )
         assert rows["parity-hrs"].source_id == "349"
         assert rows["parity-hrs"].source_props == {"season": "summer"}
+        assert rows["parity-hrs"].extra == {"carried_from": "hut"}  # the marker
         assert rows["wodore"].source_id == hut.slug  # untouched
 
     def test_another_importers_row_is_left_alone(self, hut_category: Category) -> None:
@@ -545,6 +549,7 @@ class TestSources:
 
         own.refresh_from_db()
         assert (own.source_id, own.update_policy) == ("node/1", "auto_protect")
+        assert not (own.extra or {}).get("carried_from")  # not ours to touch
         assert (
             GeoPlaceSourceAssociation.objects.filter(
                 geo_place=_place(hut), organization=osm
@@ -578,6 +583,9 @@ class TestSources:
         private = self._listing(
             "parity-wikidata", "https://www.wikidata.org/wiki/{{id}}", public=False
         )
+        # the hut sheet orders its source buttons by ``Organization.order``
+        Organization.objects.filter(slug="parity-hrs").update(order=20)
+        Organization.objects.filter(slug="parity-wikidata").update(order=5)
         hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
         HutOrganizationAssociation.objects.create(
             hut=hut, organization=hrs, source_id="349"
@@ -607,4 +615,166 @@ class TestSources:
             sources["parity-wikidata"]["link"]
             == "https://www.wikidata.org/wiki/Q805816"
         )
-        assert "link" not in sources["wodore"]  # the import identity has no pattern
+        assert (
+            "link" not in sources["wodore"]
+        )  # a general page, not a link to this place
+        order = [item["source"]["slug"] for item in data["sources"]]
+        assert order.index("parity-wikidata") < order.index("parity-hrs")  # by order
+
+    def test_a_corrected_id_reaches_the_carried_row(
+        self, hut_category: Category
+    ) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        ref = HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+        _import()
+
+        HutOrganizationAssociation.objects.filter(pk=ref.pk).update(source_id="350")
+        _import("--update")
+
+        row = self._rows(_place(hut))["parity-hrs"]
+        assert (row.source_id, row.extra) == ("350", {"carried_from": "hut"})
+
+    def test_a_corrected_id_claimed_elsewhere_keeps_the_old_one(
+        self, hut_category: Category
+    ) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        GeoPlaceSourceAssociation.objects.create(
+            geo_place=GeoPlaceFactory(), organization=hrs, source_id="350"
+        )
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        ref = HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+        _import()
+
+        HutOrganizationAssociation.objects.filter(pk=ref.pk).update(source_id="350")
+        out = _import("--update")
+
+        assert self._rows(_place(hut))["parity-hrs"].source_id == "349"
+        assert "another place already claims that id" in out.getvalue()
+
+    def test_osm_link_for_both_id_formats(
+        self, hut_category: Category, client: Client
+    ) -> None:
+        """Hut rows carry ``<id>`` + ``props.osm_type``; the OSM importer ``node/<id>``."""
+        osm = Organization.objects.get(slug="osm")
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=osm, source_id="123", props={"osm_type": "node"}
+        )
+        _import()
+        imported = GeoPlaceFactory(is_active=True, is_public=True)  # importer-shaped
+        GeoPlaceSourceAssociation.objects.create(
+            geo_place=imported, organization=osm, source_id="node/456"
+        )
+
+        links = {}
+        for place in (_place(hut), imported):
+            data = client.get(f"/v1/geo/places/{place.slug}", {"lang": "en"}).json()
+            links[place.slug] = next(
+                item["link"]
+                for item in data["sources"]
+                if item["source"]["slug"] == "osm"
+            )
+
+        assert links == {
+            _place(hut).slug: "https://www.openstreetmap.org/node/123",
+            imported.slug: "https://www.openstreetmap.org/node/456",
+        }
+
+    def test_link_can_be_selected_with_sparse_fieldsets(
+        self, hut_category: Category, client: Client
+    ) -> None:
+        hrs = self._listing("parity-hrs", self.HRS)
+        hut = HutFactory(hut_type_open=hut_category, hut_type_closed=None)
+        HutOrganizationAssociation.objects.create(
+            hut=hut, organization=hrs, source_id="349"
+        )
+        _import()
+        slug = _place(hut).slug
+        expected = "https://www.alpsonline.org/reservation/calendar?hut_id=349&lang=en"
+
+        detail = client.get(
+            f"/v1/geo/places/{slug}", {"lang": "en", "fields[sources]": "source,link"}
+        )
+        search = client.get(
+            "/v1/geo/places/search",
+            {"q": hut.name, "lang": "en", "fields[sources]": "source,link"},
+        )
+
+        # valid on every entry — also where the identity source carries no link
+        assert detail.status_code == 200
+        assert search.status_code == 200
+        by_slug = {item["source"]["slug"]: item for item in detail.json()["sources"]}
+        # ``source`` stays whole (it is the selected member); ``source_id`` is narrowed away
+        assert set(by_slug["parity-hrs"]) == {"source", "link"}
+        assert by_slug["parity-hrs"]["link"] == expected
+        assert "link" not in by_slug["wodore"]
+        mine = [row for row in search.json() if row["slug"] == slug]
+        assert [
+            item["link"]
+            for item in mine[0]["sources"]
+            if item["source"]["slug"] == "parity-hrs"
+        ] == [expected]  # the list endpoints render in the requested language
+
+
+def _link(
+    pattern: str,
+    *,
+    slug: str = "org",
+    source_id: str | None = "1",
+    props: Any = None,  # deliberately not always a mapping
+    config: Any = None,
+    lang: str = "en",
+) -> str | None:
+    return object_link(
+        pattern, slug=slug, source_id=source_id, props=props, config=config, lang=lang
+    )
+
+
+class TestLinkRenderer:
+    """``object_link``: the organization's link to one object, or None."""
+
+    def test_a_general_page_is_not_a_source_link(self) -> None:
+        assert _link("https://example.org/huts/") is None
+        assert _link("https://wodore.com/huts/{{props.slug}}") is None  # no props
+
+    def test_links_that_depend_on_the_object(self) -> None:
+        assert (
+            _link(
+                "https://www.alpsonline.org/reservation/calendar?hut_id={{id}}&lang={{lang}}",
+                source_id="349",
+            )
+            == "https://www.alpsonline.org/reservation/calendar?hut_id=349&lang=en"
+        )
+        assert (
+            _link(
+                "https://wodore.com/huts/{{props.slug}}",
+                props={"slug": "baltschiederklause"},
+            )
+            == "https://wodore.com/huts/baltschiederklause"
+        )
+        sac = "https://www.sac-cas.ch/{{lang}}/huetten/{{config.section}}/{{id}}"
+        assert _link(sac, config={"section": "bluemlisalp"}, lang="de") == (
+            "https://www.sac-cas.ch/de/huetten/bluemlisalp/1"
+        )
+        assert _link(sac, config={"section": "bluemlisalp"}, lang="fr") == (
+            "https://www.sac-cas.ch/fr/huetten/bluemlisalp/1"
+        )
+
+    def test_without_id_or_pattern(self) -> None:
+        assert _link("https://example.org/{{id}}", source_id="") is None
+        assert _link("", source_id="1") is None
+
+    def test_a_broken_pattern_is_no_link_never_an_error(self) -> None:
+        # a config key the organization does not carry
+        assert _link("https://example.org/{{config.house.get(lang, 'de')}}") is None
+        # a syntax error
+        assert _link("https://example.org/{{id") is None
+        # JSON that is not an object is an empty context, not a crash
+        assert _link("https://example.org/{{id}}", props=["a"], config="b") == (
+            "https://example.org/1"
+        )

@@ -1052,18 +1052,27 @@ class Command(BaseCommand):
 
         Every ``HutOrganizationAssociation`` with a source id (Alpsonline,
         SAC, Refuges.info, OpenStreetMap, …) becomes a place source
-        association, so ``sources[]`` carries the organization's link to
-        the place — the hut sheet's source buttons. The rows are
-        informational provenance: ``update_policy=protected`` and
-        ``delete_policy=keep`` keep every importer that matches a place
-        through such an id (OSM, …) from overwriting hut-derived fields or
-        deactivating the place.
+        association stamped ``extra.carried_from = "hut"``, so
+        ``sources[]`` carries the organization's link to the place — the
+        hut sheet's source buttons. A stamped row follows a corrected
+        hut id/props; the import's own ``wodore`` identity row and an
+        association another importer or an admin owns are never touched.
+        An id another place already claims is skipped with a warning
+        (unique organization + source id).
 
-        Never touched: the import's own ``wodore`` identity row, and an
-        association another importer already owns. An id another place
-        already claims is skipped (unique organization + source id).
-        Additive: a source dropped from the hut stays on the place.
+        The rows are created with ``update_policy=protected`` /
+        ``delete_policy=keep``. What that guarantees today: an importer
+        that resolves a place through ``GeoPlace.update_or_create`` leaves
+        its fields alone. It does NOT bind the OSM importer's bulk (PBF),
+        cleanup, diff-delete and ``--drop`` paths (they check no policy)
+        — harmless today because hut ids (``<id>`` + ``props.osm_type``)
+        and importer ids (``node/<id>``) never match. Additive: a source
+        dropped from the hut stays on the place.
         """
+        existing = {
+            row.organization_id: row
+            for row in GeoPlaceSourceAssociation.objects.filter(geo_place=place)
+        }
         hut_sources = HutOrganizationAssociation.objects.filter(hut=hut).select_related(
             "organization"
         )
@@ -1071,9 +1080,23 @@ class Command(BaseCommand):
             organization = ref.organization
             if organization.slug == "wodore" or not ref.source_id:
                 continue
-            if GeoPlaceSourceAssociation.objects.filter(
-                geo_place=place, organization=organization
-            ).exists():
+            row = existing.get(organization.pk)
+            if row is not None:
+                if (row.extra or {}).get("carried_from") != "hut":
+                    continue  # another importer's or an admin's row
+                if row.source_id == ref.source_id and (row.source_props or {}) == (
+                    ref.props or {}
+                ):
+                    continue
+                try:
+                    with transaction.atomic():
+                        row.source_id = ref.source_id
+                        row.source_props = ref.props or {}
+                        row.save(
+                            update_fields=["source_id", "source_props", "modified"]
+                        )
+                except IntegrityError:
+                    self._warn_claimed(hut, organization, ref.source_id)
                 continue
             try:
                 with transaction.atomic():
@@ -1082,16 +1105,22 @@ class Command(BaseCommand):
                         organization=organization,
                         source_id=ref.source_id,
                         source_props=ref.props or {},
+                        extra={"carried_from": "hut"},
                         update_policy=UpdatePolicy.PROTECTED.value,
                         delete_policy=DeletePolicy.KEEP.value,
                     )
             except IntegrityError:
-                self.stdout.write(
-                    self.style.WARNING(
-                        f"  {hut.slug}: source {organization.slug}/{ref.source_id}"
-                        " skipped — another place already claims that id"
-                    )
-                )
+                self._warn_claimed(hut, organization, ref.source_id)
+
+    def _warn_claimed(
+        self, hut: Hut, organization: Organization, source_id: str
+    ) -> None:
+        self.stdout.write(
+            self.style.WARNING(
+                f"  {hut.slug}: source {organization.slug}/{source_id}"
+                " skipped — another place already claims that id"
+            )
+        )
 
     def _ensure_hut_links(self, place: GeoPlace, hut: Hut) -> None:
         """Attach the hut's website to the place as a ``uri.website`` link.
