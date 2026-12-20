@@ -242,7 +242,8 @@ def _served(slug: str, profile: str = FULL, query: str = "") -> dict[str, Any]:
 def _comparable(document: dict[str, Any]) -> dict[str, Any]:
     """A served document back in seed form: the serve-time metadata
     (``wd:slug``/``wd:version``/…), the resolved tile origin and the
-    injected asset versions removed."""
+    injected asset versions removed. The seed-owned metadata stays —
+    ``wd:slot_layers`` and the ``wd:selected_twins`` manifest."""
     text = json.dumps(document).replace(
         f'"{settings.MARTIN_TILE_URL}', '"{{env:MARTIN_TILE_URL}}'
     )
@@ -251,7 +252,8 @@ def _comparable(document: dict[str, Any]) -> dict[str, Any]:
     stripped["metadata"] = {
         key: value
         for key, value in stripped.get("metadata", {}).items()
-        if not key.startswith("wd:") or key == "wd:slot_layers"
+        if not key.startswith("wd:")
+        or key in ("wd:slot_layers", lib.SELECTED_TWINS_METADATA_KEY)
     }
     return stripped
 
@@ -835,15 +837,28 @@ class TestPresenceTemplate:
             "sprite",
             "sources",
             "layers",
+            "metadata",
         }
         assert "slot" not in block
-        plate, icons, labels = block["layers"]
+        plate, _twin, icons, labels = block["layers"]
         prefix = "wd-basemap-restaurant-"
         assert [layer["id"] for layer in block["layers"]] == [
             f"{prefix}selected",
+            f"{prefix}selected-icon",
             f"{prefix}icons",
             f"{prefix}labels",
         ]
+        # the twins manifest rides the template and binds with the ids
+        assert block["metadata"] == {
+            lib.SELECTED_TWINS_METADATA_KEY: [
+                {
+                    "plate": f"{prefix}selected",
+                    "twin": f"{prefix}selected-icon",
+                    "icons": f"{prefix}icons",
+                    "id": "slug",
+                }
+            ]
+        }
         assert all(
             layer["source"] == "wd-basemap-restaurant" for layer in block["layers"]
         )
@@ -888,8 +903,8 @@ class TestPresenceTemplate:
     def test_floors_follow_the_row_and_the_binding(self) -> None:
         block = _bound_presence("tourism", label_min_zoom=13)
         assert block["sources"]["wd-basemap-tourism"]["minzoom"] == 12
-        assert block["layers"][1]["minzoom"] == 12
-        assert block["layers"][2]["minzoom"] == 13
+        # plate, twin and icons from the row's floor; names from the binding
+        assert [layer["minzoom"] for layer in block["layers"]] == [12, 12, 12, 13]
         low = binding.bind_style(
             lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, FULL)],
             binding.effective_values(
@@ -898,7 +913,7 @@ class TestPresenceTemplate:
                 binding.builtin_binding_values("tourism-presence", 9.0, None),
             ),
         )
-        assert low["layers"][1]["minzoom"] == 9
+        assert low["layers"][2]["minzoom"] == 9
         assert low["sources"]["wd-basemap-tourism"]["minzoom"] == 9
 
     def test_namespace_is_per_family(self) -> None:
@@ -1013,25 +1028,45 @@ class TestPresenceTemplate:
         }
         out = compose_basemap_style(doc, [blocks[slug] for slug in order])
         ids = [layer["id"] for layer in out["layers"]]
-        assert ids[1:16] == [
+        assert ids[1:21] == [
             "wd-basemap-accommodations-selected",
+            "wd-basemap-accommodations-selected-icon",
             "wd-basemap-accommodations-icons",
             "wd-basemap-accommodations-labels",
             "wd-basemap-health_and_emergency-selected",
+            "wd-basemap-health_and_emergency-selected-icon",
             "wd-basemap-health_and_emergency-icons",
             "wd-basemap-health_and_emergency-labels",
             "wd-basemap-outdoor_services-selected",
+            "wd-basemap-outdoor_services-selected-icon",
             "wd-basemap-outdoor_services-icons",
             "wd-basemap-outdoor_services-labels",
             "wd-basemap-restaurant-selected",
+            "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-icons",
             "wd-basemap-restaurant-labels",
             "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
             "wd-basemap-transit-stations-label",
         ]
         assert ids[0] == "road_minor_label"
-        assert ids[16:] == ["place_peak_label_rank_3", "place_point_label_rank_1"]
+        assert ids[21:] == ["place_peak_label_rank_3", "place_point_label_rank_1"]
+        # the composed manifest: the five blocks' twins in block order
+        assert out["metadata"][lib.SELECTED_TWINS_METADATA_KEY] == [
+            entry
+            for slug in order
+            for entry in blocks[slug]["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
+        ]
+        assert [
+            entry["twin"] for entry in out["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
+        ] == [
+            "wd-basemap-accommodations-selected-icon",
+            "wd-basemap-health_and_emergency-selected-icon",
+            "wd-basemap-outdoor_services-selected-icon",
+            "wd-basemap-restaurant-selected-icon",
+            "wd-basemap-transit-stations-selected-icon",
+        ]
         # five sprite packs, no duplicate id or URL
         sprites = out["sprite"]
         assert len(sprites) == 5
@@ -1076,7 +1111,7 @@ class TestDump:
             ids = [layer["id"] for layer in document["layers"]]
             for slug in POI_PRESENCE_SLUGS:
                 family = slug.removesuffix("-presence")
-                for suffix in ("selected", "icons", "labels"):
+                for suffix in ("selected", "selected-icon", "icons", "labels"):
                     assert f"wd-basemap-{family}-{suffix}" in ids, (basemap, suffix)
             assert len(ids) == len(set(ids))  # no duplicate layer ids
             sprites = {s["id"] for s in document["sprite"]}

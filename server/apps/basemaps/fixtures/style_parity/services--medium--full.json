@@ -584,6 +584,14 @@
       "wd-services-selected",
       "wd-services-selected-icon",
       "wd-services"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-services-selected",
+        "twin": "wd-services-selected-icon",
+        "icons": "wd-services",
+        "id": "slug"
+      }
     ]
   }
 }

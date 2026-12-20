@@ -584,6 +584,14 @@
       "wd-outdoor_services-selected",
       "wd-outdoor_services-selected-icon",
       "wd-outdoor_services"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-outdoor_services-selected",
+        "twin": "wd-outdoor_services-selected-icon",
+        "icons": "wd-outdoor_services",
+        "id": "slug"
+      }
     ]
   }
 }

@@ -584,6 +584,14 @@
       "wd-restaurant-selected",
       "wd-restaurant-selected-icon",
       "wd-restaurant"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-restaurant-selected",
+        "twin": "wd-restaurant-selected-icon",
+        "icons": "wd-restaurant",
+        "id": "slug"
+      }
     ]
   }
 }

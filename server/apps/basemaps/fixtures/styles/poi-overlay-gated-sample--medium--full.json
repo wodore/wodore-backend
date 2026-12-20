@@ -588,6 +588,14 @@
     }
   ],
   "metadata": {
+    "wd:selected_twins": [
+      {
+        "icons": "wd-health_and_emergency",
+        "id": "slug",
+        "plate": "wd-health_and_emergency-selected",
+        "twin": "wd-health_and_emergency-selected-icon"
+      }
+    ],
     "wd:slot_layers": [
       "wd-health_and_emergency-clusters",
       "wd-health_and_emergency-selected",
