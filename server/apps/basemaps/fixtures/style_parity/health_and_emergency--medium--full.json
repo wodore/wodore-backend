@@ -593,6 +593,14 @@
       "wd-health_and_emergency-selected",
       "wd-health_and_emergency-selected-icon",
       "wd-health_and_emergency"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-health_and_emergency-selected",
+        "twin": "wd-health_and_emergency-selected-icon",
+        "icons": "wd-health_and_emergency",
+        "id": "slug"
+      }
     ]
   }
 }

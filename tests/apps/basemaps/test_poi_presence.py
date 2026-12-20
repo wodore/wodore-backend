@@ -128,7 +128,9 @@ class TestPoiPresenceServing:
                     for layer in document["layers"]
                     if layer["id"].startswith(f"wd-basemap-{family}-")
                 ]
-                assert [layer["minzoom"] for layer in block] == [12, 12, 15]
+                # plate, twin, icons from the row's floor; names from
+                # the binding
+                assert [layer["minzoom"] for layer in block] == [12, 12, 12, 15]
 
     def test_template_edit_rotates_and_subset_stays_uncomposed(self) -> None:
         call_command("map_seed", verbosity=0)

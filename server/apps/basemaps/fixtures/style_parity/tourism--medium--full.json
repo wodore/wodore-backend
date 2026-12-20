@@ -584,6 +584,14 @@
       "wd-tourism-selected",
       "wd-tourism-selected-icon",
       "wd-tourism"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-tourism-selected",
+        "twin": "wd-tourism-selected-icon",
+        "icons": "wd-tourism",
+        "id": "slug"
+      }
     ]
   }
 }

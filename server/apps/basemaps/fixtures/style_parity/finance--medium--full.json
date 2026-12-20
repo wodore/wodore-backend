@@ -584,6 +584,14 @@
       "wd-finance-selected",
       "wd-finance-selected-icon",
       "wd-finance"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-finance-selected",
+        "twin": "wd-finance-selected-icon",
+        "icons": "wd-finance",
+        "id": "slug"
+      }
     ]
   }
 }

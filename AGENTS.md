@@ -522,6 +522,31 @@ slot's anchor, so lines and icons never share an insertion point (owner
   `migrate` + `martin_sync`) and needs no API version (the map payloads
   are schema-free).
 
+**Selection plates and icon twins**: MapLibre has no per-feature
+z-index, so the frontend raises a SELECTED place to the top of the
+style as two layers — its selection plate (a `*-selected` circle,
+opacity-gated on `feature-state selected`) and the plate's **icon
+twin** (`<plate-id>-icon`: the icon layer's redraw with
+`icon-allow-overlap`/`icon-ignore-placement`, filtered to nothing until
+the click names the place). Every plate the seed defines has one
+(huts, accommodations, the ten amenity overlays, both transport bands,
+the five presence blocks), built by `seed_lib._selected_icon_twin`
+from the icon layer it mirrors (same `icon-image`/`icon-size` — the #617
+lesson — the icon's `icon-color` and halo ladder, a fixed white halo,
+no hover recolor, the plate's zoom range) and sitting right after its
+plate. Every document with twins lists them in
+`metadata["wd:selected_twins"]` (`{plate, twin, icons, id}` — the
+frontend's lookup table instead of guessing by suffix;
+`compose_basemap_style` appends the presence blocks' entries to the
+basemaps). The manifest is derived from the twin layers (each records
+its icon layer and id property in a `//wd:selected-twin` editor comment
+that never reaches a client) — `seed_lib.selected_twins_manifest`; the
+filter reads the source's promoted id (`slug`, or `onestop_id` on the
+Transitland sources) through `seed_lib.matches_nothing`. The Leaflet
+subset has no plates and no twins.
+`tests/apps/basemaps/test_selected_icon_twins.py` sweeps the whole CI
+dump against the contract and pins the final twin list.
+
 **Style templates — one shared style for many layers** (openspec
 `map-style-templates`): a layer's style source is exactly one of inline
 `style`, external `style_url`, or `MapStyleTemplate` (unique `(slug,

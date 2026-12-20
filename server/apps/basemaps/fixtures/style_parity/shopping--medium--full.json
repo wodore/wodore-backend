@@ -584,6 +584,14 @@
       "wd-shopping-selected",
       "wd-shopping-selected-icon",
       "wd-shopping"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-shopping-selected",
+        "twin": "wd-shopping-selected-icon",
+        "icons": "wd-shopping",
+        "id": "slug"
+      }
     ]
   }
 }

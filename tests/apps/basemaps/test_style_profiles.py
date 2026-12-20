@@ -901,13 +901,24 @@ class TransportVectorContractTests(SimpleTestCase):
             for layer in TRANSPORT_STYLE["layers"]
             if "icon-halo-color" in layer.get("paint", {})
         ]
+        # the five hover-aware bands and, in document order (each right
+        # after its plate), the two selection twins — which carry a halo
+        # (their icon's ladder, fixed white) but NO hover branch: a twin
+        # is the selected state and never recolors
         assert [band["id"] for band in bands] == [
             "transport-stops-primitives",
             "transport-stops-icons-major",
             "transport-stops-icons-stations",
+            "transport-stops-selected-icon",
             "transport-stops-icons",
+            "transport-stops-selected-detail-icon",
             "transport-stops-icons-detail",
         ]
+        for twin in (band for band in bands if "-selected" in band["id"]):
+            assert twin["paint"]["icon-halo-color"] == "#ffffff", twin["id"]
+            assert "feature-state" not in json.dumps(twin), twin["id"]
+        bands = [band for band in bands if "-selected" not in band["id"]]
+        assert len(bands) == 5
         for band in bands:
             paint = band["paint"]
             halo = paint["icon-halo-color"]
@@ -1231,8 +1242,9 @@ class TestSeedTagging:
         assert full.min_zoom == 11
         assert full.style is not None
         # the hut-style look: SDF pack, tinted icons, selected plates.
-        # The FULL upgrade splices a selected-plate before each icon
-        # band; the label layers precede their bands (collision order).
+        # The FULL upgrade splices a selected-plate and its icon twin
+        # before each icon band; the label layers precede their bands
+        # (collision order).
         assert full.style["sprite"][0]["url"].endswith("/sdf_sprite/transport")
         assert [layer["id"] for layer in full.style["layers"]] == [
             "transport-stops-primitives",
@@ -1240,9 +1252,11 @@ class TestSeedTagging:
             "transport-stops-icons-stations",
             "transport-stops-labels",
             "transport-stops-selected",
+            "transport-stops-selected-icon",
             "transport-stops-icons",
             "transport-stops-labels-detail",
             "transport-stops-selected-detail",
+            "transport-stops-selected-detail-icon",
             "transport-stops-icons-detail",
         ]
         twin = rows.get(profile="subset")
@@ -2174,15 +2188,16 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert block["sprite"][0]["id"] == TRANSPORT_BASEMAP_SPRITE_ID
         assert block["sprite"][0]["id"] != "wd-transport"
         # namespaced layer ids — the always-replace contract prefix. The
-        # selection plate comes FIRST: it sits below the icon, which
-        # always draws and paints over it.
+        # selection plate comes FIRST: it sits below its icon twin and
+        # the icon, which always draws and paints over it.
         ids = [layer["id"] for layer in block["layers"]]
         assert ids == [
             "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
             "wd-basemap-transit-stations-label",
         ]
-        plate, icon, label = block["layers"]
+        plate, _twin, icon, label = block["layers"]
         # SELECTION PLATE (owner 2026-11-27): a selected passive station
         # gets the same ring a selected overlay station gets. The overlay
         # plate's own contract and its exact paint — white circle,
@@ -2318,6 +2333,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
         assert [layer["id"] for layer in poi["layers"]] == [
             "wd-basemap-restaurant-selected",
+            "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-icons",
             "wd-basemap-restaurant-labels",
         ]
@@ -2484,6 +2500,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert ids == [
             "background",
             "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
             "wd-basemap-transit-stations-label",
             "road_path_oneway_symbol",
@@ -2512,7 +2529,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         ids = [layer["id"] for layer in out["layers"]]
         # the whole block, plate first, starts at the label band
         assert ids.index("wd-basemap-transit-stations-selected") == 1
-        assert ids.index("wd-basemap-transit-stations") == 2
+        assert ids.index("wd-basemap-transit-stations") == 3
 
     def test_compose_falls_back_below_the_keeper_band(self) -> None:
         """Presence rows carry no slot: the block lands directly BELOW
@@ -2565,6 +2582,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "road_minor_label",
             "water_area_label_rank_5",
             "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
             "wd-basemap-transit-stations-label",
             "place_peak_label_rank_3",
@@ -2595,7 +2613,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             ]
 
         layers = accommodations_presence_style()["layers"]
-        plate, presence_icon = layers[0], layers[1]
+        plate, _twin, presence_icon = layers[0], layers[1], layers[2]
         assert plate["id"] == "wd-basemap-accommodations-selected"
         # its selection plate: the accommodations overlay plate's contract
         # — category ring from feature-state color with the fixed
@@ -2659,21 +2677,24 @@ class TransportBasemapBlockTests(SimpleTestCase):
 
 
 #: The presence stack directly below the keeper-label band of the wodore
-#: vector basemaps: five blocks in slug order, three layers each (the
-#: selection plate sits below its icon; the labels claim their space).
+#: vector basemaps: five blocks in slug order, four layers each (the
+#: selection plate, its icon twin, the icon the plate sits below; the
+#: labels claim their space).
 #: The three POI families (restaurant, health_and_emergency,
 #: outdoor_services — openspec map-style-templates PR C) are template-bound
 #: rows composed like the hand-authored two.
 PRESENCE_STACK: list[str] = [
     "wd-basemap-accommodations-selected",
+    "wd-basemap-accommodations-selected-icon",
     "wd-basemap-accommodations-icons",
     "wd-basemap-accommodations-labels",
     *[
         f"wd-basemap-{family}-{suffix}"
         for family in ("health_and_emergency", "outdoor_services", "restaurant")
-        for suffix in ("selected", "icons", "labels")
+        for suffix in ("selected", "selected-icon", "icons", "labels")
     ],
     "wd-basemap-transit-stations-selected",
+    "wd-basemap-transit-stations-selected-icon",
     "wd-basemap-transit-stations",
     "wd-basemap-transit-stations-label",
 ]
@@ -2707,7 +2728,8 @@ class TestTransportBasemapServing:
         # every block lands at the band in slug order — accommodations,
         # the three template-bound POI families, transport — no longer
         # interleaved by the old first-text-layer fallback. Each block:
-        # selection plate, icon(s), name (the plate sits below its icon).
+        # selection plate, icon twin, icon(s), name (the plate sits
+        # below its icon).
         assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
         # a street name is BELOW the block: it yields to a station icon
         assert ids.index("road_minor_label") < keeper - len(PRESENCE_STACK)

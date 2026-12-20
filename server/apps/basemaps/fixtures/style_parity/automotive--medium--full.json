@@ -584,6 +584,14 @@
       "wd-automotive-selected",
       "wd-automotive-selected-icon",
       "wd-automotive"
+    ],
+    "wd:selected_twins": [
+      {
+        "plate": "wd-automotive-selected",
+        "twin": "wd-automotive-selected-icon",
+        "icons": "wd-automotive",
+        "id": "slug"
+      }
     ]
   }
 }
