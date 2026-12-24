@@ -909,6 +909,8 @@ class TestPresenceTemplate:
             "step",
             ["zoom"],
             0,
+            16,
+            ["case", lib.MATCHES_NOTHING, 11, 0],
             17,
             ["case", [">=", ["get", "importance"], 60], 11, 0],
             18,
@@ -941,7 +943,10 @@ class TestPresenceTemplate:
         """The row's ``min_zoom`` is the primary band's floor; the minor
         band's floor and both label zooms are bindings."""
         block = _bound_presence(
-            "health_and_emergency", label_min_zoom=13, minor_min_zoom=14
+            "health_and_emergency",
+            label_min_zoom=13,
+            primary_label_early_zoom=12,
+            minor_min_zoom=14,
         )
         # the layers carry the floor: a source floor above the source's
         # maxzoom would be a spec violation (styl E013)
@@ -954,7 +959,7 @@ class TestPresenceTemplate:
             14,
             14,
         ]
-        assert block["layers"][2]["layout"]["text-size"][3] == 13
+        assert block["layers"][2]["layout"]["text-size"][5] == 13
         low = binding.bind_style(
             lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, FULL)],
             binding.effective_values(
@@ -1031,6 +1036,18 @@ class TestPresenceTemplate:
                 "tile_extra_params": lib.POI_BINDINGS[family]["tile_extra_params"],
                 "label_min_zoom": spec.primary.label_min_zoom,
                 "label_later_zoom": max(17, spec.primary.label_min_zoom + 1),
+                "primary_label_early_zoom": spec.primary.early_label_zoom(),
+                "primary_label_early_filter": spec.primary.early_label_filter(),
+                "minor_label_early_zoom": (
+                    spec.minor.early_label_zoom()
+                    if spec.minor is not None
+                    else lib.NEVER_ZOOM - 2
+                ),
+                "minor_label_early_filter": (
+                    spec.minor.early_label_filter()
+                    if spec.minor is not None
+                    else list(lib.MATCHES_NOTHING)
+                ),
                 "primary_label_min_importance": spec.primary.label_min_importance,
                 "minor_label_min_importance": (
                     spec.minor.label_min_importance if spec.minor is not None else 0

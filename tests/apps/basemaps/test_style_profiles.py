@@ -2211,6 +2211,9 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the icon, which always draws and paints over it.
         ids = [layer["id"] for layer in block["layers"]]
         assert ids == [
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
@@ -2218,7 +2221,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "wd-basemap-transit-stops-selected-icon",
             "wd-basemap-transit-stops",
         ]
-        plate, _twin, icon, *_stops = block["layers"]
+        _other_plate, _other_twin, _other, plate, _twin, icon, *_stops = block["layers"]
         # SELECTION PLATE (owner 2026-11-27): a selected passive station
         # gets the same ring a selected overlay station gets. The overlay
         # plate's own contract and its exact paint — white circle,
@@ -2250,8 +2253,13 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the least important station yields, the name drops before the
         # icon (``text-optional``), neither evicts the labels above it
         layout = icon["layout"]
-        assert not layout.get("icon-allow-overlap", False)
+        # …but the RAIL/METRO layer (this one) always draws and claims its
+        # box (advisor 2026-12-24: Bern HB lost its box to the "Bern"
+        # label at z13); the other modes' layer yields
+        assert layout["icon-allow-overlap"] is True
         assert not layout.get("icon-ignore-placement", False)
+        other_layout = block["layers"][2]["layout"]
+        assert not other_layout.get("icon-allow-overlap", False)
         assert layout["text-optional"] is True
         assert "text-field" in layout  # icon + name in ONE symbol layer
         # rail/metro sort ahead of tram, then everything else
@@ -2510,6 +2518,9 @@ class TransportBasemapBlockTests(SimpleTestCase):
             # the low tier of a basemap without any label layer: still
             # below the high tier (it loses the collisions)
             "wd-basemap-transit-stops",
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
@@ -2540,8 +2551,10 @@ class TransportBasemapBlockTests(SimpleTestCase):
         out = compose_basemap_style(doc, [transport_presence_style()])
         ids = [layer["id"] for layer in out["layers"]]
         # the whole block, plate first, starts at the label band
-        assert ids.index("wd-basemap-transit-stations-selected") == 1
-        assert ids.index("wd-basemap-transit-stations") == 3
+        assert ids.index("wd-basemap-transit-stations-other-selected") == 1
+        assert ids.index("wd-basemap-transit-stations-other") == 3
+        assert ids.index("wd-basemap-transit-stations-selected") == 4
+        assert ids.index("wd-basemap-transit-stations") == 6
 
     def test_compose_falls_back_below_the_keeper_band(self) -> None:
         """Presence rows carry no slot: the block lands directly BELOW
@@ -2595,6 +2608,9 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "wd-basemap-transit-stops",
             "road_minor_label",
             "water_area_label_rank_5",
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
@@ -2737,6 +2753,11 @@ PRESENCE_STACK: list[str] = [
     "wd-basemap-health_and_emergency-icons",
     "wd-basemap-health_and_emergency-minor-selected",
     "wd-basemap-health_and_emergency-minor-selected-icon",
+    # rail/metro stations last of all (they win every collision), the
+    # other modes right under them
+    "wd-basemap-transit-stations-other-selected",
+    "wd-basemap-transit-stations-other-selected-icon",
+    "wd-basemap-transit-stations-other",
     "wd-basemap-transit-stations-selected",
     "wd-basemap-transit-stations-selected-icon",
     "wd-basemap-transit-stations",
@@ -2793,9 +2814,9 @@ class TestTransportBasemapServing:
         assert ids.index("road_minor_label") < keeper - len(PRESENCE_STACK)
         icon = layers[keeper - 3]
         assert icon["id"] == "wd-basemap-transit-stations"
-        # collision-aware: the station yields to a more important one and
-        # never evicts a label above it
-        assert not icon["layout"].get("icon-allow-overlap", False)
+        # rail/metro always draw (they win every collision, Bern HB at z13)
+        # yet still claim their box: the other modes yield to them
+        assert icon["layout"]["icon-allow-overlap"] is True
         assert not icon["layout"].get("icon-ignore-placement", False)
 
     def test_presence_rows_are_seeded_without_a_slot(self) -> None:

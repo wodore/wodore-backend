@@ -128,6 +128,11 @@ EXPECTED_TWINS: dict[str, tuple[str, str, str]] = {
         "wd-basemap-transit-stations",
         "onestop_id",
     ),
+    "wd-basemap-transit-stations-other-selected-icon": (
+        "wd-basemap-transit-stations-other-selected",
+        "wd-basemap-transit-stations-other",
+        "onestop_id",
+    ),
 }
 
 #: Selection plates deliberately WITHOUT an icon twin. Empty: every plate
@@ -437,7 +442,7 @@ def test_the_seed_defines_exactly_these_twins() -> None:
             found[entry["twin"]] = (entry["plate"], entry["icons"], entry["id"])
     assert found == EXPECTED_TWINS
     assert len(EXPECTED_TWINS) == (
-        1 + 1 + len(AMENITY) + 2 + 1 + 2 * len(PRESENCE_FAMILIES) + 2
+        1 + 1 + len(AMENITY) + 2 + 1 + 2 * len(PRESENCE_FAMILIES) + 3
     )
     # the manifest is the finished layer list read back: every inline
     # document derives it from its own (annotated) twins ...
@@ -489,6 +494,7 @@ def test_each_document_lists_its_own_twins() -> None:
             "transport-stops-selected-detail-icon",
         ],
         "transport-stops-presence": [
+            "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stops-selected-icon",
         ],
@@ -653,7 +659,7 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
         assert block["metadata"] == {KEY: [_entry(t) for t in twin_ids]}, slug
         assert "slot" not in block, slug
     # the twin's icon is never a label layer (the names ride the icons)
-    (transport_plate, transport_twin, transport_icons, *_stops) = blocks[
+    (*_other, transport_plate, transport_twin, transport_icons, _s1, _s2, _s3) = blocks[
         "transport-stops-presence"
     ]["layers"]
     assert transport_icons["id"] == "wd-basemap-transit-stations"
@@ -957,6 +963,7 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
             "wd-basemap-accommodations-selected-icon",
             "wd-basemap-health_and_emergency-selected-icon",
             "wd-basemap-health_and_emergency-minor-selected-icon",
+            "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stops-selected-icon",
         ], basemap

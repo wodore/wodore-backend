@@ -113,7 +113,14 @@ class TestPresenceSpecs:
         # health: facilities above the street labels from z13, practices
         # and pharmacies below them from z15 — the same importance bands
         assert health.primary.placement == lib.PLACEMENT_KEEPER_BAND
-        assert (health.primary.min_zoom, health.primary.label_min_zoom) == (13, 15)
+        # hospitals and clinics are named from z15, police, fire stations and
+        # mountain rescue from z17 (owner list)
+        assert (health.primary.min_zoom, health.primary.label_min_zoom) == (13, 17)
+        assert health.primary.label_early_zoom == 15
+        assert health.primary.label_early_kinds == (
+            "health_and_emergency.hospital",
+            "health_and_emergency.clinic",
+        )
         assert health.primary.gate == ((13, 65), (15, 60), (16, 45), (17, 0))
         assert health.minor is not None and health.minor.placement == (
             lib.PLACEMENT_STREET_LABELS
@@ -129,7 +136,8 @@ class TestPresenceSpecs:
         assert health.minor.exclude_kinds == health.primary.kinds
         # outdoor: everything but the bike docks from z14 (above), the
         # docks from z16 (below, unnamed)
-        assert (outdoor.primary.min_zoom, outdoor.primary.label_min_zoom) == (14, 16)
+        # no presence names (z18 at the earliest)
+        assert (outdoor.primary.min_zoom, outdoor.primary.label_min_zoom) == (14, 18)
         assert outdoor.primary.gate == ((14, 75), (15, 70), (16, 0))
         assert outdoor.primary.exclude_kinds == (lib.BIKE_RENTAL_KIND,)
         assert outdoor.minor is not None
@@ -257,11 +265,17 @@ class TestCollision:
         for document in documents:
             for layer_id, icons in _icons(document).items():
                 layout = icons["layout"]
-                assert "icon-allow-overlap" not in layout, layer_id
                 assert "icon-ignore-placement" not in layout, layer_id
                 assert "icon-overlap" not in layout, layer_id
-                assert layout["icon-padding"] == lib._PRESENCE_ICON_PADDING, layer_id
                 assert layout["symbol-sort-key"], layer_id
+                if layer_id == "wd-basemap-transit-stations":
+                    # rail/metro always draw (Bern HB at z13) yet claim
+                    # their box: the other modes yield to them
+                    assert layout["icon-allow-overlap"] is True
+                    assert layout["icon-padding"] == 3
+                    continue
+                assert "icon-allow-overlap" not in layout, layer_id
+                assert layout["icon-padding"] == lib._PRESENCE_ICON_PADDING, layer_id
 
     def test_sort_key_negates_importance_and_names_win_ties(self) -> None:
         assert lib._poi_sort_key() == [
@@ -341,51 +355,45 @@ class TestCollision:
                 assert "text-field" not in twin["layout"], twin["id"]
 
 
-def _transit_px(expression: list[Any], rail: bool, zoom: int) -> float:
-    """The glyph px a station ``icon-size`` interpolate draws for the
-    ``rail`` (or other) class at ``zoom`` — stop values are
-    ``["case", cond, rail value, other value]``."""
-    stops = [
-        (expression[i], expression[i + 1][2 if rail else 3])
-        for i in range(3, len(expression), 2)
-    ]
-    return _css_px(stops, zoom)
-
-
 class TestTransitSizes:
     """Owner 2026-12-24 (phone preview): "presence transport icons are too
-    small" — stations 13 → 15 px (rail/metro) / 12 → 14 px (the rest)."""
+    small" — rail/metro 13 → 15 px, the other station modes 12 → 14 px."""
 
     def _layers(self) -> dict[str, dict[str, Any]]:
         return {
             layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
         }
 
-    def test_station_glyphs_by_class(self) -> None:
-        size = self._layers()["wd-basemap-transit-stations"]["layout"]["icon-size"]
-        assert [_transit_px(size, True, z) for z in (12, 15, 16, 19)] == [
-            13.0,
-            15.0,
-            15.0,
-            15.0,
-        ]
-        assert [_transit_px(size, False, z) for z in (12, 16, 19)] == [12.0, 14.0, 14.0]
-        assert _transit_px(size, False, 14) == 13.0
-
-    def test_twin_and_plate_follow_the_icon(self) -> None:
+    def test_station_glyphs_by_layer(self) -> None:
         layers = self._layers()
-        icon = layers["wd-basemap-transit-stations"]
-        twin = layers["wd-basemap-transit-stations-selected-icon"]
-        assert twin["layout"]["icon-size"] == icon["layout"]["icon-size"]
-        radius = layers["wd-basemap-transit-stations-selected"]["paint"][
-            "circle-radius"
-        ]
-        # half the glyph + 3 px, per class
-        assert [radius[i + 1][2] for i in range(3, len(radius), 2)] == [9.5, 10.5, 10.5]
-        assert [radius[i + 1][3] for i in range(3, len(radius), 2)] == [9.0, 9.75, 10.0]
+        main = lib._TRANSIT_MAIN_ICON_SIZE_STOPS
+        other = lib._TRANSIT_OTHER_ICON_SIZE_STOPS
+        assert layers["wd-basemap-transit-stations"]["layout"][
+            "icon-size"
+        ] == lib._size_ladder(main)
+        assert layers["wd-basemap-transit-stations-other"]["layout"][
+            "icon-size"
+        ] == lib._size_ladder(other)
+        assert [_css_px(main, z) for z in (12, 15, 16, 19)] == [13.0, 15.0, 15.0, 15.0]
+        assert [_css_px(other, z) for z in (12, 14, 16, 19)] == [12.0, 13.0, 14.0, 14.0]
+
+    def test_twins_and_plates_follow_their_icons(self) -> None:
+        layers = self._layers()
+        for stem, stops in (
+            ("wd-basemap-transit-stations", lib._TRANSIT_MAIN_ICON_SIZE_STOPS),
+            ("wd-basemap-transit-stations-other", lib._TRANSIT_OTHER_ICON_SIZE_STOPS),
+        ):
+            twin = layers[f"{stem}-selected-icon"]
+            assert twin["layout"]["icon-size"] == layers[stem]["layout"]["icon-size"]
+            radius = layers[f"{stem}-selected"]["paint"]["circle-radius"]
+            # half the glyph + 3 px
+            assert tuple(radius[3:]) == lib._glyph_plate_radius(stops)
 
     def test_bus_stops_keep_the_family_ladder(self) -> None:
         layers = self._layers()
+        assert layers["wd-basemap-transit-stops"]["layout"][
+            "icon-size"
+        ] == lib._size_ladder(lib._PRESENCE_ICON_SIZE_STOPS)
         assert layers["wd-basemap-transit-stops-selected"]["paint"][
             "circle-radius"
         ] == ["interpolate", ["linear"], ["zoom"], *lib._presence_plate_radius()]
@@ -492,18 +500,18 @@ class TestLabels:
                 "step",
                 ["zoom"],
                 0,
+                spec.primary.early_label_zoom(),
+                ["case", spec.primary.early_label_filter(), 11, 0],
                 spec.primary.label_min_zoom,
                 sized(11),
                 max(17, spec.primary.label_min_zoom + 1),
                 sized(12),
             ]
             # the family's hue on a halo in the basemap background color
-            assert icons["paint"]["text-color"] == [
-                "coalesce",
-                ["get", "parent_color"],
-                ["get", "color"],
-                "#5a6472",
-            ]
+            # label color = the icon's color (the kind's own first)
+            assert icons["paint"]["text-color"] == lib._POI_TEXT_COLOR
+            assert icons["paint"]["text-color"][:2] == ["coalesce", ["get", "color"]]
+            assert icons["paint"]["icon-color"][:2] == ["coalesce", ["get", "color"]]
             assert icons["paint"]["text-halo-width"] == 1.5
             assert icons["paint"]["text-halo-color"] == "#f2f7f4"
 
@@ -517,29 +525,17 @@ class TestLabels:
         assert values["minor_label_min_zoom"] < values["minor_label_later_zoom"]
 
     def test_transit_names_rail_first(self) -> None:
-        stations = _icons(lib.transport_presence_style())["wd-basemap-transit-stations"]
-        layout = stations["layout"]
-        rail = [
-            "any",
-            *lib._route_type_conditions(2, subset=True),
-            *lib._route_type_conditions(1, subset=True),
-        ]
-        assert layout["text-size"] == [
-            "step",
-            ["zoom"],
-            0,
-            13,
-            ["case", rail, 12, 0],
-            16,
-            ["case", rail, 13, 11],
-            17,
-            12,
-        ]
-        assert layout["text-font"][2] == [
+        layers = _icons(lib.transport_presence_style())
+        rail = layers["wd-basemap-transit-stations"]["layout"]
+        assert rail["text-size"] == ["step", ["zoom"], 0, 13, 12, 16, 13]
+        assert rail["text-font"] == [
             "literal",
             ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
         ]
-        assert layout["text-field"] == ["coalesce", ["get", "stop_name"], ""]
+        other = layers["wd-basemap-transit-stations-other"]["layout"]
+        assert other["text-size"] == ["step", ["zoom"], 0, 16, 11, 17, 12]
+        for layout in (rail, other):
+            assert layout["text-field"] == ["coalesce", ["get", "stop_name"], ""]
 
 
 class TestTransitBands:
@@ -573,6 +569,12 @@ class TestTransitBands:
         assert "wd-basemap-transit-stations-selected-icon" in layers
         assert "wd-basemap-transit-stations-label" not in layers
         assert document["metadata"]["wd:selected_twins"] == [
+            {
+                "plate": "wd-basemap-transit-stations-other-selected",
+                "twin": "wd-basemap-transit-stations-other-selected-icon",
+                "icons": "wd-basemap-transit-stations-other",
+                "id": "onestop_id",
+            },
             {
                 "plate": "wd-basemap-transit-stations-selected",
                 "twin": "wd-basemap-transit-stations-selected-icon",
@@ -815,14 +817,16 @@ class TestAccommodationsPresence:
         assert "icon-allow-overlap" not in icons["layout"]
         assert "icon-ignore-placement" not in icons["layout"]
         assert icons["layout"]["icon-padding"] == lib._PRESENCE_ICON_PADDING
+        # the composite form of every other family (the camera-only step
+        # drew no names at z16)
         assert icons["layout"]["text-size"] == [
             "step",
             ["zoom"],
             0,
             lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM,
-            11,
+            ["case", [">=", ["get", "importance"], 0], 11, 0],
             17,
-            12,
+            ["case", [">=", ["get", "importance"], 0], 12, 0],
         ]
         assert [layer["id"] for layer in document["layers"]] == [
             "wd-basemap-accommodations-selected",
