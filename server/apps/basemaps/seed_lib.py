@@ -378,10 +378,10 @@ def matches_nothing(id_property: str) -> list[Any]:
     so the twin lays out nothing until the frontend replaces the filter
     with the selected place's id on click (and restores this one on
     deselect — the frontend's ``twinHiddenFilter``). Known gap, kept for
-    parity with the existing twins: the geoplaces tiles' anonymous
-    server-side CLUSTER features carry ``slug: ''`` below a family's raw
-    floor, so an OVERLAY twin redraws clusters there too; the presence
-    twins sit above the raw floor."""
+    parity with the frontend: the geoplaces tiles' anonymous server-side
+    CLUSTER features carry ``slug: ''`` below a family's raw floor, so
+    this filter lets them through — :func:`_selected_icon_twin` paints a
+    twin with an empty id transparent, so they never show."""
     return ["==", ["get", id_property], ""]
 
 
@@ -408,7 +408,9 @@ def _selected_icon_twin(
     plate's zoom range: a plate is cut for exactly its icon band, and the
     twin draws where its plate draws (no key where that is the source's
     own floor — the plate carries none there either). The filter matches
-    nothing on ``id_property`` (:func:`matches_nothing`).
+    nothing on ``id_property`` (:func:`matches_nothing`) — and a feature
+    with an empty id that slips through it (anonymous clusters) paints
+    transparent.
 
     The layer documents itself in a ``//`` comment (:data:`TWIN_ANNOTATION_KEY`):
     the manifest is derived from the finished layer list
@@ -443,6 +445,14 @@ def _selected_icon_twin(
         "icon-halo-color": _HALO_DEFAULT_COLOR,
         "icon-halo-width": deepcopy(paint["icon-halo-width"]),
         "icon-halo-blur": 0,
+        # A twin with an EMPTY id is at rest (the filter above, and the
+        # one the frontend restores on deselect): transparent, whatever
+        # the filter lets through — the geoplaces tiles' anonymous
+        # single-place clusters below a family's raw floor carry
+        # ``slug: ''`` and would otherwise light up every twin as an
+        # always-drawn icon (the 2026-12-24 restaurant-overlay carpet at
+        # z12–13). Named on click (a real id), the twin is opaque.
+        "icon-opacity": ["case", ["==", ["get", id_property], ""], 0, 1],
     }
     return twin
 
@@ -964,37 +974,105 @@ _ACCOMMODATION_COUNT_FILTER = ["==", ["get", "count"], 1]
 _ACCOMMODATION_CLUSTER_FILTER = [">", ["get", "count"], 1]
 
 
-#: Absolute zoom ladders shared with the accommodations overlay — a
-#: marker is the same size at the same zoom whatever the overlay's
-#: floor (MapLibre clamps below the first stop). Scaled down 2026-12-07
-#: (owner): the 48px art at ~0.3-0.5 — ~15px at z11, ~19px at z13, ~23px
-#: at z16 — instead of 26-48px, with the halo ladder below tracking it.
-_AMENITY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
-    (7, 0.12),
-    (9, 0.22),
-    (11, 0.32),
-    (13, 0.4),
-    (16, 0.48),
-    (20, 0.56),
-]
+# ── POI icon sizes in CSS pixels (owner 2026-12-24: "icons smaller") ──
+#
+# Every POI ladder below is authored in the CSS pixels the drawn GLYPH
+# should measure and converted to ``icon-size`` here. The SDF sheets the
+# packs serve (staging/production, measured 2026-12-24) lay their 48 px
+# art in a 60 px cell and the drawn glyph is 44–52 px — 46 on average —
+# so ``icon-size`` 0.26 draws a 12 px glyph inside a ~16 px collision
+# box. (Lane databases seeded from older exports still carry the
+# 54 px placeholder pins; they draw the same box, a slightly larger
+# glyph.) One swap point for the owner's taste variants:
+#: :data:`ICON_SIZE_VARIANT`.
+POI_SPRITE_GLYPH_PX: float = 46.0
+
+#: ``"default"`` — the owner's sizes (presence 10 → 11 → 12 px, overlay raw
+#: icons 20 → 24 → 26 px); ``"large"`` — the UX advisor's presence variant
+#: (12 → 13 → 14 px, same overlay), captured once for comparison;
+#: ``"compact"`` — the owner's fallback when the overlay plate makes the
+#: raw icons read heavier than the presence (overlay 18 → 22 px). One edit,
+#: every ladder follows; the constants are the documented numbers.
+ICON_SIZE_VARIANT: str = "default"
+
+#: Presence glyph: 10 px at the family's first zoom → 11 px at z16 → 12 px
+#: at z17+ (owner 2026-12-24: "icons smaller"; today's presence drew
+#: 0.30→0.38 = 14–17 px; the advisor's 12→14 px is the ``large`` variant).
+_PRESENCE_ICON_CSS: dict[str, tuple[tuple[int, float], ...]] = {
+    "default": ((12, 10), (16, 11), (17, 12)),
+    "large": ((12, 12), (16, 13), (17, 14)),
+    "compact": ((12, 10), (16, 11), (17, 12)),
+}
+
+_OVERLAY_ICON_DEFAULT: tuple[tuple[int, float], ...] = (
+    (7, 8),
+    (9, 11),
+    (11, 14),
+    (13, 17),
+    (14, 20),
+    (15, 24),
+    (17, 26),
+    (20, 28),
+)
+
+#: Overlay raw glyph: 20 px at the raw floor → 24 px at z15 → 26 px at
+#: z17+ (plated, interactive — a tap target); the cluster band below the
+#: raw floor rides the same ladder (8 / 11 / 14 / 17 px at z7 / 9 / 11 /
+#: 13). Today's ten POI overlays drew 0.12→0.56 (5.5→26 px, 18–22 px at
+#: z13–16); the accommodations overlay rode 0.75→1.25 (34→57 px).
+_OVERLAY_ICON_CSS: dict[str, tuple[tuple[int, float], ...]] = {
+    "default": _OVERLAY_ICON_DEFAULT,
+    "large": _OVERLAY_ICON_DEFAULT,
+    "compact": (
+        (7, 7),
+        (9, 10),
+        (11, 12.5),
+        (13, 15),
+        (14, 18),
+        (15, 21),
+        (17, 22),
+        (20, 24),
+    ),
+}
+
+
+def _icon_size(css_px: float) -> float:
+    """``icon-size`` that draws a ``css_px`` glyph (:data:`POI_SPRITE_GLYPH_PX`)."""
+    return round(css_px / POI_SPRITE_GLYPH_PX, 3)
+
+
+def _css_ladder(css: tuple[tuple[int, float], ...]) -> list[tuple[int, float]]:
+    return [(zoom, _icon_size(px)) for zoom, px in css]
+
+
+#: Absolute zoom ladders shared by every POI overlay — a marker is the
+#: same size at the same zoom whatever the overlay's floor (MapLibre
+#: clamps below the first stop). The clusters layer, the raw layer and
+#: its selected-icon twin all ride this one ladder.
+_AMENITY_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
+    _OVERLAY_ICON_CSS[ICON_SIZE_VARIANT]
+)
 
 #: The accommodations overlay's INDIVIDUAL icons (``wd-accommodations``)
-#: ride their own, larger ladder — owner-tuned, unchanged since the
-#: overlay's first release (#479) — and so does their selected-icon
-#: twin: it is a redraw of that very icon on its selection plate, and
-#: the plate's ``circle-radius`` (5.4 / 10 / 16 / 21 / 27 / 33) is cut as
-#: 24 × these stops + 3 px. Sized with the cluster ladder above instead
-#: (as the twin was from #492 to 2026-12-18), it drew a SMALLER copy of
-#: the icon nested inside the selected one (z13: 0.4 against 0.75).
-#: Clusters keep the cluster ladder; these sizes are the owner's —
-#: never change the twin on its own.
-_ACCOMMODATIONS_ICON_SIZE_STOPS: list[tuple[int, float]] = [
-    (7, 0.1),
-    (9, 0.3),
-    (11, 0.55),
-    (13, 0.75),
-    (16, 1.0),
-    (20, 1.25),
+#: and their selected-icon twin ride the shared overlay ladder since
+#: 2026-12-24 (owner: "review the actual overlay styles — size and
+#: when"; the 2026-11-23 owner-tuned 0.1→1.25 drew 5→57 px). The twin is a
+#: redraw of that very icon on its selection plate — never change the
+#: twin on its own (:func:`_selected_icon_twin` derives it).
+_ACCOMMODATIONS_ICON_SIZE_STOPS: list[tuple[int, float]] = _AMENITY_ICON_SIZE_STOPS
+
+#: The PASSIVE presence glyph ladder (:data:`_PRESENCE_ICON_CSS`).
+_PRESENCE_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
+    _PRESENCE_ICON_CSS[ICON_SIZE_VARIANT]
+)
+
+#: The interactive overlays' raw-icon glyph ladder (the POI and
+#: accommodations overlays take :data:`_AMENITY_ICON_SIZE_STOPS`, which
+#: carries the same stops in front of the raw floor for their clusters;
+#: the transport overlay's icon bands take this one — nothing of theirs
+#: draws below z13).
+_OVERLAY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
+    stop for stop in _AMENITY_ICON_SIZE_STOPS if stop[0] >= 14
 ]
 
 #: Cluster nodes render the SAME per-kind icon as individuals, NO
@@ -1147,9 +1225,186 @@ _AMENITY_HALO_STOPS: list[tuple[int, float]] = [
 ]
 _AMENITY_TEXT_SIZE_STOPS: list[tuple[int, float]] = [
     (11, 10),
-    (14, 12.5),
-    (17, 14),
+    (14, 11.5),
+    (17, 13),
 ]
+
+#: Collision breathing room of the PASSIVE presence icons (``icon-padding``
+#: is a zoom expression): the main lever against the icon carpet — a
+#: 12 px glyph at z14 claims a 28 px box (advisor 2026-12-24: 8 px at
+#: z14, 6 at z15, 4 at z16, 2 at z17+; the early transit/hospital icons
+#: take the z14 value).
+_PRESENCE_ICON_PADDING: list[Any] = [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    12,
+    8,
+    14,
+    8,
+    15,
+    6,
+    16,
+    4,
+    17,
+    2,
+]
+
+#: The interactive overlays' raw icons are bigger and fewer by choice —
+#: a tighter padding keeps them visibly denser than the presence.
+_OVERLAY_ICON_PADDING: list[Any] = [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    12,
+    4,
+    17,
+    2,
+]
+
+
+def _poi_sort_key() -> list[Any]:
+    """Ascending sort (MapLibre places the lowest key first, and the first
+        placed symbol wins a collision): ``-(importance × 10 + 5 when the
+        place has a name)`` — importance first, named places win the ties
+    #: inside one kind (importance is quantized per kind, so this is the
+    #: only within-kind order there is; a cluster feature carries its
+    #: members' maximum importance)."""
+    return [
+        "-",
+        0,
+        [
+            "+",
+            ["*", 10, ["get", "importance"]],
+            [
+                "case",
+                [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+                5,
+                0,
+            ],
+        ],
+    ]
+
+
+def _plate_radius(stops: list[tuple[int, float]]) -> list[Any]:
+    """``circle-radius`` ladder hugging an icon ladder: half the drawn
+    glyph + 3 px, scaled by the count scale so a selected cluster plates
+    correctly (count 1 → the identity). The overlay plates were cut as
+    24 × icon-size + 3 for the pre-2026-12-24 ladders."""
+    flat: list[Any] = []
+    for zoom, size in stops:
+        flat.extend(
+            (
+                zoom,
+                [
+                    "*",
+                    round(size * POI_SPRITE_GLYPH_PX / 2 + 3, 2),
+                    _CLUSTER_COUNT_SCALE,
+                ],
+            )
+        )
+    return ["interpolate", ["linear"], ["zoom"], *flat]
+
+
+def _glyph_plate_radius(stops: list[tuple[int, float]]) -> tuple[float, ...]:
+    """``_presence_plate`` radius stops (a flat tuple): half the drawn
+    glyph + 3 px at the icon ladder's zooms."""
+    flat: list[float] = []
+    for zoom, size in stops:
+        flat.extend((zoom, round(size * POI_SPRITE_GLYPH_PX / 2 + 3, 2)))
+    return tuple(flat)
+
+
+def _presence_plate_radius() -> tuple[float, ...]:
+    """The presence plates' radius stops: :func:`_glyph_plate_radius` of
+    the presence ladder."""
+    return _glyph_plate_radius(_PRESENCE_ICON_SIZE_STOPS)
+
+
+#: The POI label grammar (advisor 2026-12-24): upright, family-hued text
+#: next to its icon. ``text-variable-anchor`` + ``text-radial-offset``
+#: (0.8 em — 0.6 touched the icon edge) lets a name try four sides of
+#: its icon; ``text-optional`` (the layer carries the icon too) drops a
+#: name that would collide and never the icon; 8 em × 1.1 line height
+#: wraps long names to two lines. The label zoom rides the layer's
+#: ``text-size`` step (0 below it).
+_POI_TEXT_FONT: list[str] = ["Barlow Semi Condensed Regular", "Noto Sans Regular"]
+_POI_TEXT_HALO_COLOR = "#f2f7f4"
+
+
+def _poi_text_layout(
+    text_size: list[Any], font: list[Any] | None = None
+) -> dict[str, Any]:
+    return {
+        "text-field": ["coalesce", ["get", "name"], ""],
+        "text-font": deepcopy(font if font is not None else _POI_TEXT_FONT),
+        "text-size": text_size,
+        "text-variable-anchor": ["right", "left", "top", "bottom"],
+        "text-radial-offset": 0.8,
+        "text-justify": "auto",
+        "text-optional": True,
+        "text-padding": 2,
+        "text-max-width": 8,
+        "text-line-height": 1.1,
+    }
+
+
+def _poi_text_paint(color: list[Any]) -> dict[str, Any]:
+    """Label paint: the family's own (darkened, ≥ 4.5:1 on the pale
+    basemap) hue — the tiles' ``parent_color`` falls back to the place's
+    ``color`` — on a 1.5 px halo in the basemap background color."""
+    return {
+        "text-color": color,
+        "text-halo-color": _POI_TEXT_HALO_COLOR,
+        "text-halo-width": 1.5,
+        "text-halo-blur": 0,
+    }
+
+
+def _poi_label_text_size(
+    label_zoom: int | str,
+    early: tuple[int | str, list[Any]] | None = None,
+    min_importance: int | str | None = None,
+) -> list[Any]:
+    """``text-size`` of an icon+text layer: 0 until the names start,
+    11 px then, 12 px from z17. ``early`` names a subset (condition) that
+    is labelled from an earlier zoom (``(zoom, condition)``); one
+    ``step`` with data-dependent stop values — a second zoom-based step
+    in the same expression is rejected by the style spec.
+    ``min_importance`` (a number or a binding token) keeps the names of
+    the less important places off the map — their icons stay (importance
+    is quantized per kind: it separates kinds, not places within one)."""
+    later = _poi_label_later_zoom(label_zoom)
+
+    def sized(size: int) -> Any:
+        if min_importance is None:
+            return size
+        return [
+            "case",
+            [">=", ["get", "importance"], min_importance],
+            size,
+            0,
+        ]
+
+    step: list[Any] = ["step", ["zoom"], 0]
+    if early is not None:
+        step.extend((early[0], ["case", early[1], 11, 0]))
+    step.extend((label_zoom, sized(11), later, sized(12)))
+    return step
+
+
+def _poi_label_later_zoom(label_zoom: int | str) -> int | str:
+    """The zoom the POI names grow to 12 px: one zoom after a LATE label
+    floor (≥ z17), z17 otherwise — a binding token (the template) names
+    the binding that carries it."""
+    if isinstance(label_zoom, str):
+        # the template's token: ``{{layer.<band>_label_min_zoom}}`` ↔
+        # ``{{layer.<band>_label_later_zoom}}``
+        if not label_zoom.endswith("_min_zoom}}"):
+            msg = f"unexpected label-zoom token {label_zoom!r}"
+            raise ValueError(msg)
+        return label_zoom.removesuffix("_min_zoom}}") + "_later_zoom}}"
+    return max(17, label_zoom + 1)
 
 
 #: Tile query of the accommodations geoplaces source — ONE for the
@@ -1254,23 +1509,7 @@ def accommodations_style() -> dict[str, Any]:
                 16,
                 2.5,
             ],
-            "circle-radius": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                ["*", 5.4, _CLUSTER_COUNT_SCALE],
-                9,
-                ["*", 10, _CLUSTER_COUNT_SCALE],
-                11,
-                ["*", 16, _CLUSTER_COUNT_SCALE],
-                13,
-                ["*", 21, _CLUSTER_COUNT_SCALE],
-                16,
-                ["*", 27, _CLUSTER_COUNT_SCALE],
-                20,
-                ["*", 33, _CLUSTER_COUNT_SCALE],
-            ],
+            "circle-radius": _plate_radius(_ACCOMMODATIONS_ICON_SIZE_STOPS),
         },
     }
     icon: dict[str, Any] = {
@@ -1282,34 +1521,32 @@ def accommodations_style() -> dict[str, Any]:
         "minzoom": 5,
         "filter": _ACCOMMODATION_COUNT_FILTER,
         "layout": {
-            # Raw places only (count==1); names are '' server-side
-            # below z11 (max_label_zoom) so the text simply never
-            # renders there.
+            # Icon + name in ONE symbol: a name that would collide is
+            # dropped (text-optional), never the icon, and a name never
+            # appears without its icon (the orphan labels of a separate
+            # label layer — owner report 2026-12-24). Names are ''
+            # server-side below z11 (max_label_zoom) so nothing renders
+            # there.
             "text-field": ["get", "name"],
-            "text-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                11,
-                10,
-                14,
-                12.5,
-                17,
-                14,
-            ],
+            "text-size": _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
             "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
             "text-anchor": "bottom",
-            # Collision-aware declutter EXCEPT from z11
-            # (accommodations always visible — owner exemption).
-            # sort-key ASCENDING → importance negated.
+            "text-justify": "auto",
             "text-allow-overlap": False,
-            "symbol-sort-key": ["-", 0, ["get", "importance"]],
-            "text-overlap": "never",
             "text-optional": True,
             "text-variable-anchor": ["bottom", "top", "right", "left"],
-            "text-radial-offset": 0.6,
-            "icon-overlap": "always",  # icons never yield NOR claim — labels survive
-            "icon-ignore-placement": True,
+            "text-radial-offset": 0.8,
+            "text-padding": 2,
+            "text-max-width": 8,
+            "text-line-height": 1.1,
+            # COLLISION-AWARE since 2026-12-24 (owner: "it should not
+            # collide — hide by importance"; supersedes the 2026-11-23
+            # always-visible exemption): the icon yields to what was
+            # placed before it and claims its box for what comes after.
+            # sort-key ASCENDING → importance negated: the most important
+            # places win.
+            "symbol-sort-key": _poi_sort_key(),
+            "icon-padding": _OVERLAY_ICON_PADDING,
             "icon-image": icon_ladder,
             "icon-size": _scaled_size_ladder(
                 _ACCOMMODATIONS_ICON_SIZE_STOPS,
@@ -1342,15 +1579,6 @@ def accommodations_style() -> dict[str, Any]:
             "text-color": "#224E3B",
             "text-halo-width": 1.2,
             "text-halo-color": "rgba(242, 247, 244, 0.9)",
-            "text-translate": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                ["literal", [0, -5]],
-                20,
-                ["literal", [0, -24]],
-            ],
         },
     }
     layers: list[dict[str, Any]] = [
@@ -1373,14 +1601,13 @@ def accommodations_style() -> dict[str, Any]:
                     _AMENITY_ICON_SIZE_STOPS,
                     multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
                 ),
-                # Collision-aware declutter EXCEPT from z11: the
-                # accommodations overlay is the owner-exempted
-                # category (fully visible around z11/12 — always
-                # wins against other POIs). sort-key ASCENDING →
-                # importance negated.
-                "icon-overlap": "always",  # icons never yield NOR claim — labels survive
-                "icon-ignore-placement": True,
-                "symbol-sort-key": ["-", 0, ["get", "importance"]],
+                # Clusters ALWAYS draw (a cluster stands in for every
+                # member) but CLAIM their box since 2026-12-24: a passive
+                # presence icon or a minor basemap label placed after
+                # them gives way. sort-key ASCENDING → importance negated.
+                "icon-overlap": "always",
+                "icon-padding": 2,
+                "symbol-sort-key": _poi_sort_key(),
             },
             "paint": {
                 "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -1563,21 +1790,26 @@ ACCOMMODATIONS_STYLE_SUBSET: dict[str, Any] = _accommodations_style_subset()
 # ── Amenity overlay family (geoplaces per-subtree, importance bands) ─
 
 
-#: Everything the generic builder needs per subtree. The bands are
+#: Everything the generic builder needs per subtree. The bands were
 #: IMPORTANCE-scaled (live staging counts/averages, verified 2026-11-03):
+#: tier A (avg importance >= 50) — restaurant, health_and_emergency,
+#: outdoor_services: ``min_zoom`` 5; tier B (~30–50) — groceries, shopping,
+#: services, finance, tourism: ``min_zoom`` 9; tier C (< 30) — utilities,
+#: automotive: ``min_zoom`` 13.
 #:
-#:   tier A (avg importance >= 50) — restaurant (51.2, 23k),
-#:       health_and_emergency (54.7, 7k), outdoor_services (63.9, 4k):
-#:       min_zoom 5, cluster_max_zoom 7 — accommodation parity (clusters
-#:       z5–7, transition z8–9, individual z10+).
-#:   tier B (~30–50) — groceries (45.1), shopping (38.3), services (35.0),
-#:       finance (33.5), tourism (29.5, 45k places but low importance):
-#:       min_zoom 9, cluster_max_zoom 9 — bubbles at first appearance,
-#:       individual z12+.
-#:   tier C (< 30) — utilities (26.0: toilets, drinking water —
-#:       "only visible when zoomed in close"), automotive (14.2, 44k):
-#:       min_zoom 13, cluster_max_zoom 11 — hybrid at the floor (dense
-#:       pockets clustered, isolated points raw), individual z14+.
+#: WHEN the raw icons come (owner 2026-12-24: "presence POIs are too early
+#: … only show when zoomed in"): the overlay's raw icons start ONE zoom
+#: before the family's passive presence floor and ride the same importance
+#: bands shifted one zoom earlier; below ``raw_min_zoom`` the server-side
+#: clusters stand in (the tile URL clusters through ``raw_min_zoom`` − 1:
+#: ``cluster_max_zoom = raw_min_zoom − 3`` with the default two-zoom
+#: transition, ``importance_threshold`` 101 so nothing graduates raw inside
+#: it — and the raw layer never meets the clustered path's anonymous
+#: single-place clusters, whose ``slug`` is ``''`` and would light up the
+#: selected-icon twins). The gate separates KINDS (a hospital at 75 from a doctor at 48; a
+#: restaurant from a fast-food counter at ≤ 45), never places inside one
+#: kind — importance is quantized per kind; within-kind density is
+#: collision + sort order.
 #:
 #: Sprites: every subtree collection serves an SDF pack at
 #: ``/sdf_sprite/<subtree>`` (martin_sync generates them from DB
@@ -1596,9 +1828,16 @@ class AmenityOverlaySpec:
     name: str
     description: str
     min_zoom: int
+    #: server-side clustering ceiling of the tile URL (clusters through
+    #: ``raw_min_zoom`` − 1, everything raw from ``raw_min_zoom``)
     cluster_max_zoom: int
     max_label_zoom: int
     order: int
+    #: first zoom of the raw (unclustered) icons
+    raw_min_zoom: int
+    #: (zoom, minimum importance) stops of the raw icons' zoom ×
+    #: importance gate — the LAST stop is 0 (everything raw)
+    gate: tuple[tuple[int, int], ...]
 
 
 AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
@@ -1611,9 +1850,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "(geoplaces vector tiles, server-clustered, MLT via Martin)."
         ),
         min_zoom=5,
-        cluster_max_zoom=7,
+        cluster_max_zoom=11,
         max_label_zoom=11,
         order=12,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 48), (16, 0)),
     ),
     "health_and_emergency": AmenityOverlaySpec(
         subtree="health_and_emergency",
@@ -1624,9 +1865,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "via Martin)."
         ),
         min_zoom=5,
-        cluster_max_zoom=7,
+        cluster_max_zoom=9,
         max_label_zoom=11,
         order=13,
+        raw_min_zoom=12,
+        gate=((12, 65), (14, 60), (15, 45), (16, 0)),
     ),
     "outdoor_services": AmenityOverlaySpec(
         subtree="outdoor_services",
@@ -1637,9 +1880,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "server-clustered, MLT via Martin)."
         ),
         min_zoom=5,
-        cluster_max_zoom=7,
+        cluster_max_zoom=10,
         max_label_zoom=11,
         order=14,
+        raw_min_zoom=13,
+        gate=((13, 75), (14, 70), (15, 0)),
     ),
     # ── tier B: mid importance ──
     "groceries": AmenityOverlaySpec(
@@ -1651,9 +1896,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "via Martin)."
         ),
         min_zoom=9,
-        cluster_max_zoom=9,
+        cluster_max_zoom=11,
         max_label_zoom=11,
         order=15,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
     "shopping": AmenityOverlaySpec(
         subtree="shopping",
@@ -1663,9 +1910,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "tiles, server-clustered, MLT via Martin)."
         ),
         min_zoom=9,
-        cluster_max_zoom=9,
+        cluster_max_zoom=11,
         max_label_zoom=11,
         order=16,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
     "tourism": AmenityOverlaySpec(
         subtree="tourism",
@@ -1675,9 +1924,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "(geoplaces vector tiles, server-clustered, MLT via Martin)."
         ),
         min_zoom=9,
-        cluster_max_zoom=9,
+        cluster_max_zoom=10,
         max_label_zoom=11,
         order=17,
+        raw_min_zoom=13,
+        gate=((13, 70), (14, 55), (15, 0)),
     ),
     "services": AmenityOverlaySpec(
         subtree="services",
@@ -1688,9 +1939,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "MLT via Martin)."
         ),
         min_zoom=9,
-        cluster_max_zoom=9,
+        cluster_max_zoom=11,
         max_label_zoom=11,
         order=18,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
     "finance": AmenityOverlaySpec(
         subtree="finance",
@@ -1700,9 +1953,11 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
             "tiles, server-clustered, MLT via Martin)."
         ),
         min_zoom=9,
-        cluster_max_zoom=9,
+        cluster_max_zoom=11,
         max_label_zoom=11,
         order=19,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
     # ── tier C: low importance, close-up only ──
     "utilities": AmenityOverlaySpec(
@@ -1717,6 +1972,8 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
         cluster_max_zoom=11,
         max_label_zoom=13,
         order=20,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
     "automotive": AmenityOverlaySpec(
         subtree="automotive",
@@ -1730,6 +1987,8 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
         cluster_max_zoom=11,
         max_label_zoom=13,
         order=21,
+        raw_min_zoom=14,
+        gate=((14, 60), (15, 0)),
     ),
 }
 
@@ -2070,26 +2329,10 @@ def poi_overlay_template() -> dict[str, Any]:
                 16,
                 2.5,
             ],
-            # radius ≈ rendered glyph half + 3px (24 × the icon size
-            # ladder + 3); × count scale so selected clusters
-            # plate correctly (count=1 → 1.0)
-            "circle-radius": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                ["*", 5.4, _CLUSTER_COUNT_SCALE],
-                9,
-                ["*", 10, _CLUSTER_COUNT_SCALE],
-                11,
-                ["*", 16, _CLUSTER_COUNT_SCALE],
-                13,
-                ["*", 21, _CLUSTER_COUNT_SCALE],
-                16,
-                ["*", 27, _CLUSTER_COUNT_SCALE],
-                20,
-                ["*", 33, _CLUSTER_COUNT_SCALE],
-            ],
+            # hugging the icon ladder: half the drawn glyph + 3 px, ×
+            # count scale so selected clusters plate correctly
+            # (count=1 → 1.0)
+            "circle-radius": _plate_radius(_AMENITY_ICON_SIZE_STOPS),
         },
     }
     raw: dict[str, Any] = {
@@ -2097,28 +2340,35 @@ def poi_overlay_template() -> dict[str, Any]:
         "type": "symbol",
         "source": source_id,
         "source-layer": GEOPLACES_SOURCE,
-        "minzoom": "{{layer.min_zoom}}",
-        # The raw-icon layer's filter — the importance gate's
-        # style-level hook binds here (default: today's count
-        # filter, see POI_RAW_COUNT_FILTER).
+        # The raw icons' own floor (``raw_min_zoom``): one zoom before
+        # the family's passive presence; clusters stand in below it.
+        "minzoom": "{{layer.raw_min_zoom}}",
+        # The raw-icon layer's filter — the zoom × importance gate
+        # binds here (default: the plain count filter, see
+        # POI_RAW_COUNT_FILTER).
         "filter": "{{layer.raw_filter}}",
         "layout": {
-            # Raw places only (count==1); names are '' server-side
-            # below max_label_zoom so the text simply never renders
-            # there.
+            # Icon + name in ONE symbol: a colliding name is dropped
+            # (text-optional), never the icon, and a name never appears
+            # without its icon. Names are '' server-side below
+            # max_label_zoom so nothing renders there.
             "text-field": ["get", "name"],
             "text-size": _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
             "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
             "text-anchor": "bottom",
-            # NO allow-overlap: collision-aware decluttering; sort-key
-            # ASCENDING → importance negated
+            "text-justify": "auto",
             "text-allow-overlap": False,
-            "symbol-sort-key": ["-", 0, ["get", "importance"]],
-            "text-overlap": "never",
             "text-optional": True,
             # labels relocate instead of dropping when crowded
             "text-variable-anchor": ["bottom", "top", "right", "left"],
-            "text-radial-offset": 0.6,
+            "text-radial-offset": 0.8,
+            "text-padding": 2,
+            "text-max-width": 8,
+            "text-line-height": 1.1,
+            # NO allow-overlap: collision-aware decluttering; sort-key
+            # ASCENDING → the most important (named) places win
+            "symbol-sort-key": _poi_sort_key(),
+            "icon-padding": _OVERLAY_ICON_PADDING,
             "icon-image": _poi_icon_ladder(),
             "icon-size": _poi_ladder(_AMENITY_ICON_SIZE_STOPS, scaled=True),
             "visibility": "visible",
@@ -2159,15 +2409,6 @@ def poi_overlay_template() -> dict[str, Any]:
             "text-color": "#224E3B",
             "text-halo-width": 1.2,
             "text-halo-color": "rgba(242, 247, 244, 0.9)",
-            "text-translate": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                ["literal", [0, -5]],
-                20,
-                ["literal", [0, -24]],
-            ],
         },
     }
     layers: list[dict[str, Any]] = [
@@ -2186,13 +2427,17 @@ def poi_overlay_template() -> dict[str, Any]:
             "layout": {
                 "icon-image": _poi_icon_ladder(),
                 "icon-size": scaled_clusters,
-                # NO allow-overlap: MapLibre declutters; sort-key is
-                # ASCENDING (lower wins) so importance is NEGATED — the
-                # most-important cluster survives collisions.
-                "symbol-sort-key": ["-", 0, ["get", "importance"]],
+                # NO allow-overlap: MapLibre declutters (one cluster per
+                # category and grid cell — several kinds share a cell in
+                # a city centre, always-drawing them would stack them);
+                # sort-key is ASCENDING (lower wins) so importance is
+                # NEGATED — the most-important cluster survives
+                # collisions.
+                "symbol-sort-key": _poi_sort_key(),
+                "icon-padding": 2,
                 # Optional collision exemption (null removes the
-                # property) — the accommodations overlay's z11+
-                # exemption, bindable per group.
+                # property) — the accommodations overlay's exemption,
+                # bindable per group.
                 "icon-overlap": "{{layer.icon_overlap}}",
                 "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
             },
@@ -2271,7 +2516,10 @@ def poi_overlay_template_subset() -> dict[str, Any]:
     no ``promoteId``. The icon-size ladders are BAKED (no knob: the
     whitelist has no multiplication, and a ``case`` between ladders is
     rejected by the validator) and the raw filter stays the static count
-    filter (no ``all`` / ``>=`` in the whitelist).
+    filter (no ``all`` / ``>=`` in the whitelist). The raw icons take
+    the row's ``raw_min_zoom`` like the full profile; below it the
+    cluster icons stand in (the tile URL's ``cluster_max_zoom`` keeps
+    the tiles clustered until then).
     """
     source_id = "wd-{{layer.slug}}"
     # REGULAR pack id (wd-<group>, bound as icon_root): the subset
@@ -2325,7 +2573,8 @@ def poi_overlay_template_subset() -> dict[str, Any]:
                 "type": "symbol",
                 "source": source_id,
                 "source-layer": GEOPLACES_SOURCE,
-                "minzoom": "{{layer.min_zoom}}",
+                # the raw icons' own floor, as the full profile binds it
+                "minzoom": "{{layer.raw_min_zoom}}",
                 # Static count filter: the importance gate's ``raw_filter``
                 # hook is full-profile only (no ``all`` / ``>=`` in the
                 # whitelist).
@@ -2358,13 +2607,73 @@ def poi_overlay_template_subset() -> dict[str, Any]:
     }
 
 
+#: The tile suffix that keeps a family's tiles fully CLUSTERED through
+#: its transition zone (design D6 A′, forwarded parameter): the tile
+#: function graduates places of ``importance >= importance_threshold``
+#: raw between ``cluster_max_zoom + 1`` and ``+ cluster_low_zoom_offset``
+#: (2) — a threshold no place reaches leaves every place clustered until
+#: ``raw_min_zoom``, where the style's raw layer starts (nothing peels
+#: out raw below a floor it would be hidden at). Validated by
+#: :func:`tile_extra_params_problem` like any other value.
+POI_TILE_EXTRA_PARAMS = "&importance_threshold=101"
+
+
+def importance_gate(stops: tuple[tuple[int, int], ...]) -> list[Any]:
+    """``importance >= step(zoom, z0 t0, z1 t1, …)`` — a zoom × importance
+    gate: from zoom ``zN`` a place needs importance ``tN``. The filter's
+    zoom is the FLOORED view zoom (MapLibre reparses overzoomed vector
+    tiles), so stops above the source's ``maxzoom`` work too. The last
+    stop is ``0`` — everything raw — by convention."""
+    # step: input, the output BELOW the first stop (its threshold — the
+    # layer's own floor keeps nothing out earlier), then the pairs
+    flat: list[Any] = [["zoom"], stops[0][1]]
+    for zoom, threshold in stops:
+        flat.extend((zoom, threshold))
+    return [">=", ["get", "importance"], ["step", *flat]]
+
+
+def gated_filter(
+    stops: tuple[tuple[int, int], ...] | None,
+    *extra: list[Any],
+) -> list[Any]:
+    """Filter of a raw-only icon layer: ``count == 1`` (server-side
+    clusters carry ``count > 1``), every ``extra`` condition and — unless
+    ``None`` (no gate: everything raw) — the zoom × importance gate."""
+    conditions: list[Any] = [["==", ["get", "count"], 1], *extra]
+    if stops is not None:
+        conditions.append(importance_gate(stops))
+    return ["all", *conditions]
+
+
+def _kind_condition(
+    kinds: tuple[str, ...] | None, exclude: tuple[str, ...] | None
+) -> Any:
+    """``category_identifier`` in ``kinds`` / not in ``exclude`` — ``True``
+    when neither is given."""
+    if kinds:
+        return ["in", ["get", "category_identifier"], ["literal", list(kinds)]]
+    if exclude:
+        return [
+            "!",
+            ["in", ["get", "category_identifier"], ["literal", list(exclude)]],
+        ]
+    return True
+
+
+def poi_raw_filter(spec: AmenityOverlaySpec) -> list[Any]:
+    """The raw-icon filter of one POI overlay: the count filter and the
+    group's zoom × importance gate (:data:`AmenityOverlaySpec.gate`)."""
+    return gated_filter(spec.gate)
+
+
 #: Per-group binding values of the ten POI overlays — the former
 #: ``AmenityOverlaySpec`` band fields as DATA (design D10): the group is
 #: the category tree and its sprite collection, the icon names start with
-#: the group's sprite id, and the two band zooms ride the tile URL and
-#: the label step. The floor stays the row's ``min_zoom`` column
-#: (built-in ``{{layer.min_zoom}}``); name/description/order stay catalog
-#: fields on the row.
+#: the group's sprite id, the two band zooms ride the tile URL and the
+#: label step, and since 2026-12-24 the raw icons carry their own floor
+#: and importance gate. The overlay floor stays the row's ``min_zoom``
+#: column (built-in ``{{layer.min_zoom}}`` — the clusters' floor);
+#: name/description/order stay catalog fields on the row.
 POI_BINDINGS: dict[str, dict[str, Any]] = {
     spec.subtree: {
         "category_tree": spec.subtree,
@@ -2372,9 +2681,22 @@ POI_BINDINGS: dict[str, dict[str, Any]] = {
         "icon_root": f"wd-sdf-{spec.subtree}",
         "cluster_max_zoom": spec.cluster_max_zoom,
         "max_label_zoom": spec.max_label_zoom,
+        "raw_min_zoom": spec.raw_min_zoom,
+        "raw_filter": poi_raw_filter(spec),
+        "tile_extra_params": POI_TILE_EXTRA_PARAMS,
     }
     for spec in AMENITY_OVERLAYS.values()
 }
+
+#: The tile-URL facts a presence row shares with its overlay (design D5:
+#: one URL, one tile cache — toggling the overlay reuses the tiles the
+#: presence already fetched).
+POI_TILE_BINDING_KEYS: tuple[str, ...] = (
+    "category_tree",
+    "cluster_max_zoom",
+    "max_label_zoom",
+    "tile_extra_params",
+)
 
 
 def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
@@ -2387,42 +2709,209 @@ def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
     values = dict(POI_BINDINGS[group])
     if profile == "subset":
         values["icon_root"] = f"wd-{group}"
+        # the subset template's raw filter is static (no ``all`` /
+        # ``>=`` in the whitelist) — its schema declares no ``raw_filter``
+        values.pop("raw_filter")
     return values
 
 
-#: Families that get a passive basemap presence (owner decision
-#: 2026-12-08: tier A — the groups with the early floors), with the icon
-#: floor and the label floor to be judged visually on staging before they
-#: are fixed (design D5, Open Questions 4). A coordinated release with the
-#: frontend, which keeps two hard-coded lists per family
-#: (``PRESENCE_FAMILIES``, the amenity selection entry's presence
-#: layers): the family is added to both before or with the backend rows.
-POI_PRESENCE_FAMILIES: tuple[str, ...] = (
-    "restaurant",
-    "health_and_emergency",
-    "outdoor_services",
+# ── The POI families' passive presence (owner 2026-12-24) ──────────────
+#
+# "Presence POIs are too early and it should not collide. Hide by
+# importance. Only show when zoomed in (depends a bit on which poi, most
+# at street level, main transport a bit earlier)." Supersedes "icons
+# always draw" (D5) and "accommodations presence never claims space"
+# (2026-11-23): every passive icon is collision-aware, least important
+# first to go, and gated by zoom × importance.
+
+#: Where :func:`compose_basemap_style` places a presence band. MapLibre
+#: places the LAST layer of a style first and the first-placed symbol
+#: wins a collision, so a band "below the street labels" in the document
+#: yields to them.
+PLACEMENT_KEEPER_BAND = "keeper-band"
+PLACEMENT_STREET_LABELS = "street-labels"
+PRESENCE_PLACEMENTS: tuple[str, ...] = (PLACEMENT_KEEPER_BAND, PLACEMENT_STREET_LABELS)
+
+#: Layer metadata key carrying a band's placement (the composer reads it;
+#: a layer without it takes the keeper band).
+PRESENCE_PLACEMENT_KEY = "wd:placement"
+
+
+@dataclass(frozen=True)
+class PresenceBand:
+    """One icon band of a family's passive presence: a layer triple
+    (selection plate, its icon twin, the icon+name layer) with its own
+    floor, gate and placement."""
+
+    #: first zoom of the icons (the layer's ``minzoom``)
+    min_zoom: int
+    #: first zoom of the names (icons first, names a zoom or more later)
+    label_min_zoom: int
+    placement: str
+    #: (zoom, minimum importance) stops — ``None``: no importance gate
+    gate: tuple[tuple[int, int], ...] | None
+    #: restrict the band to these ``category_identifier`` values …
+    kinds: tuple[str, ...] | None = None
+    #: … or exclude these ones
+    exclude_kinds: tuple[str, ...] | None = None
+    #: names only for places of at least this importance (their icons
+    #: follow the gate) — 0: every place that is drawn is named
+    label_min_importance: int = 0
+
+    def filter(self) -> list[Any]:
+        return gated_filter(self.gate, _kind_condition(self.kinds, self.exclude_kinds))
+
+
+@dataclass(frozen=True)
+class PresenceSpec:
+    """A POI family's passive presence: the PRIMARY band (the layer ids
+    the frontend knows — ``wd-basemap-<family>-{selected,selected-icon,
+    icons}``) and an optional MINOR band (``…-minor-*``): the two bands
+    differ in tier (a hospital above the street labels, a practice below
+    them) or in floor (a sports shop z14, a bike-share dock z16)."""
+
+    primary: PresenceBand
+    minor: PresenceBand | None = None
+
+
+#: ``category_identifier`` of the bike-share/rental kind — the one
+#: outdoor kind that is a carpet rather than a service (110 docks in the
+#: Bern z14 phone viewport, all at importance ≥ 75: importance cannot
+#: tell them from the sports shops, a kind floor can).
+BIKE_RENTAL_KIND = "outdoor_services.bike_rental"
+
+#: The health kinds that are FACILITIES (above the street labels):
+#: everything else in the family is a practice or a pharmacy.
+HEALTH_FACILITY_KINDS: tuple[str, ...] = (
+    "hospital",
+    "clinic",
+    "mountain_rescue",
+    "police",
+    "fire_station",
 )
-POI_PRESENCE_ICON_FLOOR: int = 12
-POI_PRESENCE_LABEL_ZOOM: int = 15
+
+
+def _health_kind(kind: str) -> str:
+    return f"health_and_emergency.{kind}"
+
+
+#: ``category_identifier`` of the bike-share/rental kind — the one
+#: The families with a passive basemap presence and their bands (advisor
+#: 2026-12-24; densities verified on the lane tiles — Bern, phone
+#: viewport 360×800 CSS px):
+#:
+#: * health_and_emergency — facilities (hospital, clinic, mountain
+#:   rescue, police, fire station): z13 ≥ 65 (hospitals, the top clinics),
+#:   z15 ≥ 60, z16 ≥ 45, z17 all, names z15, ABOVE the street labels;
+#:   practices & pharmacies (doctor, dentist, optician, pharmacy): z15
+#:   ≥ 60, z16 ≥ 45, z17 all, names z17, BELOW the street labels;
+#: * outdoor_services — everything but bike docks: z14 ≥ 75, z15 ≥ 70,
+#:   z16 all, names z16, above; bike docks z16, unnamed, below;
+#: * restaurant — z15 ≥ 60 (the top restaurants), z16 ≥ 48 (no fast
+#:   food: its range tops at 45), z17 all, names z17, BELOW the street
+#:   labels.
+POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
+    "health_and_emergency": PresenceSpec(
+        primary=PresenceBand(
+            min_zoom=13,
+            label_min_zoom=15,
+            placement=PLACEMENT_KEEPER_BAND,
+            gate=((13, 65), (15, 60), (16, 45), (17, 0)),
+            kinds=tuple(_health_kind(kind) for kind in HEALTH_FACILITY_KINDS),
+        ),
+        minor=PresenceBand(
+            min_zoom=15,
+            label_min_zoom=17,
+            placement=PLACEMENT_STREET_LABELS,
+            gate=((15, 60), (16, 45), (17, 0)),
+            exclude_kinds=tuple(_health_kind(kind) for kind in HEALTH_FACILITY_KINDS),
+        ),
+    ),
+    "outdoor_services": PresenceSpec(
+        primary=PresenceBand(
+            min_zoom=14,
+            label_min_zoom=16,
+            placement=PLACEMENT_KEEPER_BAND,
+            gate=((14, 75), (15, 70), (16, 0)),
+            exclude_kinds=(BIKE_RENTAL_KIND,),
+        ),
+        minor=PresenceBand(
+            min_zoom=16,
+            label_min_zoom=19,  # unnamed on every phone zoom
+            placement=PLACEMENT_STREET_LABELS,
+            gate=None,
+            kinds=(BIKE_RENTAL_KIND,),
+        ),
+    ),
+    "restaurant": PresenceSpec(
+        primary=PresenceBand(
+            min_zoom=15,
+            label_min_zoom=17,
+            placement=PLACEMENT_STREET_LABELS,
+            gate=((15, 60), (16, 48), (17, 0)),
+            # owner 2026-12-24: no presence names for restaurants — the
+            # top band's only, from z17
+            label_min_importance=60,
+        ),
+    ),
+}
+POI_PRESENCE_FAMILIES: tuple[str, ...] = tuple(POI_PRESENCE_SPECS)
+
+#: A filter that matches no feature — the minor band of a family without
+#: one (the template always carries the band; an empty layer costs
+#: nothing and keeps the grammar one template).
+MATCHES_NOTHING: list[Any] = ["==", ["get", "count"], -1]
+
+#: The zoom the minor band of a family without one starts at — never
+#: reached (the filter matches nothing anyway).
+NEVER_ZOOM: int = 24
 
 
 def poi_presence_bindings(family: str) -> dict[str, Any]:
     """The seed bindings of one family's presence row (a copy).
 
-    The family's own facts (``family``, ``sprite_collection``,
-    ``label_min_zoom``) plus the group's band values from
-    :data:`POI_BINDINGS` (``category_tree``, ``cluster_max_zoom``,
-    ``max_label_zoom`` — minus ``icon_root``): the presence tile URL takes
-    the same bindings as the overlay's, so both request identical tiles."""
-    values = {
-        key: value for key, value in POI_BINDINGS[family].items() if key != "icon_root"
+    The family's own facts (``family``, ``sprite_collection``) plus the
+    group's tile-URL values from :data:`POI_BINDINGS` — the presence tile
+    URL takes the same bindings as the overlay's, so both request
+    identical tiles — and the two bands': filters, placements and label
+    zooms (the primary band's floor is the row's ``min_zoom`` column).
+    A family without a minor band binds the never-reaching empty band.
+    """
+    spec = POI_PRESENCE_SPECS[family]
+    values: dict[str, Any] = {
+        key: POI_BINDINGS[family][key] for key in POI_TILE_BINDING_KEYS
     }
+    minor = spec.minor
+    # a never-named band stays inside the schema's zoom range and keeps
+    # its step ascending (the text-size step needs two distinct zooms)
+    minor_label = min(minor.label_min_zoom, 23) if minor is not None else NEVER_ZOOM - 1
     values.update(
         family=family,
         sprite_collection=family,
-        label_min_zoom=POI_PRESENCE_LABEL_ZOOM,
+        label_min_zoom=spec.primary.label_min_zoom,
+        label_later_zoom=max(17, spec.primary.label_min_zoom + 1),
+        primary_label_min_importance=spec.primary.label_min_importance,
+        minor_label_min_importance=(
+            minor.label_min_importance if minor is not None else 0
+        ),
+        primary_filter=spec.primary.filter(),
+        primary_placement=spec.primary.placement,
+        minor_filter=minor.filter() if minor is not None else list(MATCHES_NOTHING),
+        minor_placement=minor.placement
+        if minor is not None
+        else PLACEMENT_STREET_LABELS,
+        minor_min_zoom=minor.min_zoom if minor is not None else NEVER_ZOOM,
+        minor_label_min_zoom=minor_label,
+        minor_label_later_zoom=min(24, minor_label + 1) if minor is not None else 24,
     )
     return values
+
+
+#: The icon floor of a family's presence row — its primary band's (the
+#: row's ``min_zoom`` column; the frontend's click gate trusts the LOWEST
+#: floor ever served, so raising it needs no frontend change).
+def poi_presence_floor(family: str) -> int:
+    return POI_PRESENCE_SPECS[family].primary.min_zoom
 
 
 def poi_presence_template() -> dict[str, Any]:
@@ -2430,107 +2919,125 @@ def poi_presence_template() -> dict[str, Any]:
 
     The accommodations presence grammar (:func:`accommodations_presence_style`)
     with the family as an explicit binding (the row slug ends in
-    ``-presence``, design D5): source ``wd-basemap-<family>``, layer ids
-    ``wd-basemap-<family>-{selected,selected-icon,icons,labels}`` — the
-    always-replace
-    namespace the frontend derives from the overlay's slug and hides while
-    the interactive overlay is on — and a sprite entry that REUSES the
-    overlay's sprite id ``wd-sdf-<family>`` under the same URL (MapLibre
-    admits one sprite id per URL; same id + same URL is left alone). The
-    tile URL is the overlay template's (:data:`POI_TILE_URL_TEMPLATE` —
-    same bindings incl. ``tile_extra_params``), so toggling the overlay
-    reuses the tiles the presence already fetched and an importance-gated
-    overlay agrees with its presence. Icons always draw and never claim
-    space from the row's ``min_zoom``; names claim and declutter each
-    other from ``label_min_zoom``. Full profile only (SDF halo paints,
-    ``symbol-sort-key``); composition stays the explicit
-    ``presence_layers`` opt-in per basemap and never applies to subset
-    basemap rows. The selection plate has its icon twin
-    (:func:`_selected_icon_twin`), listed in the ``wd:selected_twins``
-    manifest the bound document carries.
+    ``-presence``, design D5): source ``wd-basemap-{{layer.family}}``, layer
+    ids ``wd-basemap-{{layer.family}}-`` + ``{selected,selected-icon,icons}``
+    — the always-replace namespace the frontend derives from the overlay's
+    slug and hides while the interactive overlay is on — and a sprite
+    entry that REUSES the overlay's sprite id ``wd-sdf-{{layer.family}}``
+    under the same URL (MapLibre admits one sprite id per URL; same id +
+    same URL is left alone). The tile URL is the overlay template's
+    (:data:`POI_TILE_URL_TEMPLATE` — same bindings incl.
+    ``tile_extra_params``), so toggling the overlay reuses the tiles the
+    presence already fetched. Full profile only (SDF halo paints,
+    ``symbol-sort-key``); composition is the explicit ``presence_layers``
+    opt-in per basemap and never applies to subset basemap rows.
+
+    TWO bands (owner 2026-12-24 — "too early, it should not collide, hide
+    by importance"): the PRIMARY band (the ids the frontend knows) and a
+    MINOR band (``…-minor-{selected,selected-icon,icons}``) — a family
+    splits by tier (a hospital above the street labels, a practice below
+    them) or by floor (a sports shop z14, a bike-share dock z16). Each
+    band is collision-aware (``icon-allow-overlap`` false,
+    ``icon-ignore-placement`` false, zoom-scaled ``icon-padding``) and
+    importance-sorted (least important hidden first), carries icon AND
+    name in one symbol (``text-optional``: a colliding name drops, never
+    the icon, and no name ever appears without its icon — the orphan
+    labels of a separate label layer), and is gated by its bound filter
+    (zoom × importance, optionally by kind). The names start at the
+    band's label zoom (``text-size`` 0 below it). Each plate has its icon
+    twin (:func:`_selected_icon_twin` — no text), listed in the
+    ``wd:selected_twins`` manifest the bound document carries. A family
+    without a minor band binds the empty one (matches nothing).
     """
     # the always-replace namespace (frontend twin: presenceLayerPrefix
     # derives ``wd-basemap-<overlay slug>-`` from the overlay's slug)
     namespace = "wd-basemap-{{layer.family}}-"
     source = "wd-basemap-{{layer.family}}"
     sprite_id = "wd-sdf-{{layer.family}}"
-    icons_floor: int | str = "{{layer.min_zoom}}"
-    labels_floor: int | str = "{{layer.label_min_zoom}}"
-    # plate, twin, icon, labels: the twin is DERIVED from the icon
-    # layer (:func:`_selected_icon_twin` — the same ladder, so the two
-    # cannot drift apart) and sits right after its plate; the icon
-    # always draws over the plate, the twin over both when raised.
-    plate: dict[str, Any] = _presence_plate(
-        layer_id=f"{namespace}selected",
-        source=source,
-        source_layer=GEOPLACES_SOURCE,
-        minzoom=icons_floor,
-        # the icons layer's own unclustered filter
-        filt=["<=", ["get", "count"], 1],
-        # the overlay plate's ring: the icon's category color
-        # (feature-state color), the fixed fallback
-        ring=[
-            "case",
-            ["to-boolean", ["feature-state", "color"]],
-            ["feature-state", "color"],
-            "#2673bf",
+    icon_image: list[Any] = [
+        "coalesce",
+        [
+            "image",
+            [
+                "concat",
+                f"{sprite_id}:mono/amenity.",
+                ["get", "category_identifier"],
+            ],
         ],
-        # the overlay plate's ladder is cut for its large icons;
-        # these are 0.3 → 0.38, so ~28 px per unit of icon-size
-        # (the transport plate's ratio) gives the ring
-        radius=(POI_PRESENCE_ICON_FLOOR, 8.5, 16, 11, 20, 13),
-    )
-    icons: dict[str, Any] = {
-        "//#id": "mono icons in the category color — ALWAYS drawn "
-        "(allow-overlap + ignore-placement: never culled by its "
-        "neighbours, never claiming space either — the "
-        "accommodations presence's exemption, mirrored). Names live "
-        "in the label layer",
-        "id": f"{namespace}icons",
-        "type": "symbol",
-        "source": source,
-        "source-layer": GEOPLACES_SOURCE,
-        "minzoom": icons_floor,
-        "filter": ["<=", ["get", "count"], 1],
-        "layout": {
-            # mono only at every zoom — the SDF sheet tints with
-            # icon-color; a missing leaf icon coalesces to the
-            # family ROOT icon (the overlay's fallback)
-            "icon-image": [
-                "coalesce",
-                [
-                    "image",
-                    [
-                        "concat",
-                        f"{sprite_id}:mono/amenity.",
-                        ["get", "category_identifier"],
-                    ],
-                ],
-                ["image", f"{sprite_id}:mono/amenity.{{{{layer.family}}}}"],
-            ],
-            "icon-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                POI_PRESENCE_ICON_FLOOR,
-                0.3,
-                16,
-                0.38,
-            ],
-            "icon-allow-overlap": True,
-            "icon-ignore-placement": True,
-        },
-        "paint": {
-            "icon-color": ["coalesce", ["get", "color"], "#718096"],
-            "icon-halo-color": "#ffffff",
-            "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
-            "icon-halo-blur": 0,
-        },
+        ["image", f"{sprite_id}:mono/amenity.{{{{layer.family}}}}"],
+    ]
+    icon_paint: dict[str, Any] = {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+        "icon-halo-blur": 0,
     }
+    ring: list[Any] = [
+        "case",
+        ["to-boolean", ["feature-state", "color"]],
+        ["feature-state", "color"],
+        "#2673bf",
+    ]
+
+    def band(
+        key: str, suffix: str, minzoom: int | str, label_zoom: int | str
+    ) -> list[dict[str, Any]]:
+        """One band — plate, twin, icons, in document order (the twin is
+        DERIVED from the icon layer, :func:`_selected_icon_twin`, and sits
+        right after its plate). ``key`` names the band's bindings:
+        ``{{layer.<key>filter}}`` and ``{{layer.<key>placement}}``."""
+        placement_token = "{{layer." + key + "placement}}"
+        filter_token = "{{layer." + key + "filter}}"
+        plate = _presence_plate(
+            layer_id=f"{namespace}{suffix}selected",
+            source=source,
+            source_layer=GEOPLACES_SOURCE,
+            minzoom=minzoom,
+            filt=["<=", ["get", "count"], 1],
+            ring=ring,
+            radius=_presence_plate_radius(),
+        )
+        icons: dict[str, Any] = {
+            "//#id": "mono icons in the category color with their names — "
+            "collision-aware (the least important icon yields first, the "
+            "box is claimed), importance-gated by the bound filter, names "
+            "from the label zoom (a colliding name drops, never the icon)",
+            "id": f"{namespace}{suffix}icons",
+            "type": "symbol",
+            "source": source,
+            "source-layer": GEOPLACES_SOURCE,
+            "minzoom": minzoom,
+            "filter": filter_token,
+            "metadata": {PRESENCE_PLACEMENT_KEY: placement_token},
+            "layout": {
+                "icon-image": icon_image,
+                "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
+                "icon-padding": _PRESENCE_ICON_PADDING,
+                "symbol-sort-key": _poi_sort_key(),
+                **_poi_text_layout(
+                    _poi_label_text_size(
+                        label_zoom,
+                        min_importance="{{layer." + key + "label_min_importance}}",
+                    )
+                ),
+            },
+            "paint": {
+                **icon_paint,
+                **_poi_text_paint(
+                    ["coalesce", ["get", "parent_color"], ["get", "color"], "#5a6472"]
+                ),
+            },
+        }
+        return [plate, _selected_icon_twin(plate=plate, icon_layer=icons), icons]
+
     layers: list[dict[str, Any]] = [
-        plate,
-        _selected_icon_twin(plate=plate, icon_layer=icons),
-        icons,
+        *band("primary_", "", "{{layer.min_zoom}}", "{{layer.label_min_zoom}}"),
+        *band(
+            "minor_",
+            "minor-",
+            "{{layer.minor_min_zoom}}",
+            "{{layer.minor_label_min_zoom}}",
+        ),
     ]
     return {
         "version": 8,
@@ -2548,54 +3055,13 @@ def poi_presence_template() -> dict[str, Any]:
                 "tiles": [POI_TILE_URL_TEMPLATE],
                 "encoding": "mlt",
                 # the presence's own floor: nothing is requested below it
-                "minzoom": icons_floor,
+                "minzoom": "{{layer.min_zoom}}",
                 "maxzoom": 14,
                 # same stable identity as the interactive overlay
                 "promoteId": "slug",
             }
         },
-        "layers": [
-            *layers,
-            {
-                "//#id": "names — importance-sorted so the notable places "
-                "win; they claim their space (minor labels yield) and "
-                "declutter each other; no icon is ever evicted by a name "
-                "(icons always draw)",
-                "id": f"{namespace}labels",
-                "type": "symbol",
-                "source": source,
-                "source-layer": GEOPLACES_SOURCE,
-                "minzoom": labels_floor,
-                "filter": ["<=", ["get", "count"], 1],
-                "layout": {
-                    "text-field": ["coalesce", ["get", "name"], ""],
-                    "text-font": [
-                        "Barlow Semi Condensed Regular",
-                        "Noto Sans Regular",
-                    ],
-                    "text-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        15,
-                        10,
-                        17,
-                        12,
-                    ],
-                    "text-anchor": "left",
-                    "text-offset": [0.9, 0],
-                    # ascending sort with negated importance → the MOST
-                    # important places first → they win collision
-                    "symbol-sort-key": ["-", 0, ["get", "importance"]],
-                },
-                "paint": {
-                    "text-color": "hsla(220, 14%, 42%, 1)",
-                    "text-halo-blur": 0.5,
-                    "text-halo-color": "rgba(242, 247, 244, 0.9)",
-                    "text-halo-width": 1,
-                },
-            },
-        ],
+        "layers": layers,
         # the twins' manifest — what the frontend reads instead of
         # guessing twins by suffix; compose_basemap_style merges it into
         # every basemap this block composes into
@@ -2604,38 +3070,68 @@ def poi_presence_template() -> dict[str, Any]:
 
 
 # The importance-gate hooks' schema descriptions (spec "Optional importance
-# gate" — the four facts the schemas must state).
+# gate" — the facts the schemas must state).
 _TILE_EXTRA_PARAMS_DESCRIPTION = (
     "Appended verbatim to the tile URL after cache_ttl_days=1 — the "
-    "importance gate's tile-parameter hook (design D6 A′), e.g. "
-    '"&importance_threshold=65" with cluster_max_zoom 9: everything stays '
-    "clustered through z9, places of importance ≥ 65 are raw from z10 while "
-    "the rest stay clustered (gated places stay CLUSTERED instead of "
-    "vanishing). Needs NO frontend change — but may only set cluster "
-    "parameters the frontend forwards on cluster clicks: "
-    "importance_threshold, cluster_max_zoom, cluster_radius_m, "
+    "importance gate's tile-parameter hook (design D6 A′). Seeded as "
+    '"&importance_threshold=101" since 2026-12-24: no place reaches the '
+    "threshold, so the transition zone above cluster_max_zoom keeps EVERY "
+    "place clustered until the raw layer's floor (raw_min_zoom) instead of "
+    "peeling the important ones out raw below a floor they would be hidden "
+    'at. With a lower threshold, e.g. "&importance_threshold=65" and '
+    "cluster_max_zoom 9: everything stays clustered through z9, places of "
+    "importance ≥ 65 are raw from z10 while the rest stay clustered (gated "
+    "places stay CLUSTERED instead of vanishing). Needs NO frontend change "
+    "— but may only set cluster parameters the frontend forwards on cluster "
+    "clicks: importance_threshold, cluster_max_zoom, cluster_radius_m, "
     "cluster_ref_zoom (cluster_low_zoom_offset would desync a clicked "
-    "cluster's members until the frontend forwards it); the seed rejects any "
-    "other parameter, and any value the tile function cannot take (an "
+    "cluster's members until the frontend forwards it); the seed rejects "
+    "any other parameter, and any value the tile function cannot take (an "
     "importance_threshold outside PostgreSQL's integer range, a zoom "
-    "outside 0–24, a radius beyond the planet). Choose thresholds per group "
-    "against the real importance distribution. Empty = off."
+    "outside 0–24, a radius beyond the planet). Empty = off."
 )
 _RAW_FILTER_DESCRIPTION = (
-    "Filter of the raw-icon layer (today: raw places only, count == 1) — the "
-    "importance gate's style-level hook (design D6 A). An admin may bind a "
-    "zoom × importance gate such as "
+    "Filter of the raw-icon layer: raw places only (count == 1) plus the "
+    "group's zoom × importance gate — the importance gate's style-level "
+    "hook (design D6 A), seeded since 2026-12-24 with the family's bands "
+    "one zoom before its passive presence, e.g. "
     '["all", ["==", ["get", "count"], 1], [">=", ["get", "importance"], '
-    '["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]]]: importance ≥ 65 until '
-    "z11, ≥ 50 until z13, ≥ 30 until z14, nothing from z14 on. The example "
-    "flattens at z14 BY CHOICE — a filter's zoom is the FLOORED VIEW zoom "
-    "(MapLibre reparses overzoomed vector tiles), so stops above the "
-    "source's maxzoom remain possible. Hides icons only; tiles are "
-    "unchanged. REPLACED CLIENT-SIDE by the frontend's type filter on the "
-    "layers listed in the filter config (map.setFilter) until a frontend "
-    "change composes authored filters. Choose thresholds per group against "
+    '["step", ["zoom"], 60, 14, 48, 15, 0, 16]]]: importance ≥ 60 until '
+    "z14, ≥ 48 until z15, everything from z16. The documented example "
+    "(design D6) is importance ≥ 65 until z11, ≥ 50 until z13, ≥ 30 until "
+    "z14, nothing from z14 on — 65, 11, 50, 13, 30, 14, 0 — flattening at "
+    "z14 BY CHOICE. The filter's zoom is the "
+    "FLOORED VIEW zoom (MapLibre reparses overzoomed vector tiles), so "
+    "stops above the source's maxzoom remain possible. Hides icons only; "
+    "tiles are unchanged. REPLACED CLIENT-SIDE by the frontend's type "
+    "filter on the layers listed in the filter config (map.setFilter) "
+    "until a frontend change composes authored filters — the raw floor "
+    "(raw_min_zoom) holds regardless. Choose thresholds per group against "
     "the real importance distribution. The documented example is pinned by "
     "fixtures/styles/poi-overlay-gated-sample--medium--full.json."
+)
+_RAW_MIN_ZOOM_DESCRIPTION = (
+    "First zoom of the raw (unclustered) icons — one zoom before the "
+    "family's passive presence floor; below it the server-side clusters "
+    "stand in. Keep cluster_max_zoom at raw floor − 3 (the default "
+    "two-zoom transition + 1) with importance_threshold 101 in "
+    "tile_extra_params, so the tiles stay clustered until this zoom."
+)
+_BAND_FILTER_DESCRIPTION = (
+    "Filter of this band's icon layer: raw places only (count == 1), "
+    "optionally restricted to or excluding kinds (category_identifier), "
+    'plus the zoom × importance gate — [">=", ["get", "importance"], '
+    '["step", ["zoom"], <zoom>, <min importance>, …]] (floored view '
+    "zoom). A band without a gate binds the count filter alone."
+)
+_PLACEMENT_DESCRIPTION = (
+    "Where the basemap composes this band (MapLibre places the LAST "
+    "layer of a style first and the first-placed symbol wins a "
+    'collision): "keeper-band" — directly below the major place/peak '
+    "labels, winning against every label below them (transit stations, "
+    'hospitals, accommodations); "street-labels" — below the basemap\'s '
+    "road labels, so street names win and the band fills the gaps "
+    "(restaurants, practices, bus stops)."
 )
 
 
@@ -2674,8 +3170,9 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "min": 0,
             "max": 18,
             "description": (
-                "Server-side clustering ceiling of the tile URL (the "
-                "transition zone above it graduates high-importance places raw)"
+                "Server-side clustering ceiling of the tile URL (with "
+                "importance_threshold 101 the places stay clustered through "
+                "raw_min_zoom − 1)"
             ),
         },
         "max_label_zoom": {
@@ -2695,6 +3192,12 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "json",
             "default": deepcopy(POI_RAW_COUNT_FILTER),
             "description": _RAW_FILTER_DESCRIPTION,
+        },
+        "raw_min_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": _RAW_MIN_ZOOM_DESCRIPTION,
         },
         "icon_overlap": {
             "type": "string",
@@ -2758,6 +3261,12 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "default": "",
             "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
         },
+        "raw_min_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": _RAW_MIN_ZOOM_DESCRIPTION,
+        },
     },
     (POI_PRESENCE_TEMPLATE, "full"): {
         "family": {
@@ -2781,9 +3290,74 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "min": 0,
             "max": 24,
             "description": (
-                "Zoom the family's names appear from (icons always draw from the "
-                "row's min_zoom)"
+                "Zoom the primary band's names appear from (its icons draw "
+                "from the row's min_zoom)"
             ),
+        },
+        "label_later_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": "Zoom the primary band's names grow to 12 px.",
+        },
+        "primary_label_min_importance": {
+            "type": "integer",
+            "min": 0,
+            "max": 100,
+            "default": 0,
+            "description": (
+                "Names of the primary band only for places of at least this "
+                "importance (the icons follow the band's filter)"
+            ),
+        },
+        "minor_label_min_importance": {
+            "type": "integer",
+            "min": 0,
+            "max": 100,
+            "default": 0,
+            "description": "The same for the minor band's names.",
+        },
+        "primary_filter": {
+            "type": "json",
+            "default": deepcopy(POI_RAW_COUNT_FILTER),
+            "description": _BAND_FILTER_DESCRIPTION,
+        },
+        "primary_placement": {
+            "type": "string",
+            "default": PLACEMENT_KEEPER_BAND,
+            "description": _PLACEMENT_DESCRIPTION,
+        },
+        "minor_filter": {
+            "type": "json",
+            "default": deepcopy(MATCHES_NOTHING),
+            "description": (
+                "Filter of the MINOR band's icon layer — a family without a "
+                "minor band binds a filter that matches nothing. "
+                + _BAND_FILTER_DESCRIPTION
+            ),
+        },
+        "minor_placement": {
+            "type": "string",
+            "default": PLACEMENT_STREET_LABELS,
+            "description": _PLACEMENT_DESCRIPTION,
+        },
+        "minor_min_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": "First zoom of the minor band's icons.",
+        },
+        "minor_label_min_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": "Zoom the minor band's names appear from.",
+        },
+        "minor_label_later_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": "Zoom the minor band's names grow to 12 px.",
         },
         # the tile URL's bindings — the SAME keys and values as the overlay's,
         # so presence and overlay request identical tiles
@@ -2889,51 +3463,47 @@ TRANSPORT_FALLBACK_COLORS: dict[str, str] = {
 
 def _route_type_conditions(basic_type: int, *, subset: bool) -> list[list[Any]]:
     """Boolean expressions: the stop's ``route_types_basic`` JSON string
-    carries the given basic GTFS type.
+    carries the given basic GTFS type — OR them (``["any", *conds]``).
 
-    Transitland serializes the sorted distinct codes comma-space
-    separated (``"[2, 3]"``, ``"[3]"``, ``"[0, 2, 11]"``) — MVT
-    properties cannot carry arrays. MapLibre has no regex and no
-    string replace, so membership is substring-position based:
+    Transitland serializes the sorted distinct codes in its MVT as
+    ``"[0, 3]"`` (comma-space separated — MVT properties cannot carry
+    arrays). Martin's serve-time MVT→MLT conversion re-encodes such a
+    value as a JSON feature and MapLibre hands the client
+    ``JSON.stringify`` of it — ``\"[0,3]\"``: QUOTED, no spaces (seen
+    through ``querySourceFeatures`` on the staging MLT tile, 2026-12-24;
+    the four space-bearing needles of the earlier form never matched a
+    multi-mode stop, so an interchange fell through to the generic icon
+    and the "other" color). Membership is substring-position based,
+    exact by construction on both serializations — every needle ends on
+    a delimiter right after the code, so metro (1) never matches
+    trolleybus (11) or monorail (12):
 
-    * SUBSET (whitelist: case/in/get only): the four EXACT
-      delimiter-bounded positions ``"[<c>]"``, ``"[<c>, "``,
-      ``", <c>, "``, ``", <c>]"``. Shorter prefixes would make metro
-      (1) false-match trolleybus (11) and monorail (12) strings.
-    * FULL: normalize once via ``let`` — ``", " + slice(s, 1, -1) + ","``
-      turns ``"[0, 2, 11]"`` into ``", 0, 2, 11,"`` so the single
-      needle ``", <c>,"`` is exact by construction (both sides always
-      delimited). ``to-string`` of a missing property yields "null"/
-      "" → the normalized string matches nothing.
+    * ``"[<c>]"`` — the only mode (both serializations);
+    * ``"[<c>, "`` / ``"[<c>,"`` — first of several (MVT / MLT);
+    * ``", <c>, "`` / ``",<c>,"`` — in the middle (MVT / MLT);
+    * ``", <c>]"`` / ``",<c>]"`` — last of several (MVT / MLT).
 
-    ``let``/``var``/``concat``/``slice``/``to-string`` are outside the
-    subset whitelist — subset documents MUST pass ``subset=True``.
-    Type note: a non-string ``route_types_basic`` (real array →
-    ``"[0,2]"`` without spaces, number, boolean) matches nothing and
-    quietly falls through to the neutral fallback — acceptable until
-    Transitland ever changes the serialization.
+    Seven ``in`` checks on the raw property — ``case``/``in``/``get``
+    only, so the SUBSET whitelist admits them and the full profile uses
+    the same list (it used to normalize once via ``let``/``var``; the
+    normalization assumed the MVT form). Type note: a non-string
+    ``route_types_basic`` (number, boolean) matches nothing and quietly
+    falls through to the neutral fallback.
     """
-    haystack = ["get", "route_types_basic"]
-    if subset:
-        return [
-            ["in", needle, haystack]
-            for needle in (
-                f"[{basic_type}]",
-                f"[{basic_type}, ",
-                f", {basic_type}, ",
-                f", {basic_type}]",
-            )
-        ]
-    return [["in", f", {basic_type},", ["var", "rt"]]]
-
-
-#: FULL-profile normalization input: ``"[0, 2, 11]"`` → ``", 0, 2, 11,"``
-_RT_NORMALIZED = [
-    "concat",
-    ", ",
-    ["slice", ["to-string", ["get", "route_types_basic"]], 1, -1],
-    ",",
-]
+    del subset  # one needle list for both profiles (kept for call sites)
+    haystack: list[Any] = ["get", "route_types_basic"]
+    return [
+        ["in", needle, haystack]
+        for needle in (
+            f"[{basic_type}]",
+            f"[{basic_type}, ",
+            f"[{basic_type},",
+            f", {basic_type}, ",
+            f",{basic_type},",
+            f", {basic_type}]",
+            f",{basic_type}]",
+        )
+    ]
 
 
 def _route_type_case(
@@ -2946,18 +3516,17 @@ def _route_type_case(
 
     The old nested shape (``case`` inside ``case``) is folded flat —
     a mode's conditions sit contiguous, so the first match still picks
-    the same mode in the same priority order. FULL wraps the chain in
-    a ``let`` binding the normalized haystack (see
-    :func:`_route_type_conditions`).
+    the same mode in the same priority order. ``subset`` is kept for
+    call-site stability: both profiles share the raw needles since
+    2026-12-24 (see :func:`_route_type_conditions`).
     """
+    del subset  # one form for both profiles
     expr: list[Any] = ["case"]
     for slug, basic_type in TRANSPORT_MODES:
-        for cond in _route_type_conditions(basic_type, subset=subset):
-            expr += [cond, outputs[slug]]
+        expr.append(["any", *_route_type_conditions(basic_type, subset=True)])
+        expr.append(outputs[slug])
     expr.append(fallback)
-    if subset:
-        return expr
-    return ["let", "rt", _RT_NORMALIZED, expr]
+    return expr
 
 
 def _transport_color_expr(colors: dict[str, str], *, subset: bool = False) -> list[Any]:
@@ -3196,9 +3765,9 @@ def _transport_style_base(colors: dict[str, str] | None = None) -> dict[str, Any
                         ["linear"],
                         ["zoom"],
                         11,
-                        0.16,
+                        0.14,
                         13,
-                        0.28,
+                        0.22,
                     ],
                 },
             },
@@ -3224,9 +3793,9 @@ def _transport_style_base(colors: dict[str, str] | None = None) -> dict[str, Any
                         ["linear"],
                         ["zoom"],
                         13,
-                        0.3,
+                        0.33,
                         14,
-                        0.35,
+                        0.435,
                     ],
                 },
             },
@@ -3289,15 +3858,7 @@ def _transport_style_base(colors: dict[str, str] | None = None) -> dict[str, Any
                 "filter": _TRANSPORT_CIRCLE_FILTER,
                 "layout": {
                     "icon-image": icon_image,
-                    "icon-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        14,
-                        0.35,
-                        16,
-                        0.5,
-                    ],
+                    "icon-size": _size_ladder(_OVERLAY_ICON_SIZE_STOPS),
                 },
             },
             {
@@ -3360,7 +3921,7 @@ def _transport_style_base(colors: dict[str, str] | None = None) -> dict[str, Any
                         ["linear"],
                         ["zoom"],
                         17,
-                        0.5,
+                        0.565,
                         19,
                         0.65,
                     ],
@@ -3497,12 +4058,7 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
                     "interpolate",
                     ["linear"],
                     ["zoom"],
-                    14,
-                    10,
-                    16,
-                    12,
-                    19,
-                    15,
+                    *_glyph_plate_radius(_OVERLAY_ICON_SIZE_STOPS),
                 ],
             },
         }
@@ -3573,9 +4129,9 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
                             ["linear"],
                             ["zoom"],
                             12,
-                            0.28,
+                            0.33,
                             14,
-                            0.35,
+                            0.435,
                         ],
                         "symbol-sort-key": deepcopy(_TRANSPORT_SORT_KEY),
                     },
@@ -3612,9 +4168,42 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
                 )
             )
         layers.append(layer)
-    doc["layers"] = layers
+    # FULL only: icon + name in ONE symbol (the subset twin keeps its
+    # separate, subset-clean label layers — text-optional and
+    # text-variable-anchor are outside its whitelist). A name that would
+    # collide is dropped (text-optional), never the icon, and no name
+    # ever appears where the icon was culled — the orphan labels a
+    # separate label layer places (advisor 2026-12-24). The subset's
+    # label layers are dropped here; their floors and sizes carry over
+    # (names z15, platform names z17).
+    text_paint: dict[str, Any] = {
+        "text-color": "#22303c",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.4,
+    }
+    merged: list[dict[str, Any]] = []
+    for layer in layers:
+        if layer["id"] in ("transport-stops-labels", "transport-stops-labels-detail"):
+            continue
+        if layer["id"] in ("transport-stops-icons", "transport-stops-icons-detail"):
+            detail = layer["id"].endswith("-detail")
+            text_size = (
+                _size_ladder([(17, 12.0), (19, 14.0)])
+                if detail
+                else ["step", ["zoom"], 0, 15, 11, 16, 12]
+            )
+            layer["layout"].update(
+                _poi_text_layout(
+                    text_size,
+                    ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+                )
+            )
+            layer["layout"]["text-field"] = ["coalesce", ["get", "stop_name"], ""]
+            layer["paint"] = {**layer.get("paint", {}), **text_paint}
+        merged.append(layer)
+    doc["layers"] = merged
     # the twins' manifest — what the frontend reads instead of guessing
-    doc["metadata"] = _selected_twins_metadata(layers)
+    doc["metadata"] = _selected_twins_metadata(merged)
     return doc
 
 
@@ -3735,31 +4324,130 @@ def _presence_plate(
     }
 
 
+#: Transit presence floors by mode (advisor 2026-12-24 — "main transport
+#: a bit earlier"): a STATION shows from the lowest floor of the basic
+#: GTFS route types it carries. Rail/metro and the lifts from z12,
+#: ferry docks z13, tram/trolleybus z14. Bern, phone viewport: 36 rail
+#: stations at z12, 5 at z14; 21 tram+bus and 75 bus-only "stations" at
+#: z14 — the bus floor is z15 (`:data:`TRANSPORT_PRESENCE_BUS_FLOOR`, the
+#: catch-all band), not z14.
+TRANSPORT_PRESENCE_MODE_FLOORS: tuple[tuple[int, int], ...] = (
+    (12, 2),  # rail
+    (12, 1),  # metro
+    (12, 12),  # monorail
+    (12, 7),  # funicular
+    (12, 6),  # gondola
+    (12, 5),  # cable tram (aerial lift)
+    (13, 4),  # ferry
+    (14, 0),  # tram
+    (14, 11),  # trolleybus
+)
+#: The stations layer's floor (its lowest band).
+TRANSPORT_PRESENCE_STATION_FLOOR: int = 12
+#: Bus-only stations (and stations of unnamed modes): the catch-all band.
+TRANSPORT_PRESENCE_BUS_FLOOR: int = TRANSPORT_PRESENCE_MODE_FLOORS[-1][0] + 1
+#: Standalone stops (bus stops): owner 2026-12-24 — "only show early when
+#: active": z16 as presence (names z17); the interactive transport
+#: overlay keeps them from z14.
+TRANSPORT_PRESENCE_STOP_FLOOR: int = 16
+
+
+def _transport_presence_station_filter() -> list[Any]:
+    """Stations (``location_type`` 1) banded by their most defining mode:
+    a station shows from the LOWEST floor of the basic route types it
+    carries (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`); a station of a mode
+    the table does not name (or without route types) takes the last
+    band's floor + 1. Several ``["zoom"]`` comparisons and no zoom-based
+    ``step``/``interpolate`` — the style spec admits any number of the
+    former in a filter."""
+    bands: dict[int, list[Any]] = {}
+    for zoom, basic_type in TRANSPORT_PRESENCE_MODE_FLOORS:
+        bands.setdefault(zoom, []).extend(
+            _route_type_conditions(basic_type, subset=True)
+        )
+    zooms = sorted(bands)
+    choices: list[Any] = [
+        ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
+    ]
+    choices.append([">=", ["zoom"], zooms[-1] + 1])
+    return [
+        "all",
+        ["==", ["get", "location_type"], 1],
+        ["any", *choices],
+    ]
+
+
+def _transport_presence_sort_key() -> list[Any]:
+    """Collision priority of a station (ascending — the lowest key is
+    placed first and wins): rail, metro, tram, trolleybus, ferry, the
+    lifts, everything else (bus)."""
+
+    def present(*basic_types: int) -> list[Any]:
+        return [
+            "any",
+            *[
+                condition
+                for basic_type in basic_types
+                for condition in _route_type_conditions(basic_type, subset=True)
+            ],
+        ]
+
+    key: list[Any] = ["case"]
+    for rank, modes in enumerate(((2,), (1,), (0, 11), (4,), (7, 6, 5, 12))):
+        key.extend((present(*modes), rank))
+    key.append(len(TRANSPORT_MODES))
+    return key
+
+
+def _transport_presence_stops_filter() -> list[Any]:
+    """Standalone stops — a platform/stop (``location_type`` ≠ 1) without
+    a parent station; parented platforms are represented by their station
+    at these zooms (the overlay's neighborhood-band rule)."""
+    return [
+        "case",
+        ["==", ["get", "location_type"], 1],
+        False,
+        ["has", "parent_station"],
+        False,
+        True,
+    ]
+
+
 def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
     """The transport family's PASSIVE basemap presence (``role=presence``).
 
     "My POIs, not the basemap's" (owner 2026-11-17): stations show in
     the Wodore vector basemaps when the interactive overlay is OFF —
-    zoomed-in only (icons z14, names z15: the overlay's own icon and
-    label floors, so a station looks the same whether the overlay is
-    on or off) — replacing the basemaps' native transit POIs (OFM
-    ``poi_transit``, MTK ``wd-station*``: both removed). The style
-    endpoint composes the row's document into basemap documents at
-    SERVE time (api.basemap_composition; admin edits survive) and the
-    CI dump composes the same way, so the validated document is the
-    served document.
+    "main transport a bit earlier" than the other POIs (owner 2026-12-24),
+    banded by mode (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`): rail/metro
+    stations and the lifts from z12, ferry docks z13, tram and trolleybus
+    z14, bus stations z15; rail/metro names from z13, the others z16 —
+    replacing the basemaps' native transit POIs (OFM ``poi_transit``,
+    MTK ``wd-station*``: both removed). The style endpoint composes the
+    row's document into basemap documents at SERVE time
+    (api.basemap_composition; admin edits survive) and the CI dump
+    composes the same way, so the validated document is the served
+    document.
 
-    Placement: directly below the keeper-label band — icons behind
-    every label from the first keeper layer up (place and peak labels
-    from rank 3, water labels from rank 3); road, park, contour and
-    rank-4/5 place/water labels yield to them. A selection
-    plate under the icon, with its icon twin
-    (:func:`_selected_icon_twin`), gives a selected passive station the
-    same ring a selected overlay station gets — raised on top like an
-    overlay's. While the overlay is on it
-    replaces the presence (the frontend hides the family's
-    ``wd-basemap-transit-*`` namespace — the legacy alias of this
-    family's prefix).
+    Two bands, both collision-aware since 2026-12-24 (owner: "it should
+    not collide — hide by importance"; supersedes "icons always draw" of
+    2026-11-27) with the mode as the priority (``symbol-sort-key``):
+
+    * ``wd-basemap-transit-stations`` (+ its plate ``-stations-selected``
+      and twin ``-stations-icon``): the stations, ABOVE the street labels
+      (directly below the keeper-label band — major city/peak labels stay
+      on top, the labels below yield to a station). Icon and name in one
+      symbol: a colliding name drops, never the station. Transitland
+      types bus stop areas as ``location_type`` 1 too (75 bus-only
+      "stations" in one Bern z14 phone viewport), hence their later
+      floor;
+    * ``wd-basemap-transit-stops`` (+ ``-stops-selected``,
+      ``-stops-selected-icon``): standalone stops from z16, BELOW the
+      basemap's road labels — street names win, the stops fill the gaps.
+
+    While the overlay is on it replaces the presence (the frontend hides
+    the family's ``wd-basemap-transit-*`` namespace — the legacy alias of
+    this family's prefix).
     """
     palette = {**TRANSPORT_FALLBACK_COLORS, **(colors or {})}
     prefix = TRANSPORT_BASEMAP_SPRITE_ID + ":"
@@ -3773,84 +4461,110 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             ]
     icon_image.append(prefix + "mono/transport.transport")
 
-    # plate, twin, icon, labels: the twin is DERIVED from the icon
-    # layer (:func:`_selected_icon_twin` — the same ladder, so the two
-    # cannot drift apart) and sits right after its plate; the icon
-    # always draws over the plate, the twin over both when raised.
-    plate: dict[str, Any] = _presence_plate(
-        layer_id=f"{_TRANSPORT_BASEMAP_PREFIX}-stations-selected",
-        source="wd-basemap-transitland-stops",
-        source_layer="stops",
-        minzoom=14,
-        # the icon layer's own filter
-        filt=["==", ["get", "location_type"], 1],
-        # the overlay plate's ring and its exact radius ladder —
-        # same icon size (0.35 at z14), so the same ring
-        ring=_TRANSPORT_SELECTED_RING,
-        radius=(14, 10, 16, 12, 19, 15),
-    )
-    icons: dict[str, Any] = {
-        # stations only — the interchange hierarchy reads even
-        # without the overlay. Presence floors MATCH the
-        # overlay's icon band (icons z14, names z15) so a
-        # station looks the same zoomed in whether the overlay
-        # is on or off; before, the passive presence came a
-        # zoom earlier than the overlay (owner 2026-11-26:
-        # "basemap transport icons are coming too early").
-        "id": f"{_TRANSPORT_BASEMAP_PREFIX}-stations",
-        "type": "symbol",
-        "source": "wd-basemap-transitland-stops",
-        "source-layer": "stops",
-        "minzoom": 14,
-        "filter": ["==", ["get", "location_type"], 1],
-        "layout": {
-            "icon-image": icon_image,
-            "icon-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                0.35,
-                17,
-                0.5,
-            ],
-            # ICONS ALWAYS DRAW — AND CLAIM SPACE. Transitland
-            # types bus stops as ``location_type`` 1 too — 46
-            # "stations" within one z14 tile around Interlaken
-            # Ost — and a collision-active icon was culled down
-            # to 5 placed (owner report: the main station losing
-            # to a bus stop). allow-overlap: no icon is ever
-            # culled, by another icon or by a label. NO
-            # ignore-placement (owner 2026-11-27: "icon is behind
-            # label of street"): the icon takes collision space,
-            # so the minor labels placed after it — the block
-            # sits right below the keeper band — yield to it,
-            # exactly like the interactive overlay's icons. The
-            # major city/peak labels are placed before it and
-            # still paint over it.
-            "icon-allow-overlap": True,
-        },
-        "paint": {
-            "icon-color": _transport_color_expr(palette, subset=True),
-            "icon-halo-color": "#ffffff",
-            "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
-            "icon-halo-blur": 0,
-        },
-    }
-    layers: list[dict[str, Any]] = [
-        plate,
-        _selected_icon_twin(
-            plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
-        ),
-        icons,
+    rail: list[Any] = [
+        "any",
+        *_route_type_conditions(2, subset=True),
+        *_route_type_conditions(1, subset=True),
     ]
+    icon_paint: dict[str, Any] = {
+        "icon-color": _transport_color_expr(palette, subset=True),
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+        "icon-halo-blur": 0,
+    }
+    text_paint = _poi_text_paint(deepcopy(icon_paint["icon-color"]))
+
+    def band(
+        suffix: str,
+        minzoom: int,
+        filt: list[Any],
+        placement: str | None,
+        text_layout: dict[str, Any],
+    ) -> list[dict[str, Any]]:
+        """plate, twin, icons+names — the twin is DERIVED from the icon
+        layer (:func:`_selected_icon_twin`: the same ladder, no text) and
+        sits right after its plate."""
+        plate: dict[str, Any] = _presence_plate(
+            layer_id=f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}-selected",
+            source="wd-basemap-transitland-stops",
+            source_layer="stops",
+            minzoom=minzoom,
+            filt=filt,
+            ring=_TRANSPORT_SELECTED_RING,
+            radius=_presence_plate_radius(),
+        )
+        icons: dict[str, Any] = {
+            "id": f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}",
+            "type": "symbol",
+            "source": "wd-basemap-transitland-stops",
+            "source-layer": "stops",
+            "minzoom": minzoom,
+            "filter": filt,
+            "layout": {
+                "icon-image": icon_image,
+                "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
+                "icon-padding": _PRESENCE_ICON_PADDING,
+                "symbol-sort-key": _transport_presence_sort_key(),
+                **text_layout,
+            },
+            "paint": {**icon_paint, **text_paint},
+        }
+        twin = _selected_icon_twin(
+            plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
+        )
+        layers = [plate, twin, icons]
+        if placement is not None:
+            icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
+        return layers
+
+    stations = band(
+        "stations",
+        minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
+        filt=_transport_presence_station_filter(),
+        placement=None,  # the keeper band
+        text_layout={
+            **_poi_text_layout(
+                [
+                    "step",
+                    ["zoom"],
+                    0,
+                    13,
+                    ["case", rail, 12, 0],
+                    16,
+                    ["case", rail, 13, 11],
+                    17,
+                    12,
+                ],
+                # rail/metro names one weight heavier (12 → 13 px)
+                [
+                    "case",
+                    rail,
+                    ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
+                    ["literal", list(_POI_TEXT_FONT)],
+                ],
+            ),
+            "text-field": ["coalesce", ["get", "stop_name"], ""],
+        },
+    )
+    stops = band(
+        "stops",
+        minzoom=TRANSPORT_PRESENCE_STOP_FLOOR,
+        filt=_transport_presence_stops_filter(),
+        placement=PLACEMENT_STREET_LABELS,
+        text_layout={
+            **_poi_text_layout(_poi_label_text_size(TRANSPORT_PRESENCE_STOP_FLOOR + 1)),
+            "text-field": ["coalesce", ["get", "stop_name"], ""],
+        },
+    )
+    layers: list[dict[str, Any]] = [*stations, *stops]
     return {
         # A PRESENCE-layer style document (role=presence row, one per
         # family, composed into the basemaps linked to it): spec-legal
         # root keys only — the layer IDS carry the always-replace
         # namespace (wd-basemap-transit-*), and compose_basemap_style
-        # places it directly below the keeper-label band (a presence
-        # block never carries a slot).
+        # places the stations directly below the keeper-label band and
+        # the stops below the street labels (a presence block never
+        # carries a slot).
         "version": 8,
         "name": "transport-stops-presence",
         "glyphs": GLYPHS,
@@ -3865,7 +4579,8 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                 "type": "vector",
                 "tiles": ["{{env:MARTIN_TILE_URL}}/transitland_stops/{z}/{x}/{y}.mlt"],
                 "encoding": "mlt",
-                "minzoom": 11,
+                # the stations' floor — nothing is requested below it
+                "minzoom": TRANSPORT_PRESENCE_STATION_FLOOR,
                 "maxzoom": 14,
                 # The SAME stable identity the interactive overlay
                 # promotes: a click on a passive station icon must
@@ -3874,67 +4589,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                 "promoteId": "onestop_id",
             }
         },
-        "layers": [
-            *layers,
-            {
-                # the station NAME — decoration that still claims its
-                # space: the block sits right below the keeper band, so
-                # the minor labels (roads, water, lesser places) placed
-                # after it yield to a name too, as they do to the
-                # overlay's labels. No icon is ever evicted by a name —
-                # icons always draw (allow-overlap above). Names declutter
-                # each other; rail/metro stations sort FIRST so their
-                # names win a crowded tile over bus-stop "stations".
-                "id": f"{_TRANSPORT_BASEMAP_PREFIX}-stations-label",
-                "type": "symbol",
-                "source": "wd-basemap-transitland-stops",
-                "source-layer": "stops",
-                # names one zoom LATER than the icons, and at the
-                # overlay's label floor (owner: "show basemap transport
-                # labels later")
-                "minzoom": 15,
-                "filter": ["==", ["get", "location_type"], 1],
-                "layout": {
-                    "text-field": ["coalesce", ["get", "stop_name"], ""],
-                    "text-font": ["Barlow Semi Condensed Regular", "Noto Sans Regular"],
-                    "text-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        15,
-                        10,
-                        17,
-                        12,
-                    ],
-                    "text-anchor": "left",
-                    "text-offset": [0.9, 0],
-                    # FULL profile only (symbol-sort-key is outside the
-                    # subset whitelist): rail (2) / metro (1) stations
-                    # before tram (0) before everything else
-                    # (a mode is "present" when ANY of its four
-                    # delimiter-position checks matches — see
-                    # _route_type_conditions)
-                    "symbol-sort-key": [
-                        "case",
-                        [
-                            "any",
-                            *_route_type_conditions(2, subset=True),
-                            *_route_type_conditions(1, subset=True),
-                        ],
-                        0,
-                        ["any", *_route_type_conditions(0, subset=True)],
-                        1,
-                        2,
-                    ],
-                },
-                "paint": {
-                    "text-color": "hsla(220, 14%, 42%, 1)",
-                    "text-halo-blur": 0.5,
-                    "text-halo-color": "rgba(242, 247, 244, 0.9)",
-                    "text-halo-width": 1,
-                },
-            },
-        ],
+        "layers": layers,
         # the twins' manifest — what the frontend reads instead of
         # guessing twins by suffix (merged into the basemaps this
         # block composes into by compose_basemap_style)
@@ -3942,33 +4597,42 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     }
 
 
+#: The accommodations presence's floors (advisor 2026-12-24): icons z14
+#: (every accommodation carries importance 80 — density is collision's
+#: job), names z16.
+ACCOMMODATIONS_PRESENCE_FLOOR: int = 14
+ACCOMMODATIONS_PRESENCE_LABEL_ZOOM: int = 16
+
+
 def accommodations_presence_style() -> dict[str, Any]:
     """The accommodations family's PASSIVE basemap presence.
 
-    Owner contract (2026-11-23): zoomed-in only (z10 floor — later
-    than the interactive overlay's z5 clusters), ALWAYS the mono icon
-    in the category color (SDF tint, no per-kind icon art), name
-    labels from z15. Icons always draw and never claim space — the
-    accommodations overlay's own 2026-11-23 exemption, mirrored (the
-    transport presence claims instead, like ITS overlay). The block is
-    composed directly below the keeper-label band — labels from the
-    first keeper layer up stay on top, the rest yield (see
-    compose_basemap_style). The layer ids carry the always-replace
-    namespace the
-    frontend hides while the interactive overlay is toggled on. The
-    selection plate has its icon twin (:func:`_selected_icon_twin`) and
-    the document its ``wd:selected_twins`` manifest.
+    Zoomed-in only — icons z14 (:data:`ACCOMMODATIONS_PRESENCE_FLOOR`,
+    later than the interactive overlay's z5 clusters; owner 2026-12-24:
+    "presence POIs are too early … most at street level"), ALWAYS the
+    mono icon in the category color (SDF tint, no per-kind icon art),
+    names from z16 in the same symbol. The block is composed directly
+    below the keeper-label band — labels from the first keeper layer up
+    stay on top, the rest yield (see compose_basemap_style). Every icon
+    is collision-aware since 2026-12-24 (owner: "it should not collide —
+    hide by importance"; supersedes the 2026-11-23 "always draw and never
+    claim space" exemption): a place yields to what was placed before it
+    and claims its box for what comes after. The layer ids carry the
+    always-replace namespace the frontend hides while the interactive
+    overlay is toggled on. The selection plate has its icon twin
+    (:func:`_selected_icon_twin`) and the document its
+    ``wd:selected_twins`` manifest.
     """
     prefix = presence_layer_prefix("accommodations")
-    # plate, twin, icon, labels: the twin is DERIVED from the icon
-    # layer (:func:`_selected_icon_twin` — the same ladder, so the two
-    # cannot drift apart) and sits right after its plate; the icon
-    # always draws over the plate, the twin over both when raised.
+    # plate, twin, icon: the twin is DERIVED from the icon layer
+    # (:func:`_selected_icon_twin` — the same ladder, so the two cannot
+    # drift apart) and sits right after its plate; the icon always
+    # draws over the plate, the twin over both when raised.
     plate: dict[str, Any] = _presence_plate(
         layer_id=f"{prefix}selected",
         source="wd-basemap-accommodations",
         source_layer="geoplaces",
-        minzoom=10,
+        minzoom=ACCOMMODATIONS_PRESENCE_FLOOR,
         # the icons layer's own unclustered filter
         filt=["<=", ["get", "count"], 1],
         # the overlay plate's ring: the icon's category color
@@ -3979,25 +4643,18 @@ def accommodations_presence_style() -> dict[str, Any]:
             ["feature-state", "color"],
             "#2673bf",
         ],
-        # the overlay plate's ladder is cut for its large icons;
-        # these icons are 0.22 → 0.38, so ~28 px per unit of
-        # icon-size (the transport plate's ratio) gives the ring
-        radius=(10, 6.5, 13, 8.5, 16, 11, 20, 13),
+        radius=_presence_plate_radius(),
     )
     icons: dict[str, Any] = {
-        "//#id": "z10+ mono icons in the category color — "
-        "ALWAYS drawn (allow-overlap + ignore-placement: a "
-        "collision-active icon was culled by its neighbours "
-        "when zoomed in; an icon never claims space either, so "
-        "it evicts nothing — the accommodations overlay's own "
-        "2026-11-23 exemption, mirrored; the transport presence "
-        "claims instead, like ITS overlay). Names live in the "
-        "label layer",
+        "//#id": "z14+ mono icons in the category color with their names "
+        "from z16 — collision-aware (the least important place yields "
+        "first, the box is claimed; every place is importance 80, so "
+        "collision alone paces a village of huts), importance-sorted",
         "id": f"{prefix}icons",
         "type": "symbol",
         "source": "wd-basemap-accommodations",
         "source-layer": "geoplaces",
-        "minzoom": 10,
+        "minzoom": ACCOMMODATIONS_PRESENCE_FLOOR,
         "filter": ["<=", ["get", "count"], 1],
         "layout": {
             # mono only at every zoom (owner: "always with mono
@@ -4017,19 +4674,12 @@ def accommodations_presence_style() -> dict[str, Any]:
                     ACCOMMODATIONS_SPRITE_ID + ":mono/amenity.accommodation.unknown",
                 ],
             ],
-            "icon-size": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                10,
-                0.22,
-                13,
-                0.3,
-                16,
-                0.38,
-            ],
-            "icon-allow-overlap": True,
-            "icon-ignore-placement": True,
+            "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
+            "icon-padding": _PRESENCE_ICON_PADDING,
+            "symbol-sort-key": _poi_sort_key(),
+            **_poi_text_layout(
+                _poi_label_text_size(ACCOMMODATIONS_PRESENCE_LABEL_ZOOM)
+            ),
         },
         "paint": {
             "icon-color": [
@@ -4040,6 +4690,9 @@ def accommodations_presence_style() -> dict[str, Any]:
             "icon-halo-color": "#ffffff",
             "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
             "icon-halo-blur": 0,
+            **_poi_text_paint(
+                ["coalesce", ["get", "parent_color"], ["get", "color"], "#5a6472"]
+            ),
         },
     }
     layers: list[dict[str, Any]] = [
@@ -4069,54 +4722,14 @@ def accommodations_presence_style() -> dict[str, Any]:
                     )
                 ],
                 "encoding": "mlt",
-                "minzoom": 5,
+                # the floor of the only layer reading it (icons z14)
+                "minzoom": ACCOMMODATIONS_PRESENCE_FLOOR,
                 "maxzoom": 14,
                 # same stable identity as the interactive overlay
                 "promoteId": "slug",
             }
         },
-        "layers": [
-            *layers,
-            {
-                "//#id": "names from z15 — importance-sorted so the "
-                "notable places win; they claim their space (minor "
-                "labels yield) and declutter each other; no icon is "
-                "ever evicted by a name (icons always draw)",
-                "id": f"{prefix}labels",
-                "type": "symbol",
-                "source": "wd-basemap-accommodations",
-                "source-layer": "geoplaces",
-                "minzoom": 15,
-                "filter": ["<=", ["get", "count"], 1],
-                "layout": {
-                    "text-field": ["coalesce", ["get", "name"], ""],
-                    "text-font": [
-                        "Barlow Semi Condensed Regular",
-                        "Noto Sans Regular",
-                    ],
-                    "text-size": [
-                        "interpolate",
-                        ["linear"],
-                        ["zoom"],
-                        15,
-                        10,
-                        17,
-                        12,
-                    ],
-                    "text-anchor": "left",
-                    "text-offset": [0.9, 0],
-                    # ascending sort with negated importance → the
-                    # MOST important places first → they win collision
-                    "symbol-sort-key": ["-", 0, ["get", "importance"]],
-                },
-                "paint": {
-                    "text-color": "hsla(220, 14%, 42%, 1)",
-                    "text-halo-blur": 0.5,
-                    "text-halo-color": "rgba(242, 247, 244, 0.9)",
-                    "text-halo-width": 1,
-                },
-            },
-        ],
+        "layers": layers,
         # the twins' manifest — what the frontend reads instead of
         # guessing twins by suffix (merged into the basemaps this
         # block composes into by compose_basemap_style)
@@ -4162,9 +4775,31 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
 #: rotates ``?v=`` even when no row's data changed (otherwise an
 #: immutable URL could serve the previous stacking for up to a year).
 #: Same pattern as the tile sources' ``revision`` (tile_assets.py).
-STYLE_COMPOSITION_REVISION = (
-    4  # 4: presence selection twins + the merged wd:selected_twins manifest
+STYLE_COMPOSITION_REVISION = 5  # 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
+
+#: Serve order of the presence blocks — the cross-family collision
+#: priority (advisor 2026-12-24: MapLibre places the LAST layer of a
+#: style first within a tile zoom, and the first-placed symbol wins a
+#: collision, so the block composed highest — first in this tuple — wins
+#: against the ones below it): transit stations before hospitals before
+#: accommodations before the outdoor shops; the low-tier bands (below
+#: the street labels) keep the same relative order. A presence slug the
+#: tuple does not name sorts after the named ones, alphabetically.
+PRESENCE_SERVE_ORDER: tuple[str, ...] = (
+    "transport-stops-presence",
+    "health_and_emergency-presence",
+    "accommodations-presence",
+    "outdoor_services-presence",
+    "restaurant-presence",
 )
+
+
+def presence_serve_key(slug: str) -> tuple[int, str]:
+    """Sort key of a presence row's slug in :data:`PRESENCE_SERVE_ORDER`."""
+    try:
+        return (PRESENCE_SERVE_ORDER.index(slug), slug)
+    except ValueError:
+        return (len(PRESENCE_SERVE_ORDER), slug)
 
 
 def keeper_label_index(layers: list[dict[str, Any]]) -> int | None:
@@ -4183,6 +4818,66 @@ def keeper_label_index(layers: list[dict[str, Any]]) -> int | None:
     )
 
 
+#: The basemap's own street/road name layers, by layer-id prefix (MTK
+#: ``road_*_label``, OpenFreeMap ``highway-name-*``, Liberty
+#: ``road_label``/``housenum_label``). A LOW-tier presence band composes
+#: below the first of them in style order — placed after every street
+#: name, so the names win and the band fills the gaps between them.
+STREET_LABEL_PREFIXES: tuple[str, ...] = (
+    "road_",
+    "road-",
+    "highway-name",
+    "highway_name",
+    "street_",
+    "street-",
+    "housenum_label",
+)
+
+
+def _has_text_field(layer: Mapping[str, Any]) -> bool:
+    return layer.get("type") == "symbol" and "text-field" in (layer.get("layout") or {})
+
+
+def _is_basemap_label(layer: Mapping[str, Any]) -> bool:
+    """A label layer of the BASEMAP itself — a presence band carries its
+    names on its own icon layers (``wd-basemap-<family>-*``), which are
+    never an anchor for another band."""
+    return _has_text_field(layer) and not str(layer.get("id", "")).startswith(
+        "wd-basemap-"
+    )
+
+
+def street_label_index(layers: list[dict[str, Any]]) -> int | None:
+    """Where a LOW-tier presence band goes: the index of the FIRST street
+    label layer below the keeper band — the band lands right above it in
+    the list, i.e. below every street name. No street labels: before the
+    first text-bearing symbol layer below the keeper band (every label
+    wins); no such layer either: ``None`` (:func:`compose_basemap_style`
+    then takes the keeper band, or appends)."""
+    limit = keeper_label_index(layers)
+    if limit is None:
+        limit = len(layers)
+    for index, layer in enumerate(layers[:limit]):
+        layer_id = str(layer.get("id", ""))
+        if layer_id.startswith(STREET_LABEL_PREFIXES) and _is_basemap_label(layer):
+            return index
+    for index, layer in enumerate(layers[:limit]):
+        if _is_basemap_label(layer):
+            return index
+    return None
+
+
+def layer_placement(layer: Mapping[str, Any]) -> str:
+    """The presence band a layer belongs to: ``PLACEMENT_KEEPER_BAND``
+    unless the layer's ``metadata`` names ``PLACEMENT_STREET_LABELS``."""
+    metadata = layer.get("metadata")
+    if isinstance(metadata, dict) and metadata.get(PRESENCE_PLACEMENT_KEY) == (
+        PLACEMENT_STREET_LABELS
+    ):
+        return PLACEMENT_STREET_LABELS
+    return PLACEMENT_KEEPER_BAND
+
+
 def compose_basemap_style(
     doc: dict[str, Any],
     blocks: list[dict[str, Any]],
@@ -4191,7 +4886,7 @@ def compose_basemap_style(
     """Merge overlay basemap blocks into a basemap style document.
 
     Generic serve/dump-time composition (owner 2026-11-17, slot
-    anchors 2026-11-18):
+    anchors 2026-11-18, two-tier presence 2026-12-24):
 
     * sprite entries append (deduped by id — a basemap's own ids win);
     * sources merge (existing ids win);
@@ -4212,6 +4907,12 @@ def compose_basemap_style(
       (external basemap): before the first symbol layer carrying a
       ``text-field`` (the label band — POIs belong there); no symbols
       at all: append.
+    * a presence block's layers whose ``metadata`` names the
+      ``street-labels`` placement (:data:`PRESENCE_PLACEMENT_KEY` — the
+      LOW tier: restaurants, practices, bus stops) insert below the
+      street labels instead (:func:`street_label_index`): placed after
+      every street name, they yield to them and fill the gaps. The high
+      tier keeps its block order;
     * the blocks' ``wd:selected_twins`` manifests
       (:data:`SELECTED_TWINS_METADATA_KEY`) append to the basemap's own,
       in block order — the composed document lists every selection twin
@@ -4220,9 +4921,26 @@ def compose_basemap_style(
       basemap without twins of its own gains the key only when a block
       brings one.
 
+    Blocks arrive highest priority first — the cross-family collision
+    order, :data:`PRESENCE_SERVE_ORDER`, which every caller (serve, dump,
+    admin preview through the serve path) applies with
+    :func:`presence_serve_key` — and the first one wins a collision: it is
+    composed LAST in the layer list, as MapLibre places later layers
+    first.
+
     The caller passes a copy; this mutates and returns ``doc``.
     """
-    for block in blocks:
+    low_tier: list[dict[str, Any]] = []
+    high_tier: list[dict[str, Any]] = []
+    # ``blocks`` arrive HIGHEST priority first (:data:`PRESENCE_SERVE_ORDER`
+    # — the serve path and the dump sort them by :func:`presence_serve_key`).
+    # Compose the LOWEST priority first: every insertion lands after the
+    # previous ones (the keeper band's index moves with them), and MapLibre
+    # places the layer LATER in the list first — so the first block ends up
+    # last, directly under the keeper band, and wins every collision
+    # (verified in MapLibre GL JS: of two overlapping symbols the later
+    # layer is the one drawn).
+    for block in reversed(blocks):
         doc.setdefault("sprite", [])
         known = {s.get("id") for s in doc["sprite"] if isinstance(s, dict)}
         known_urls = {s.get("url") for s in doc["sprite"] if isinstance(s, dict)}
@@ -4237,6 +4955,16 @@ def compose_basemap_style(
         layers = block.get("layers", [])
         if not layers:
             continue
+        low_tier.extend(
+            layer
+            for layer in layers
+            if layer_placement(layer) == PLACEMENT_STREET_LABELS
+        )
+        high = [
+            layer
+            for layer in layers
+            if layer_placement(layer) != PLACEMENT_STREET_LABELS
+        ]
         index: int | None = None
         slot = block.get("slot")
         if slot and isinstance(anchors, dict):
@@ -4253,18 +4981,37 @@ def compose_basemap_style(
         if index is None:
             # label-band fallback: first symbol layer with a text field
             for i, layer in enumerate(doc["layers"]):
-                if layer.get("type") == "symbol" and "text-field" in (
-                    layer.get("layout") or {}
-                ):
+                if _is_basemap_label(layer):
                     index = i
                     break
+        high_tier.extend(high)
         if index is None:
-            doc["layers"].extend(deepcopy(layers))
+            doc["layers"].extend(deepcopy(high))
         else:
-            doc["layers"][index:index] = deepcopy(layers)
+            doc["layers"][index:index] = deepcopy(high)
         twins = document_twins(block)
         if twins:
             _append_selected_twins(doc, twins)
+    if low_tier:
+        # every block's HIGH tier placed, the LOW tiers follow in serve
+        # order: below the street labels — their index is below the
+        # keeper band, the insertions above did not move it — so every
+        # street name is placed first and wins. A basemap without any
+        # label below the keeper band takes the low tier right under the
+        # high tiers just placed (the list's later layers win, so it must
+        # never land after them).
+        street = street_label_index(doc["layers"])
+        if street is None:
+            high_ids = {str(layer.get("id")) for layer in high_tier}
+            street = next(
+                (
+                    index
+                    for index, layer in enumerate(doc["layers"])
+                    if str(layer.get("id")) in high_ids
+                ),
+                len(doc["layers"]),
+            )
+        doc["layers"][street:street] = deepcopy(low_tier)
     return doc
 
 

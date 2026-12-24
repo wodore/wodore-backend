@@ -613,30 +613,26 @@ def _poi_presence_layers() -> list[dict[str, Any]]:
     One ``role=presence`` row per family, BINDING the shared
     ``poi-presence`` template (full profile only — the block carries SDF
     halo paints and ``symbol-sort-key``) with the family as an explicit
-    binding. Icons from the row's ``min_zoom``, names from the
-    ``label_min_zoom`` binding — both to be judged visually on staging.
-    Composed into the wodore vector basemaps through their explicit
-    ``presence_layers`` lists. A COORDINATED release with the frontend,
-    which must list each family in ``PRESENCE_FAMILIES`` and in the
-    amenity selection entry before or with these rows.
+    binding. The row's ``min_zoom`` is the primary band's icon floor; the
+    bands' gates, placements and label zooms are bindings
+    (:func:`seed_lib.poi_presence_bindings`, owner 2026-12-24: zoomed-in
+    only, importance-gated, collision-aware). Composed into the wodore
+    vector basemaps through their explicit ``presence_layers`` lists. A
+    COORDINATED release with the frontend, which must list each family in
+    ``PRESENCE_FAMILIES`` and in the amenity selection entry before or
+    with these rows.
     """
     entries: list[dict[str, Any]] = []
     for family in lib.POI_PRESENCE_FAMILIES:
         spec = lib.AMENITY_OVERLAYS[family]
+        presence = lib.POI_PRESENCE_SPECS[family]
         entries.append(
             {
                 "slug": f"{family}-presence",
                 "role": MapLayer.Role.presence,
                 "name": f"{spec.name} (basemap presence)",
-                "description": (
-                    f"Passive basemap presence of the {spec.name.lower()} overlay: "
-                    f"mono icons in category colors from "
-                    f"z{lib.POI_PRESENCE_ICON_FLOOR}, name labels from "
-                    f"z{lib.POI_PRESENCE_LABEL_ZOOM} — icons always draw and never "
-                    "claim space, directly below the major labels. No slot: a "
-                    "presence always takes the keeper-band placement."
-                ),
-                "min_zoom": lib.POI_PRESENCE_ICON_FLOOR,
+                "description": _poi_presence_description(family, spec.name, presence),
+                "min_zoom": lib.poi_presence_floor(family),
                 "style_template": lib.POI_PRESENCE_TEMPLATE,
                 "style_bindings": lib.poi_presence_bindings(family),
                 "attributions": ["openstreetmap"],
@@ -645,8 +641,46 @@ def _poi_presence_layers() -> list[dict[str, Any]]:
     return entries
 
 
-#: Presence rows composed into the three wodore vector basemaps (slug
-#: order is the serve order of the blocks).
+def _band_description(band: lib.PresenceBand, what: str) -> str:
+    where = (
+        "above the street labels"
+        if band.placement == lib.PLACEMENT_KEEPER_BAND
+        else "below the street labels"
+    )
+    gate = (
+        "importance-gated ("
+        + ", ".join(f"z{zoom} ≥ {threshold}" for zoom, threshold in band.gate)
+        + ")"
+        if band.gate
+        else "ungated"
+    )
+    return (
+        f"{what} from z{band.min_zoom} ({gate}), names from "
+        f"z{band.label_min_zoom}, {where}"
+    )
+
+
+def _poi_presence_description(
+    family: str, name: str, presence: lib.PresenceSpec
+) -> str:
+    parts = [_band_description(presence.primary, "mono icons in category colors")]
+    if presence.minor is not None:
+        kinds = (
+            ", ".join(kind.rsplit(".", 1)[-1] for kind in (presence.minor.kinds or ()))
+            or "the family's other kinds"
+        )
+        parts.append(_band_description(presence.minor, kinds))
+    return (
+        f"Passive basemap presence of the {name.lower()} overlay: "
+        + "; ".join(parts)
+        + " — collision-aware (the least important place yields first). "
+        "No slot: a presence always takes the keeper-band placement."
+    )
+
+
+#: Presence rows composed into the three wodore vector basemaps. The
+#: SERVE order of the blocks is the explicit ``seed_lib.PRESENCE_SERVE_ORDER``
+#: (the cross-family collision priority), not this list's.
 WODORE_PRESENCE_LAYERS: list[str] = [
     "transport-stops-presence",
     "accommodations-presence",
@@ -698,9 +732,10 @@ def _style_templates() -> list[dict[str, Any]]:
             "name": "POI basemap presence",
             "description": (
                 "The POI families' passive basemap presence: selection plate, "
-                "always-drawn mono SDF icons in the category color, importance-"
-                "sorted names — composed below the keeper-label band. Bound "
-                "per family."
+                "collision-aware mono SDF icons in the category color with "
+                "their names (zoom × importance-gated, importance-sorted) — "
+                "the primary band composed below the keeper-label band, the "
+                "minor band below the street labels. Bound per family."
             ),
             "version": STYLE_SPEC_VERSION,
             "styl_ignored_rules": None,
@@ -940,13 +975,16 @@ LAYERS: list[dict[str, Any]] = [
         "role": MapLayer.Role.presence,
         "name": "Transport stops (basemap presence)",
         "description": (
-            "Passive basemap presence of the transport overlay: "
-            "stations as mono icons in mode colors from z14, names "
-            "from z15 — directly below the major labels: minor "
-            "labels yield to the icons, the major ones stay on top. "
-            "No slot: a presence always takes the keeper-band placement."
+            "Passive basemap presence of the transport overlay: stations "
+            "as collision-aware mono icons in mode colors, banded by mode "
+            "(rail/metro and lifts z12, ferry z13, tram z14, bus z15) with "
+            "rail names from z13 and the others from z16 — directly below "
+            "the major labels: minor labels yield to the icons, the major "
+            "ones stay on top; standalone bus stops from z16 below the street "
+            "labels. No slot: a presence always takes the keeper-band "
+            "placement."
         ),
-        "min_zoom": 14,
+        "min_zoom": lib.TRANSPORT_PRESENCE_STATION_FLOOR,
         "style": lib.transport_presence_style(),
         "attributions": ["transitland", "openstreetmap"],
     },
@@ -956,12 +994,10 @@ LAYERS: list[dict[str, Any]] = [
         "name": "Accommodations (basemap presence)",
         "description": (
             "Passive basemap presence of the accommodations overlay: "
-            "mono icons in category colors from z10, name labels "
-            "from z15 — icons always draw and never claim space (the "
-            "overlay's 2026-11-23 exemption), directly below the major "
-            "labels."
+            "collision-aware mono icons in category colors from z14, "
+            "names from z16, directly below the major labels."
         ),
-        "min_zoom": 10,
+        "min_zoom": lib.ACCOMMODATIONS_PRESENCE_FLOOR,
         "style": lib.accommodations_presence_style(),
         "attributions": ["openstreetmap"],
     },

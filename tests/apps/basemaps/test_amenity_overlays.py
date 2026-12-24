@@ -48,21 +48,33 @@ def _bound(subtree: str, profile: str = "full") -> dict[str, Any]:
 
 
 #: The band matrix (importance-scaled, see the AMENITY_OVERLAYS
-#: docstring for the staging counts/averages behind it).
+#: docstring for the staging counts/averages behind it): (overlay floor,
+#: cluster ceiling, label zoom). Since 2026-12-24 the cluster ceiling is
+#: the RAW floor − 3 (clusters stand in until the raw icons start, the
+#: two-zoom transition graduates nothing — ``importance_threshold=101``).
 EXPECTED_BANDS: dict[str, tuple[int, int, int]] = {
     # tier A (avg importance >= 50): accommodation parity
-    "restaurant": (5, 7, 11),
-    "health_and_emergency": (5, 7, 11),
-    "outdoor_services": (5, 7, 11),
+    "restaurant": (5, 11, 11),
+    "health_and_emergency": (5, 9, 11),
+    "outdoor_services": (5, 10, 11),
     # tier B (~30-50): appear mid-zoom, individual by z12
-    "groceries": (9, 9, 11),
-    "shopping": (9, 9, 11),
-    "tourism": (9, 9, 11),
-    "services": (9, 9, 11),
-    "finance": (9, 9, 11),
+    "groceries": (9, 11, 11),
+    "shopping": (9, 11, 11),
+    "tourism": (9, 10, 11),
+    "services": (9, 11, 11),
+    "finance": (9, 11, 11),
     # tier C (< 30): close-up only (toilets, parking)
     "utilities": (13, 11, 13),
     "automotive": (13, 11, 13),
+}
+
+#: The raw icons' floor per subtree (one zoom before the family's
+#: passive presence; 14 for every family without one).
+EXPECTED_RAW_FLOORS: dict[str, int] = {
+    "restaurant": 14,
+    "health_and_emergency": 12,
+    "outdoor_services": 13,
+    "tourism": 13,
 }
 
 
@@ -76,6 +88,9 @@ class AmenityBandTests(SimpleTestCase):
             assert spec.min_zoom == floor, subtree
             assert spec.cluster_max_zoom == cmz, subtree
             assert spec.max_label_zoom == label, subtree
+            # clusters stand in until the raw floor
+            assert spec.cluster_max_zoom == spec.raw_min_zoom - 3, subtree
+            assert spec.raw_min_zoom == EXPECTED_RAW_FLOORS.get(subtree, 14), subtree
 
     def test_orders_are_unique(self) -> None:
         orders = [spec.order for spec in lib.AMENITY_OVERLAYS.values()]
@@ -121,11 +136,11 @@ class AmenityStyleContractTests(SimpleTestCase):
         for subtree, (floor, _cmz, _label) in EXPECTED_BANDS.items():
             style = _bound(subtree)
             by_id = {layer["id"]: layer for layer in style["layers"]}
-            for layer_id in (
-                f"wd-{subtree}-clusters",
-                f"wd-{subtree}",
-            ):
-                assert by_id[layer_id]["minzoom"] == floor, layer_id
+            assert by_id[f"wd-{subtree}-clusters"]["minzoom"] == floor, subtree
+            # the raw icons start one zoom before the family's presence
+            # (owner 2026-12-24: "only show when zoomed in")
+            raw_floor = EXPECTED_RAW_FLOORS.get(subtree, 14)
+            assert by_id[f"wd-{subtree}"]["minzoom"] == raw_floor, subtree
             assert set(style["metadata"]["wd:slot_layers"]) == set(by_id)
 
     def test_sprite_is_per_subtree_with_root_fallback(self) -> None:
@@ -244,12 +259,12 @@ class AmenityStyleContractTests(SimpleTestCase):
                 layer = by_id[layer_id]
                 layout = layer["layout"]
                 # collision-aware: no forced overlap; importance negated
+                # (named places win the ties inside a kind)
                 assert "icon-allow-overlap" not in layout, (subtree, layer_id)
-                assert layout["symbol-sort-key"] == [
-                    "-",
-                    0,
-                    ["get", "importance"],
-                ], (subtree, layer_id)
+                assert layout["symbol-sort-key"] == lib._poi_sort_key(), (
+                    subtree,
+                    layer_id,
+                )
                 # hover = halo COLOR change only (owner 2026-11-08):
                 # the halo recolors to the category color; NO plate,
                 # NO size change, NO opacity change — and a SELECTED
@@ -317,8 +332,9 @@ class AmenityStyleContractTests(SimpleTestCase):
         icon (its filter matches one place — no count scale); the amenity
         template's twin carries the same zooms, sizes and multiplier and
         may only append the count scale, which is 1.0 at count 1."""
-        # accommodations: one ladder (owner-tuned) for the icon and its
-        # twin, the icon_scale parameter on every stop
+        # accommodations: one ladder (the shared overlay ladder since
+        # 2026-12-24) for the icon and its twin, the icon_scale parameter
+        # on every stop
         token = lib.ACCOMMODATIONS_ICON_SCALE_TOKEN
         by_id = {layer["id"]: layer for layer in lib.ACCOMMODATIONS_STYLE["layers"]}
         icon = by_id["wd-accommodations"]["layout"]
@@ -327,18 +343,11 @@ class AmenityStyleContractTests(SimpleTestCase):
             "interpolate",
             ["linear"],
             ["zoom"],
-            7,
-            ["*", 0.1, token],
-            9,
-            ["*", 0.3, token],
-            11,
-            ["*", 0.55, token],
-            13,
-            ["*", 0.75, token],
-            16,
-            ["*", 1.0, token],
-            20,
-            ["*", 1.25, token],
+            *[
+                item
+                for zoom, size in lib._AMENITY_ICON_SIZE_STOPS
+                for item in (zoom, ["*", size, token])
+            ],
         ]
         assert twin["layout"]["icon-size"] == icon["icon-size"]
         # the twin's own contract is untouched by the size fix
@@ -356,23 +365,9 @@ class AmenityStyleContractTests(SimpleTestCase):
             for layer in lib.ACCOMMODATIONS_STYLE_SUBSET["layers"]
             if layer["id"] == "wd-accommodations"
         )
-        assert subset["layout"]["icon-size"] == [
-            "interpolate",
-            ["linear"],
-            ["zoom"],
-            7,
-            0.1,
-            9,
-            0.3,
-            11,
-            0.55,
-            13,
-            0.75,
-            16,
-            1.0,
-            20,
-            1.25,
-        ]
+        assert subset["layout"]["icon-size"] == lib._size_ladder(
+            lib._AMENITY_ICON_SIZE_STOPS
+        )
         # amenity overlays (``poi-overlay`` template, multiplier resolved
         # to its default 1): the twin is the icon's ladder + the count
         # scale on every stop — nothing else
@@ -426,22 +421,27 @@ class AmenityStyleContractTests(SimpleTestCase):
                 assert no_color(selected=False, hovered=True) == "#718096", layer_id
                 assert no_color(selected=True, hovered=True) == "#ffffff", layer_id
 
-    def test_accommodations_overlap_exemption_from_z11(self) -> None:
-        """Overlay icons never evict basemap labels (mobile report
-        2026-11-23): the icon bands carry icon-ignore-placement and
-        icon-overlap "always" — icons always draw AND never claim
-        collision space, so city/peak labels survive overlay zooms.
-        (The old z11 "never→always" step let regional cluster icons
-        blank the place labels.)"""
+    def test_accommodations_icons_are_collision_aware_clusters_always_draw(
+        self,
+    ) -> None:
+        """Supersedes the 2026-11-23 "always draw and never claim"
+        exemption (owner 2026-12-24: "it should not collide — hide by
+        importance"): the raw icons yield to what was placed before them
+        and claim their box; the clusters always draw (a cluster stands
+        in for every member) and claim too — a passive presence icon or
+        a minor basemap label placed after them gives way. The plate
+        sits ABOVE the label band through the slot anchor, so the
+        city/peak keepers are placed before the overlay and survive."""
         style = lib.ACCOMMODATIONS_STYLE
         by_id = {layer["id"]: layer for layer in style["layers"]}
-        for layer_id in (
-            "wd-accommodations-clusters",
-            "wd-accommodations",
-        ):
-            layout = by_id[layer_id]["layout"]
-            assert layout["icon-overlap"] == "always", layer_id
-            assert layout["icon-ignore-placement"] is True, layer_id
+        raw = by_id["wd-accommodations"]["layout"]
+        assert "icon-overlap" not in raw and "icon-allow-overlap" not in raw
+        assert "icon-ignore-placement" not in raw
+        assert raw["symbol-sort-key"] == lib._poi_sort_key()
+        assert raw["icon-padding"] == lib._OVERLAY_ICON_PADDING
+        clusters = by_id["wd-accommodations-clusters"]["layout"]
+        assert clusters["icon-overlap"] == "always"
+        assert "icon-ignore-placement" not in clusters
 
     def test_subset_sprites_are_regular_packs(self) -> None:
         """Leaflet rasterizes sprite sheets as plain images — SDF packs
@@ -509,6 +509,11 @@ def eval_paint(expression: Any, properties: dict[str, Any]) -> Callable[..., Any
                 (value for arg in args if (value := run(arg, state)) is not None),
                 None,
             )
+        if op == "any":
+            return any(run(arg, state) for arg in args)
+        if op == "in":
+            haystack = run(args[1], state)
+            return isinstance(haystack, str) and run(args[0], state) in haystack
         if op == "case":
             *pairs, fallback = args
             for condition, value in zip(pairs[::2], pairs[1::2], strict=True):

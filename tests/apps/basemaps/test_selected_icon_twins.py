@@ -109,6 +109,20 @@ EXPECTED_TWINS: dict[str, tuple[str, str, str]] = {
         )
         for family in PRESENCE_FAMILIES
     },
+    # … the POI families' second (minor) band and the transit stops
+    **{
+        f"wd-basemap-{family}-minor-selected-icon": (
+            f"wd-basemap-{family}-minor-selected",
+            f"wd-basemap-{family}-minor-icons",
+            "slug",
+        )
+        for family in PRESENCE_FAMILIES
+    },
+    "wd-basemap-transit-stops-selected-icon": (
+        "wd-basemap-transit-stops-selected",
+        "wd-basemap-transit-stops",
+        "onestop_id",
+    ),
     "wd-basemap-transit-stations-selected-icon": (
         "wd-basemap-transit-stations-selected",
         "wd-basemap-transit-stations",
@@ -125,7 +139,13 @@ TWIN_LAYOUT_KEYS = frozenset(
     {"icon-image", "icon-size", "icon-allow-overlap", "icon-ignore-placement"}
 )
 TWIN_PAINT_KEYS = frozenset(
-    {"icon-color", "icon-halo-color", "icon-halo-width", "icon-halo-blur"}
+    {
+        "icon-color",
+        "icon-halo-color",
+        "icon-halo-width",
+        "icon-halo-blur",
+        "icon-opacity",
+    }
 )
 
 
@@ -153,7 +173,7 @@ def _bound_presence(family: str) -> dict[str, Any]:
         lib.STYLE_TEMPLATE_SCHEMAS[key],
         lib.poi_presence_bindings(family),
         binding.builtin_binding_values(
-            f"{family}-presence", float(lib.POI_PRESENCE_ICON_FLOOR), None
+            f"{family}-presence", float(lib.poi_presence_floor(family)), None
         ),
     )
     return strip_style_comments(binding.bind_style(lib.STYLE_TEMPLATES[key], values))
@@ -316,7 +336,14 @@ def _check_contract(name: str, document: dict[str, Any]) -> None:
         # the twin mirrors its icon layer ...
         assert twin["source"] == icon["source"], where
         assert twin["source-layer"] == icon["source-layer"], where
-        assert _zoom_range(twin, sources) == _zoom_range(icon, sources), where
+        # (a raw icon layer may start LATER than its plate and twin: the
+        # overlays' raw floor sits above the cluster band the plate also
+        # covers — a clustered feature has an empty id and the twin paints
+        # it transparent)
+        twin_range = _zoom_range(twin, sources)
+        icon_range = _zoom_range(icon, sources)
+        assert twin_range[0] <= icon_range[0], where
+        assert twin_range[1] == icon_range[1], where
         # ... and draws exactly where its plate draws
         assert _zoom_range(twin, sources) == _zoom_range(plate, sources), where
         layout = twin["layout"]
@@ -334,6 +361,14 @@ def _check_contract(name: str, document: dict[str, Any]) -> None:
         assert paint["icon-halo-color"] == "#ffffff", where
         assert paint["icon-halo-width"] == icon["paint"]["icon-halo-width"], where
         assert paint["icon-halo-blur"] == 0, where
+        # an empty id (anonymous cluster the filter lets through) paints
+        # transparent — the twin is only ever visible once it is named
+        assert paint["icon-opacity"] == [
+            "case",
+            ["==", ["get", entry["id"]], ""],
+            0,
+            1,
+        ], where
         assert "feature-state" not in json.dumps(twin), where
 
         # document order: right after its plate
@@ -402,7 +437,7 @@ def test_the_seed_defines_exactly_these_twins() -> None:
             found[entry["twin"]] = (entry["plate"], entry["icons"], entry["id"])
     assert found == EXPECTED_TWINS
     assert len(EXPECTED_TWINS) == (
-        1 + 1 + len(AMENITY) + 2 + 1 + len(PRESENCE_FAMILIES) + 1
+        1 + 1 + len(AMENITY) + 2 + 1 + 2 * len(PRESENCE_FAMILIES) + 2
     )
     # the manifest is the finished layer list read back: every inline
     # document derives it from its own (annotated) twins ...
@@ -453,11 +488,17 @@ def test_each_document_lists_its_own_twins() -> None:
             "transport-stops-selected-icon",
             "transport-stops-selected-detail-icon",
         ],
-        "transport-stops-presence": ["wd-basemap-transit-stations-selected-icon"],
+        "transport-stops-presence": [
+            "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stops-selected-icon",
+        ],
         "accommodations-presence": ["wd-basemap-accommodations-selected-icon"],
         **{subtree: [f"wd-{subtree}-selected-icon"] for subtree in AMENITY},
         **{
-            f"{family}-presence": [f"wd-basemap-{family}-selected-icon"]
+            f"{family}-presence": [
+                f"wd-basemap-{family}-selected-icon",
+                f"wd-basemap-{family}-minor-selected-icon",
+            ]
             for family in PRESENCE_FAMILIES
         },
     }
@@ -523,35 +564,31 @@ def test_transport_twins_one_per_zoom_band() -> None:
         # the band's mode tint, the fixed white halo — never the hover
         # recolor the band itself carries
         assert twin["paint"]["icon-color"] == icon["paint"]["icon-color"]
-        assert twin["paint"]["icon-color"][0] == "let"
+        assert twin["paint"]["icon-color"][0] == "case"
         assert twin["paint"]["icon-halo-color"] == "#ffffff"
         assert icon["paint"]["icon-halo-color"][0] == "case"
         assert twin["paint"]["icon-halo-width"] == icon["paint"]["icon-halo-width"]
         assert twin["paint"]["icon-halo-blur"] == 0
         assert "text-field" not in twin["layout"]
     # the detail twin rides the detail ladder, the band twin the band's
-    assert by_id["transport-stops-selected-icon"]["layout"]["icon-size"][3:] == [
-        14,
-        0.35,
-        16,
-        0.5,
-    ]
-    assert by_id["transport-stops-selected-detail-icon"]["layout"]["icon-size"][3:] == [
-        17,
-        0.5,
-        19,
-        0.65,
-    ]
+    for twin_id, icon_id in (
+        ("transport-stops-selected-icon", "transport-stops-icons"),
+        ("transport-stops-selected-detail-icon", "transport-stops-icons-detail"),
+    ):
+        assert (
+            by_id[twin_id]["layout"]["icon-size"]
+            == by_id[icon_id]["layout"]["icon-size"]
+        ), twin_id
     # the source promotes the key the twins filter on
     assert style["sources"]["transitland_stops"]["promoteId"] == "onestop_id"
     # plate, twin, band — twice
     ids = [layer["id"] for layer in style["layers"]]
-    assert ids[4:7] == [
+    assert ids[3:6] == [
         "transport-stops-selected",
         "transport-stops-selected-icon",
         "transport-stops-icons",
     ]
-    assert ids[8:11] == [
+    assert ids[6:9] == [
         "transport-stops-selected-detail",
         "transport-stops-selected-detail-icon",
         "transport-stops-icons-detail",
@@ -578,42 +615,52 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
         "transport-stops-presence",
     ]
     for slug, block in blocks.items():
-        plate, twin, icons, labels = block["layers"]
-        assert twin["id"] == plate["id"] + SUFFIX, slug
-        assert twin["id"] == EXPECTED_TWINS[twin["id"]][0] + SUFFIX, slug
-        assert icons["id"] == EXPECTED_TWINS[twin["id"]][1], slug
-        assert (
-            twin["source"] == icons["source"]
-            and twin["source-layer"] == icons["source-layer"]
-        )
-        # the icons layer's floor: the twin never draws below it
-        assert twin["minzoom"] == icons["minzoom"] == plate["minzoom"], slug
-        assert "maxzoom" not in twin, slug
-        assert twin["layout"]["icon-image"] == icons["layout"]["icon-image"], slug
-        assert twin["layout"]["icon-size"] == icons["layout"]["icon-size"], slug
-        assert twin["layout"]["icon-allow-overlap"] is True, slug
-        assert twin["layout"]["icon-ignore-placement"] is True, slug
-        assert twin["paint"]["icon-color"] == icons["paint"]["icon-color"], slug
-        assert twin["paint"]["icon-halo-color"] == "#ffffff", slug
-        assert twin["paint"]["icon-halo-width"] == icons["paint"]["icon-halo-width"], (
-            slug
-        )
-        assert twin["paint"]["icon-halo-blur"] == 0, slug
-        assert "text-field" not in twin["layout"], slug
-        expected_id = "onestop_id" if slug == "transport-stops-presence" else "slug"
-        assert block["sources"][twin["source"]]["promoteId"] == expected_id, slug
-        assert twin["filter"] == ["==", ["get", expected_id], ""], slug
+        layers = block["layers"]
+        # (plate, twin, icons) per band: the POI families carry a primary
+        # and a minor band, the transport presence its stations and stops
+        assert len(layers) % 3 == 0, slug
+        twin_ids = []
+        for start in range(0, len(layers), 3):
+            plate, twin, icons = layers[start : start + 3]
+            twin_ids.append(twin["id"])
+            assert twin["id"] == plate["id"] + SUFFIX, slug
+            assert twin["id"] == EXPECTED_TWINS[twin["id"]][0] + SUFFIX, slug
+            assert icons["id"] == EXPECTED_TWINS[twin["id"]][1], slug
+            assert (
+                twin["source"] == icons["source"]
+                and twin["source-layer"] == icons["source-layer"]
+            )
+            # the icons layer's floor: the twin never draws below it
+            assert twin["minzoom"] == icons["minzoom"] == plate["minzoom"], slug
+            assert "maxzoom" not in twin, slug
+            assert twin["layout"]["icon-image"] == icons["layout"]["icon-image"], slug
+            assert twin["layout"]["icon-size"] == icons["layout"]["icon-size"], slug
+            assert twin["layout"]["icon-allow-overlap"] is True, slug
+            assert twin["layout"]["icon-ignore-placement"] is True, slug
+            assert twin["paint"]["icon-color"] == icons["paint"]["icon-color"], slug
+            assert twin["paint"]["icon-halo-color"] == "#ffffff", slug
+            assert (
+                twin["paint"]["icon-halo-width"] == icons["paint"]["icon-halo-width"]
+            ), slug
+            assert twin["paint"]["icon-halo-blur"] == 0, slug
+            assert "text-field" not in twin["layout"], slug
+            expected_id = "onestop_id" if slug == "transport-stops-presence" else "slug"
+            promoted = block["sources"][twin["source"]]["promoteId"]
+            assert promoted == expected_id, slug
+            assert twin["filter"] == ["==", ["get", expected_id], ""], slug
         # a presence block carries the manifest and nothing else in its
         # metadata — placement is the keeper band (no slot)
-        assert block["metadata"] == {KEY: [_entry(twin["id"])]}, slug
+        assert block["metadata"] == {KEY: [_entry(t) for t in twin_ids]}, slug
         assert "slot" not in block, slug
-    # the twin's icon is never the label layer
-    (transport_plate, transport_twin, transport_icons, _labels) = blocks[
+    # the twin's icon is never a label layer (the names ride the icons)
+    (transport_plate, transport_twin, transport_icons, *_stops) = blocks[
         "transport-stops-presence"
     ]["layers"]
     assert transport_icons["id"] == "wd-basemap-transit-stations"
-    assert transport_twin["minzoom"] == 14
-    assert transport_twin["layout"]["icon-size"][3:] == [14, 0.35, 17, 0.5]
+    assert transport_twin["minzoom"] == lib.TRANSPORT_PRESENCE_STATION_FLOOR
+    assert transport_twin["layout"]["icon-size"] == lib._size_ladder(
+        lib._PRESENCE_ICON_SIZE_STOPS
+    )
 
 
 def test_accommodations_and_amenity_twins_keep_their_size_rule() -> None:
@@ -742,24 +789,26 @@ def test_matches_nothing_reads_the_id_property() -> None:
 
 
 def test_compose_merges_the_manifests_in_block_order() -> None:
-    """A composed basemap lists each presence block's twins in serve
-    (slug) order after its own; a block without the key contributes
+    """A composed basemap lists each presence block's twins in
+    composition order (lowest priority first) after its own; a block without the key contributes
     nothing, and a basemap that ends up without twins has no key."""
-    blocks = dict(_presence_blocks(LAYERS))  # serve order: slug
+    blocks = dict(_presence_blocks(LAYERS))  # serve order: highest priority first
     assert list(blocks) == [
-        "accommodations-presence",
+        "transport-stops-presence",
         "health_and_emergency-presence",
+        "accommodations-presence",
         "outdoor_services-presence",
         "restaurant-presence",
-        "transport-stops-presence",
     ]
+    # composed LOWEST priority first (the composer reverses the caller's
+    # order): the manifest follows the composition
     composed_twins = [
-        "wd-basemap-accommodations-selected-icon",
-        "wd-basemap-health_and_emergency-selected-icon",
-        "wd-basemap-outdoor_services-selected-icon",
-        "wd-basemap-restaurant-selected-icon",
-        "wd-basemap-transit-stations-selected-icon",
+        entry["twin"]
+        for slug in reversed(list(blocks))
+        for entry in blocks[slug]["metadata"][KEY]
     ]
+    assert composed_twins[0] == "wd-basemap-restaurant-selected-icon"
+    assert composed_twins[-1] == "wd-basemap-transit-stops-selected-icon"
     for basemap in ("wd-outdoor-base-mtk-hill", "wd-outdoor-base-ofm-hill"):
         bare = _fixture_style(basemap)
         doc = lib.compose_basemap_style(
@@ -789,6 +838,7 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         KEY: [
             _entry("wd-huts-selected-icon"),
             _entry("wd-basemap-restaurant-selected-icon"),
+            _entry("wd-basemap-restaurant-minor-selected-icon"),
         ],
         "maptoolkit:legend": {"version": 1},
     }
@@ -818,9 +868,15 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
 
 def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     """In the composed document each twin sits right after its plate; the
-    presence stack — twins included — lands as one contiguous run
-    directly below the keeper band, and nothing outside that run
-    moves."""
+    presence's HIGH tier — plates and twins included — lands as one
+    contiguous run directly below the keeper band, its LOW tier (the
+    icon+name layers of the street-label placement) as one run below the
+    street labels, and nothing outside those runs moves."""
+    from tests.apps.basemaps.test_style_profiles import (
+        PRESENCE_LOW_STACK,
+        PRESENCE_STACK,
+    )
+
     blocks = dict(_presence_blocks(LAYERS))
     bare = _fixture_style("wd-outdoor-base-mtk-hill")
     composed = lib.compose_basemap_style(
@@ -829,39 +885,25 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     bare_ids = [layer["id"] for layer in bare["layers"]]
     ids = [layer["id"] for layer in composed["layers"]]
     stack = [layer_id for layer_id in ids if layer_id.startswith("wd-basemap-")]
-    assert len(stack) == 5 * 4  # five blocks, four layers each
-    for family in (
-        "accommodations",
-        "health_and_emergency",
-        "outdoor_services",
-        "restaurant",
-    ):
-        prefix = f"wd-basemap-{family}-"
-        assert [i.removeprefix(prefix) for i in stack if i.startswith(prefix)] == [
-            "selected",
-            "selected-icon",
-            "icons",
-            "labels",
-        ], family
-    assert stack[-4:] == [
-        "wd-basemap-transit-stations-selected",
-        "wd-basemap-transit-stations-selected-icon",
-        "wd-basemap-transit-stations",
-        "wd-basemap-transit-stations-label",
-    ]
-    # the stack is one contiguous run: the bare basemap's layers before
-    # and after it are untouched ...
-    first = ids.index(stack[0])
-    assert ids[first : first + len(stack)] == stack
-    assert ids[:first] == bare_ids[:first]
-    assert ids[first + len(stack) :] == bare_ids[first:]
-    # ... directly below the keeper band
+    assert len(stack) == len(PRESENCE_STACK) + len(PRESENCE_LOW_STACK)
+    # every twin right after its plate
+    for layer_id in stack:
+        if layer_id.endswith("-selected-icon"):
+            plate = layer_id.removesuffix("-icon")
+            assert ids.index(layer_id) == ids.index(plate) + 1, layer_id
+    # nothing but the presence moved
+    assert [i for i in ids if not i.startswith("wd-basemap-")] == bare_ids
+    # the high tier: one contiguous run, directly below the keeper band
     keeper = next(
         i
         for i, layer_id in enumerate(ids)
         if layer_id.startswith(lib.KEEPER_LABEL_PREFIXES)
     )
-    assert first + len(stack) == keeper
+    assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+    # the low tier: one contiguous run below the street labels
+    low = ids.index(PRESENCE_LOW_STACK[0])
+    assert ids[low : low + len(PRESENCE_LOW_STACK)] == PRESENCE_LOW_STACK
+    assert low + len(PRESENCE_LOW_STACK) <= ids.index("road_path_label")
 
 
 # ── served (database) ──────────────────────────────────────────────────
@@ -905,12 +947,17 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
         response = client.get(f"/v1/map/styles/{basemap}.json")
         assert response.status_code == 200, basemap
         document = response.json()
+        # composition order: the lowest priority first, every band's twin
         assert [entry["twin"] for entry in document["metadata"][KEY]] == [
+            "wd-basemap-restaurant-selected-icon",
+            "wd-basemap-restaurant-minor-selected-icon",
+            "wd-basemap-outdoor_services-selected-icon",
+            "wd-basemap-outdoor_services-minor-selected-icon",
             "wd-basemap-accommodations-selected-icon",
             "wd-basemap-health_and_emergency-selected-icon",
-            "wd-basemap-outdoor_services-selected-icon",
-            "wd-basemap-restaurant-selected-icon",
+            "wd-basemap-health_and_emergency-minor-selected-icon",
             "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stops-selected-icon",
         ], basemap
         # the serving metadata rides next to the composed manifest
         assert document["metadata"]["wd:slug"] == basemap

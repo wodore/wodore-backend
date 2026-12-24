@@ -52,7 +52,7 @@ from server.apps.basemaps.models import (
     MapParameter,
     MapStyleTemplate,
 )
-from server.apps.basemaps.seed_lib import AMENITY_OVERLAYS
+from server.apps.basemaps.seed_lib import AMENITY_OVERLAYS, poi_raw_filter
 from server.apps.basemaps.validation import SUBSET_REVISION
 from server.apps.organizations.models import Organization
 
@@ -174,6 +174,15 @@ SUBSET_TEMPLATE: dict[str, Any] = {
 BAND_SCHEMA: dict[str, dict[str, Any]] = {
     "cluster_max_zoom": {"type": "number", "min": 0, "max": 18},
     "max_label_zoom": {"type": "number", "min": 0, "max": 22},
+}
+
+#: The parity proof's schema: the band keys plus the raw layer's own
+#: floor and gate (``raw_filter`` is bound on the full profile only —
+#: the subset's schema does not declare it, the binder then ignores it).
+PARITY_SCHEMA: dict[str, dict[str, Any]] = {
+    **BAND_SCHEMA,
+    "raw_min_zoom": {"type": "integer", "min": 0, "max": 24},
+    "raw_filter": {"type": "json"},
 }
 
 _STYL_E003 = (
@@ -636,10 +645,25 @@ def _templatize(
     min_zoom: int,
     cluster_max_zoom: int,
     max_label_zoom: int,
+    profile: str = "full",
 ) -> dict[str, Any]:
     """One group's POI document with its facts replaced by binding tokens:
     the group name (keys, whole values, inline), the floor (``minzoom``),
-    the two tile-URL band numbers and the raw layer's label step."""
+    the two tile-URL band numbers, the raw layer's label step — and the
+    raw layer's own floor and gate (``raw_min_zoom`` / ``raw_filter``,
+    group-specific since 2026-12-24: whole nodes, replaced by path)."""
+    from server.apps.basemaps import seed_lib as lib
+
+    raw = next(layer for layer in document["layers"] if layer["id"] == f"wd-{slug}")
+    spec = lib.AMENITY_OVERLAYS[slug]
+    assert raw["minzoom"] == spec.raw_min_zoom
+    raw["minzoom"] = -1  # the raw floor: templatized by path below
+    if profile == "full":
+        assert raw["filter"] == lib.poi_raw_filter(spec)
+        raw["filter"] = "raw-filter-placeholder"
+    else:
+        # the subset's raw filter stays static (no ``all`` / ``>=`` there)
+        assert raw["filter"] == ["==", ["get", "count"], 1]
 
     def text(value: str) -> str:
         return (
@@ -672,6 +696,14 @@ def _templatize(
 
     converted = convert(document, None)
     assert isinstance(converted, dict)
+    raw = next(
+        layer for layer in converted["layers"] if layer["id"] == "wd-{{layer.slug}}"
+    )
+    assert raw["minzoom"] == -1
+    raw["minzoom"] = "{{layer.raw_min_zoom}}"
+    if profile == "full":
+        assert raw["filter"] == "raw-filter-placeholder"
+        raw["filter"] = "{{layer.raw_filter}}"
     return converted
 
 
@@ -694,19 +726,30 @@ class TestBinderParityOnFixtures:
             reference.min_zoom,
             reference.cluster_max_zoom,
             reference.max_label_zoom,
+            profile,
         )
+        from server.apps.basemaps import seed_lib as lib
+
         assert binding.binding_tokens(template) == {
             "slug",
             "min_zoom",
             "cluster_max_zoom",
             "max_label_zoom",
+            "raw_min_zoom",
+            *(() if profile == "subset" else ("raw_filter",)),
         }
         for spec in AMENITY_OVERLAYS.values():
             values = binding.effective_values(
-                BAND_SCHEMA,
+                PARITY_SCHEMA,
                 {
                     "cluster_max_zoom": spec.cluster_max_zoom,
                     "max_label_zoom": spec.max_label_zoom,
+                    "raw_min_zoom": spec.raw_min_zoom,
+                    **(
+                        {}
+                        if profile == "subset"
+                        else {"raw_filter": lib.poi_raw_filter(spec)}
+                    ),
                 },
                 binding.builtin_binding_values(
                     spec.subtree, float(spec.min_zoom), None
@@ -2257,16 +2300,24 @@ def _seed_and_bind_poi() -> tuple[
             ).rules_version,
             styl_ignored_rules=["E777"] if profile == "full" else None,
             document=_templatize(
-                originals[("restaurant", profile)],
+                deepcopy(originals[("restaurant", profile)]),
                 reference.subtree,
                 reference.min_zoom,
                 reference.cluster_max_zoom,
                 reference.max_label_zoom,
+                profile,
             ),
-            bindings_schema=deepcopy(BAND_SCHEMA),
+            bindings_schema=deepcopy(PARITY_SCHEMA),
         )
     for spec in AMENITY_OVERLAYS.values():
         for profile in ("full", "subset"):
+            bindings: dict[str, Any] = {
+                "cluster_max_zoom": spec.cluster_max_zoom,
+                "max_label_zoom": spec.max_label_zoom,
+                "raw_min_zoom": spec.raw_min_zoom,
+            }
+            if profile == "full":
+                bindings["raw_filter"] = poi_raw_filter(spec)
             MapLayer.objects.filter(
                 slug=spec.subtree, spec="medium", profile=profile
             ).update(
@@ -2274,10 +2325,7 @@ def _seed_and_bind_poi() -> tuple[
                 version="",
                 styl_ignored_rules=None,
                 style_template=templates[profile],
-                style_bindings={
-                    "cluster_max_zoom": spec.cluster_max_zoom,
-                    "max_label_zoom": spec.max_label_zoom,
-                },
+                style_bindings=bindings,
             )
     return originals, templates
 
