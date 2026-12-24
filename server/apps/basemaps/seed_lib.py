@@ -10,9 +10,8 @@ fixture JSON files (``fixtures/styles/``).
 
 from __future__ import annotations
 
-import itertools
 import re
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -1322,66 +1321,17 @@ def _presence_plate_radius() -> tuple[float, ...]:
     return _glyph_plate_radius(_PRESENCE_ICON_SIZE_STOPS)
 
 
-#: Transit STATION glyphs by class (owner 2026-12-24, phone preview: "the
+#: Transit STATION glyphs by layer (owner 2026-12-24, phone preview: "the
 #: presence transport icons are too small"; advisor numbers): rail and
 #: metro 13 px at z12 → 15 px from z15, every other mode (lifts, ferry,
 #: tram, trolleybus, bus stations) 12 px → 14 px from z16. Bus STOPS keep
 #: the family ladder (10 → 12 px, :data:`_PRESENCE_ICON_CSS`).
-_TRANSIT_MAIN_ICON_CSS: tuple[tuple[int, float], ...] = ((12, 13), (15, 15))
-_TRANSIT_OTHER_ICON_CSS: tuple[tuple[int, float], ...] = ((12, 12), (16, 14))
-
-
-def _css_at(css: tuple[tuple[int, float], ...], zoom: int) -> float:
-    """The piecewise-linear glyph px of a ``css`` ladder at ``zoom``
-    (clamped outside its stops, like MapLibre's ``interpolate``)."""
-    if zoom <= css[0][0]:
-        return css[0][1]
-    for (z0, v0), (z1, v1) in itertools.pairwise(css):
-        if zoom <= z1:
-            return v0 + (v1 - v0) * (zoom - z0) / (z1 - z0)
-    return css[-1][1]
-
-
-def _transit_class_stops(
-    main: Any, to_value: Callable[[float], float]
-) -> list[tuple[int, Any]]:
-    """``(zoom, ["case", main, <main value>, <other value>])`` stops over
-    the union of both class ladders — ``main`` is the rail/metro
-    condition; ``to_value`` converts a glyph px to the stop value."""
-    zooms = sorted(
-        {z for z, _ in _TRANSIT_MAIN_ICON_CSS} | {z for z, _ in _TRANSIT_OTHER_ICON_CSS}
-    )
-    return [
-        (
-            zoom,
-            [
-                "case",
-                deepcopy(main),
-                to_value(_css_at(_TRANSIT_MAIN_ICON_CSS, zoom)),
-                to_value(_css_at(_TRANSIT_OTHER_ICON_CSS, zoom)),
-            ],
-        )
-        for zoom in zooms
-    ]
-
-
-def _transit_icon_size(main: Any) -> list[Any]:
-    """The stations layer's ``icon-size``: a zoom interpolate whose stop
-    values pick the class ladder (a ``zoom`` may only feed a top-level
-    interpolate — the data condition lives in the stop values)."""
-    flat: list[Any] = []
-    for zoom, value in _transit_class_stops(main, _icon_size):
-        flat.extend((zoom, value))
-    return ["interpolate", ["linear"], ["zoom"], *flat]
-
-
-def _transit_plate_radius(main: Any) -> tuple[Any, ...]:
-    """Selection-plate radius stops for :func:`_transit_icon_size`
-    (half the drawn glyph + 3 px, per class)."""
-    flat: list[Any] = []
-    for zoom, value in _transit_class_stops(main, lambda px: round(px / 2 + 3, 2)):
-        flat.extend((zoom, value))
-    return tuple(flat)
+_TRANSIT_MAIN_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
+    ((12, 13), (15, 15))
+)
+_TRANSIT_OTHER_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
+    ((12, 12), (16, 14))
+)
 
 
 #: The POI label grammar (advisor 2026-12-24): upright, family-hued text
@@ -1393,6 +1343,14 @@ def _transit_plate_radius(main: Any) -> tuple[Any, ...]:
 #: ``text-size`` step (0 below it).
 _POI_TEXT_FONT: list[str] = ["Barlow Semi Condensed Regular", "Noto Sans Regular"]
 _POI_TEXT_HALO_COLOR = "#f2f7f4"
+#: Label color = the icon's color (the kind's own, then the family's):
+#: police named red under a blue icon read as two places.
+_POI_TEXT_COLOR: list[Any] = [
+    "coalesce",
+    ["get", "color"],
+    ["get", "parent_color"],
+    "#5a6472",
+]
 
 
 def _poi_text_layout(
@@ -1417,7 +1375,7 @@ def _poi_text_paint(color: list[Any]) -> dict[str, Any]:
     basemap) hue — the tiles' ``parent_color`` falls back to the place's
     ``color`` — on a 1.5 px halo in the basemap background color."""
     return {
-        "text-color": color,
+        "text-color": deepcopy(color),
         "text-halo-color": _POI_TEXT_HALO_COLOR,
         "text-halo-width": 1.5,
         "text-halo-blur": 0,
@@ -1426,7 +1384,7 @@ def _poi_text_paint(color: list[Any]) -> dict[str, Any]:
 
 def _poi_label_text_size(
     label_zoom: int | str,
-    early: tuple[int | str, list[Any]] | None = None,
+    early: tuple[int | str, list[Any] | str] | None = None,
     min_importance: int | str | None = None,
 ) -> list[Any]:
     """``text-size`` of an icon+text layer: 0 until the names start,
@@ -2822,9 +2780,27 @@ class PresenceBand:
     #: names only for places of at least this importance (their icons
     #: follow the gate) — 0: every place that is drawn is named
     label_min_importance: int = 0
+    #: kinds named from ``label_early_zoom`` (before everyone else's
+    #: ``label_min_zoom``) — the hospitals and clinics, while police,
+    #: fire stations and mountain rescue wait for the street level
+    label_early_kinds: tuple[str, ...] | None = None
+    label_early_zoom: int = 0
 
     def filter(self) -> list[Any]:
         return gated_filter(self.gate, _kind_condition(self.kinds, self.exclude_kinds))
+
+    def early_label_zoom(self) -> int:
+        """The early names' zoom — a band without early kinds binds one
+        zoom below its labels (an ascending ``step`` needs distinct
+        zooms; the empty filter keeps the stop at 0 px)."""
+        if self.label_early_kinds:
+            return self.label_early_zoom
+        return max(0, min(self.label_min_zoom, 23) - 1)
+
+    def early_label_filter(self) -> list[Any]:
+        if not self.label_early_kinds:
+            return list(MATCHES_NOTHING)
+        return _kind_condition(self.label_early_kinds, None)
 
 
 @dataclass(frozen=True)
@@ -2879,10 +2855,14 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
     "health_and_emergency": PresenceSpec(
         primary=PresenceBand(
             min_zoom=13,
-            label_min_zoom=15,
+            # owner list: hospitals and clinics are named from z15, police,
+            # fire stations and mountain rescue from z17
+            label_min_zoom=17,
             placement=PLACEMENT_KEEPER_BAND,
             gate=((13, 65), (15, 60), (16, 45), (17, 0)),
             kinds=tuple(_health_kind(kind) for kind in HEALTH_FACILITY_KINDS),
+            label_early_kinds=(_health_kind("hospital"), _health_kind("clinic")),
+            label_early_zoom=15,
         ),
         minor=PresenceBand(
             min_zoom=15,
@@ -2895,7 +2875,8 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
     "outdoor_services": PresenceSpec(
         primary=PresenceBand(
             min_zoom=14,
-            label_min_zoom=16,
+            # no presence names (advisor 2026-12-24); z18 at the earliest
+            label_min_zoom=18,
             placement=PLACEMENT_KEEPER_BAND,
             gate=((14, 75), (15, 70), (16, 0)),
             exclude_kinds=(BIKE_RENTAL_KIND,),
@@ -2958,6 +2939,14 @@ def poi_presence_bindings(family: str) -> dict[str, Any]:
         primary_label_min_importance=spec.primary.label_min_importance,
         minor_label_min_importance=(
             minor.label_min_importance if minor is not None else 0
+        ),
+        primary_label_early_zoom=spec.primary.early_label_zoom(),
+        primary_label_early_filter=spec.primary.early_label_filter(),
+        minor_label_early_zoom=(
+            minor.early_label_zoom() if minor is not None else NEVER_ZOOM - 2
+        ),
+        minor_label_early_filter=(
+            minor.early_label_filter() if minor is not None else list(MATCHES_NOTHING)
         ),
         primary_filter=spec.primary.filter(),
         primary_placement=spec.primary.placement,
@@ -3082,15 +3071,17 @@ def poi_presence_template() -> dict[str, Any]:
                 **_poi_text_layout(
                     _poi_label_text_size(
                         label_zoom,
+                        early=(
+                            "{{layer." + key + "label_early_zoom}}",
+                            "{{layer." + key + "label_early_filter}}",
+                        ),
                         min_importance="{{layer." + key + "label_min_importance}}",
                     )
                 ),
             },
             "paint": {
                 **icon_paint,
-                **_poi_text_paint(
-                    ["coalesce", ["get", "parent_color"], ["get", "color"], "#5a6472"]
-                ),
+                **_poi_text_paint(_POI_TEXT_COLOR),
             },
         }
         return [plate, _selected_icon_twin(plate=plate, icon_layer=icons), icons]
@@ -3383,6 +3374,32 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "max": 100,
             "default": 0,
             "description": "The same for the minor band's names.",
+        },
+        "primary_label_early_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": (
+                "Zoom the primary band's names START for the places matching "
+                "primary_label_early_filter (below label_min_zoom; "
+                "everyone else is named from label_min_zoom)"
+            ),
+        },
+        "primary_label_early_filter": {
+            "type": "json",
+            "default": deepcopy(MATCHES_NOTHING),
+            "description": "The places named from primary_label_early_zoom.",
+        },
+        "minor_label_early_zoom": {
+            "type": "integer",
+            "min": 0,
+            "max": 24,
+            "description": "The same for the minor band's names.",
+        },
+        "minor_label_early_filter": {
+            "type": "json",
+            "default": deepcopy(MATCHES_NOTHING),
+            "description": "The places named from minor_label_early_zoom.",
         },
         "primary_filter": {
             "type": "json",
@@ -4419,7 +4436,7 @@ TRANSPORT_PRESENCE_BUS_FLOOR: int = TRANSPORT_PRESENCE_MODE_FLOORS[-1][0] + 1
 TRANSPORT_PRESENCE_STOP_FLOOR: int = 16
 
 
-def _transport_presence_station_filter() -> list[Any]:
+def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]:
     """Stations (``location_type`` 1) banded by their most defining mode:
     a station shows from the LOWEST floor of the basic route types it
     carries (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`); a station of a mode
@@ -4437,11 +4454,18 @@ def _transport_presence_station_filter() -> list[Any]:
         ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
     ]
     choices.append([">=", ["zoom"], zooms[-1] + 1])
-    return [
-        "all",
+    conditions: list[Any] = [
         ["==", ["get", "location_type"], 1],
         ["any", *choices],
     ]
+    if main is not None:
+        rail_or_metro: list[Any] = [
+            "any",
+            *_route_type_conditions(2, subset=True),
+            *_route_type_conditions(1, subset=True),
+        ]
+        conditions.append(rail_or_metro if main else ["!", rail_or_metro])
+    return ["all", *conditions]
 
 
 def _transport_presence_sort_key() -> list[Any]:
@@ -4500,8 +4524,12 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     not collide — hide by importance"; supersedes "icons always draw" of
     2026-11-27) with the mode as the priority (``symbol-sort-key``):
 
-    * ``wd-basemap-transit-stations`` (+ its plate ``-stations-selected``
-      and twin ``-stations-icon``): the stations, ABOVE the street labels
+    * ``wd-basemap-transit-stations`` (+ plate ``-stations-selected``,
+      twin ``-stations-selected-icon``): the RAIL and METRO stations —
+      they always draw (``icon-allow-overlap``, a handful per screen) and
+      win every collision — and ``wd-basemap-transit-stations-other``
+      (+ plate/twin): every other mode, collision-aware, ABOVE the street
+      labels
       (directly below the keeper-label band — major city/peak labels stay
       on top, the labels below yield to a station). Icon and name in one
       symbol: a colliding name drops, never the station. Transitland
@@ -4528,11 +4556,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             ]
     icon_image.append(prefix + "mono/transport.transport")
 
-    rail: list[Any] = [
-        "any",
-        *_route_type_conditions(2, subset=True),
-        *_route_type_conditions(1, subset=True),
-    ]
     icon_paint: dict[str, Any] = {
         "icon-color": _transport_color_expr(palette, subset=True),
         "icon-halo-color": "#ffffff",
@@ -4549,6 +4572,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         text_layout: dict[str, Any],
         icon_size: list[Any],
         radius: tuple[Any, ...],
+        extra_layout: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
         """plate, twin, icons+names — the twin is DERIVED from the icon
         layer (:func:`_selected_icon_twin`: the same ladder, no text) and
@@ -4575,6 +4599,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                 "icon-padding": _PRESENCE_ICON_PADDING,
                 "symbol-sort-key": _transport_presence_sort_key(),
                 **text_layout,
+                **(extra_layout or {}),
             },
             "paint": {**icon_paint, **text_paint},
         }
@@ -4586,34 +4611,36 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
         return layers
 
+    # rail/metro stations ALWAYS draw (advisor 2026-12-24: Bern HB lost
+    # its box to the "Bern" city label at z13): a handful per screen, the
+    # top priority — ``icon-allow-overlap`` is not data-driven, hence a
+    # layer of their own; the other modes yield to them and to each other
     stations = band(
         "stations",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
-        filt=_transport_presence_station_filter(),
+        filt=_transport_presence_station_filter(main=True),
         placement=None,  # the keeper band
-        icon_size=_transit_icon_size(rail),
-        radius=_transit_plate_radius(rail),
+        icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
+        radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
+        extra_layout={"icon-allow-overlap": True, "icon-padding": 3},
         text_layout={
             **_poi_text_layout(
-                [
-                    "step",
-                    ["zoom"],
-                    0,
-                    13,
-                    ["case", rail, 12, 0],
-                    16,
-                    ["case", rail, 13, 11],
-                    17,
-                    12,
-                ],
-                # rail/metro names one weight heavier (12 → 13 px)
-                [
-                    "case",
-                    rail,
-                    ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
-                    ["literal", list(_POI_TEXT_FONT)],
-                ],
+                # names from z13, one weight heavier (12 → 13 px)
+                ["step", ["zoom"], 0, 13, 12, 16, 13],
+                ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
             ),
+            "text-field": ["coalesce", ["get", "stop_name"], ""],
+        },
+    )
+    other_stations = band(
+        "stations-other",
+        minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
+        filt=_transport_presence_station_filter(main=False),
+        placement=None,
+        icon_size=_size_ladder(_TRANSIT_OTHER_ICON_SIZE_STOPS),
+        radius=_glyph_plate_radius(_TRANSIT_OTHER_ICON_SIZE_STOPS),
+        text_layout={
+            **_poi_text_layout(["step", ["zoom"], 0, 16, 11, 17, 12]),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
     )
@@ -4629,7 +4656,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
     )
-    layers: list[dict[str, Any]] = [*stations, *stops]
+    # later layer = placed first = wins a collision: the rail/metro layer
+    # last of the high tier
+    layers: list[dict[str, Any]] = [*other_stations, *stations, *stops]
     return {
         # A PRESENCE-layer style document (role=presence row, one per
         # family, composed into the basemaps linked to it): spec-legal
@@ -4751,7 +4780,11 @@ def accommodations_presence_style() -> dict[str, Any]:
             "icon-padding": _PRESENCE_ICON_PADDING,
             "symbol-sort-key": _poi_sort_key(),
             **_poi_text_layout(
-                _poi_label_text_size(ACCOMMODATIONS_PRESENCE_LABEL_ZOOM)
+                # the composite (importance) form of every other family: the
+                # camera-only step drew no names at z16 (they came at z17)
+                _poi_label_text_size(
+                    ACCOMMODATIONS_PRESENCE_LABEL_ZOOM, min_importance=0
+                )
             ),
         },
         "paint": {
@@ -4763,9 +4796,7 @@ def accommodations_presence_style() -> dict[str, Any]:
             "icon-halo-color": "#ffffff",
             "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
             "icon-halo-blur": 0,
-            **_poi_text_paint(
-                ["coalesce", ["get", "parent_color"], ["get", "color"], "#5a6472"]
-            ),
+            **_poi_text_paint(_POI_TEXT_COLOR),
         },
     }
     layers: list[dict[str, Any]] = [
