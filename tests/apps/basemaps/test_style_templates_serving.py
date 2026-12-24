@@ -983,7 +983,7 @@ class TestServeTimeGuard:
             "place_point_label_rank_2",
             "road",
         ]
-        assert "minzoom" not in served["sources"]["wd-basemap-restaurant"]
+        assert served["sources"]["wd-basemap-restaurant"]["minzoom"] == 12
 
         _break("restaurant-presence", {"family": "restaurant"})
         caplog.clear()

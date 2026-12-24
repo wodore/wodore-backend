@@ -658,8 +658,9 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
     ]["layers"]
     assert transport_icons["id"] == "wd-basemap-transit-stations"
     assert transport_twin["minzoom"] == lib.TRANSPORT_PRESENCE_STATION_FLOOR
-    assert transport_twin["layout"]["icon-size"] == lib._size_ladder(
-        lib._PRESENCE_ICON_SIZE_STOPS
+    # the stations ride their own class ladders (rail/metro bigger)
+    assert (
+        transport_twin["layout"]["icon-size"] == transport_icons["layout"]["icon-size"]
     )
 
 

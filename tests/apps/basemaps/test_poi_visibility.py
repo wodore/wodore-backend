@@ -196,15 +196,13 @@ class TestPresenceSpecs:
             "all",
             ["==", ["get", "count"], 1],
             [
-                "in",
+                "match",
                 ["get", "category_identifier"],
-                [
-                    "literal",
-                    list(
-                        lib.POI_PRESENCE_SPECS["health_and_emergency"].primary.kinds
-                        or ()
-                    ),
-                ],
+                list(
+                    lib.POI_PRESENCE_SPECS["health_and_emergency"].primary.kinds or ()
+                ),
+                True,
+                False,
             ],
             [
                 ">=",
@@ -343,6 +341,56 @@ class TestCollision:
                 assert "text-field" not in twin["layout"], twin["id"]
 
 
+def _transit_px(expression: list[Any], rail: bool, zoom: int) -> float:
+    """The glyph px a station ``icon-size`` interpolate draws for the
+    ``rail`` (or other) class at ``zoom`` — stop values are
+    ``["case", cond, rail value, other value]``."""
+    stops = [
+        (expression[i], expression[i + 1][2 if rail else 3])
+        for i in range(3, len(expression), 2)
+    ]
+    return _css_px(stops, zoom)
+
+
+class TestTransitSizes:
+    """Owner 2026-12-24 (phone preview): "presence transport icons are too
+    small" — stations 13 → 15 px (rail/metro) / 12 → 14 px (the rest)."""
+
+    def _layers(self) -> dict[str, dict[str, Any]]:
+        return {
+            layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
+        }
+
+    def test_station_glyphs_by_class(self) -> None:
+        size = self._layers()["wd-basemap-transit-stations"]["layout"]["icon-size"]
+        assert [_transit_px(size, True, z) for z in (12, 15, 16, 19)] == [
+            13.0,
+            15.0,
+            15.0,
+            15.0,
+        ]
+        assert [_transit_px(size, False, z) for z in (12, 16, 19)] == [12.0, 14.0, 14.0]
+        assert _transit_px(size, False, 14) == 13.0
+
+    def test_twin_and_plate_follow_the_icon(self) -> None:
+        layers = self._layers()
+        icon = layers["wd-basemap-transit-stations"]
+        twin = layers["wd-basemap-transit-stations-selected-icon"]
+        assert twin["layout"]["icon-size"] == icon["layout"]["icon-size"]
+        radius = layers["wd-basemap-transit-stations-selected"]["paint"][
+            "circle-radius"
+        ]
+        # half the glyph + 3 px, per class
+        assert [radius[i + 1][2] for i in range(3, len(radius), 2)] == [9.5, 10.5, 10.5]
+        assert [radius[i + 1][3] for i in range(3, len(radius), 2)] == [9.0, 9.75, 10.0]
+
+    def test_bus_stops_keep_the_family_ladder(self) -> None:
+        layers = self._layers()
+        assert layers["wd-basemap-transit-stops-selected"]["paint"][
+            "circle-radius"
+        ] == ["interpolate", ["linear"], ["zoom"], *lib._presence_plate_radius()]
+
+
 class TestSizes:
     def test_presence_glyph_is_10_to_12_css_px(self) -> None:
         ladder = lib._PRESENCE_ICON_SIZE_STOPS
@@ -351,11 +399,18 @@ class TestSizes:
         for document in (
             *(_bound(family) for family in lib.POI_PRESENCE_FAMILIES),
             lib.accommodations_presence_style(),
-            lib.transport_presence_style(),
         ):
             for layer in document["layers"]:
                 if layer["type"] == "symbol":
                     assert layer["layout"]["icon-size"] == lib._size_ladder(ladder)
+        # transit: the bus stops keep the family ladder, the stations ride
+        # their class ladders (TestTransitSizes)
+        stops = next(
+            layer
+            for layer in lib.transport_presence_style()["layers"]
+            if layer["id"] == "wd-basemap-transit-stops"
+        )
+        assert stops["layout"]["icon-size"] == lib._size_ladder(ladder)
 
     def test_overlay_glyph_is_20_to_26_css_px(self) -> None:
         ladder = lib._AMENITY_ICON_SIZE_STOPS
