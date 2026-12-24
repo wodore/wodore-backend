@@ -652,8 +652,9 @@ importance-gate shape under both CI validators.
   `-(importance × 10 + named)`. Transitland `route_types_basic` arrives
   as `"[0,3]"` over MLT but `"[0, 3]"` over MVT: the mode conditions
   match seven needle spellings. Icon sizes come from `ICON_SIZE_VARIANT`
-  (presence 10 → 11 → 12 px, overlay raw icons 20 → 24 → 26 px; sprite
-  glyph = 46 px). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
+  (presence 10 → 11 → 12 px, transit stations bigger — rail/metro
+  13 → 15 px, other modes 12 → 14 px — overlay raw icons 20 → 24 → 26 px;
+  sprite glyph = 46 px). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
 
 ### Hut → geoplace import (accommodation detail parity)
 

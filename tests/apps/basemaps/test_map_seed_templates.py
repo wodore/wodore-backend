@@ -943,7 +943,9 @@ class TestPresenceTemplate:
         block = _bound_presence(
             "health_and_emergency", label_min_zoom=13, minor_min_zoom=14
         )
-        assert block["sources"]["wd-basemap-health_and_emergency"]["minzoom"] == 13
+        # the layers carry the floor: a source floor above the source's
+        # maxzoom would be a spec violation (styl E013)
+        assert "minzoom" not in block["sources"]["wd-basemap-health_and_emergency"]
         assert [layer["minzoom"] for layer in block["layers"]] == [
             13,
             13,
@@ -964,7 +966,7 @@ class TestPresenceTemplate:
             ),
         )
         assert low["layers"][2]["minzoom"] == 9
-        assert low["sources"]["wd-basemap-health_and_emergency"]["minzoom"] == 9
+        assert "minzoom" not in low["sources"]["wd-basemap-health_and_emergency"]
 
     def test_namespace_is_per_family(self) -> None:
         """Every layer id of one family's block starts with its own

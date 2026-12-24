@@ -10,8 +10,9 @@ fixture JSON files (``fixtures/styles/``).
 
 from __future__ import annotations
 
+import itertools
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Any
@@ -1319,6 +1320,68 @@ def _presence_plate_radius() -> tuple[float, ...]:
     """The presence plates' radius stops: :func:`_glyph_plate_radius` of
     the presence ladder."""
     return _glyph_plate_radius(_PRESENCE_ICON_SIZE_STOPS)
+
+
+#: Transit STATION glyphs by class (owner 2026-12-24, phone preview: "the
+#: presence transport icons are too small"; advisor numbers): rail and
+#: metro 13 px at z12 → 15 px from z15, every other mode (lifts, ferry,
+#: tram, trolleybus, bus stations) 12 px → 14 px from z16. Bus STOPS keep
+#: the family ladder (10 → 12 px, :data:`_PRESENCE_ICON_CSS`).
+_TRANSIT_MAIN_ICON_CSS: tuple[tuple[int, float], ...] = ((12, 13), (15, 15))
+_TRANSIT_OTHER_ICON_CSS: tuple[tuple[int, float], ...] = ((12, 12), (16, 14))
+
+
+def _css_at(css: tuple[tuple[int, float], ...], zoom: int) -> float:
+    """The piecewise-linear glyph px of a ``css`` ladder at ``zoom``
+    (clamped outside its stops, like MapLibre's ``interpolate``)."""
+    if zoom <= css[0][0]:
+        return css[0][1]
+    for (z0, v0), (z1, v1) in itertools.pairwise(css):
+        if zoom <= z1:
+            return v0 + (v1 - v0) * (zoom - z0) / (z1 - z0)
+    return css[-1][1]
+
+
+def _transit_class_stops(
+    main: Any, to_value: Callable[[float], float]
+) -> list[tuple[int, Any]]:
+    """``(zoom, ["case", main, <main value>, <other value>])`` stops over
+    the union of both class ladders — ``main`` is the rail/metro
+    condition; ``to_value`` converts a glyph px to the stop value."""
+    zooms = sorted(
+        {z for z, _ in _TRANSIT_MAIN_ICON_CSS} | {z for z, _ in _TRANSIT_OTHER_ICON_CSS}
+    )
+    return [
+        (
+            zoom,
+            [
+                "case",
+                deepcopy(main),
+                to_value(_css_at(_TRANSIT_MAIN_ICON_CSS, zoom)),
+                to_value(_css_at(_TRANSIT_OTHER_ICON_CSS, zoom)),
+            ],
+        )
+        for zoom in zooms
+    ]
+
+
+def _transit_icon_size(main: Any) -> list[Any]:
+    """The stations layer's ``icon-size``: a zoom interpolate whose stop
+    values pick the class ladder (a ``zoom`` may only feed a top-level
+    interpolate — the data condition lives in the stop values)."""
+    flat: list[Any] = []
+    for zoom, value in _transit_class_stops(main, _icon_size):
+        flat.extend((zoom, value))
+    return ["interpolate", ["linear"], ["zoom"], *flat]
+
+
+def _transit_plate_radius(main: Any) -> tuple[Any, ...]:
+    """Selection-plate radius stops for :func:`_transit_icon_size`
+    (half the drawn glyph + 3 px, per class)."""
+    flat: list[Any] = []
+    for zoom, value in _transit_class_stops(main, lambda px: round(px / 2 + 3, 2)):
+        flat.extend((zoom, value))
+    return tuple(flat)
 
 
 #: The POI label grammar (advisor 2026-12-24): upright, family-hued text
@@ -4262,7 +4325,7 @@ def _presence_plate(
     minzoom: int | str,
     filt: list[Any],
     ring: Any,
-    radius: tuple[float, ...],
+    radius: tuple[Any, ...],
 ) -> dict[str, Any]:
     """Selection plate of a PASSIVE presence icon (owner 2026-11-27: a
     selected presence icon gets the same ring a selected overlay icon
@@ -4484,6 +4547,8 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         filt: list[Any],
         placement: str | None,
         text_layout: dict[str, Any],
+        icon_size: list[Any],
+        radius: tuple[Any, ...],
     ) -> list[dict[str, Any]]:
         """plate, twin, icons+names — the twin is DERIVED from the icon
         layer (:func:`_selected_icon_twin`: the same ladder, no text) and
@@ -4495,7 +4560,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             minzoom=minzoom,
             filt=filt,
             ring=_TRANSPORT_SELECTED_RING,
-            radius=_presence_plate_radius(),
+            radius=radius,
         )
         icons: dict[str, Any] = {
             "id": f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}",
@@ -4506,7 +4571,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             "filter": filt,
             "layout": {
                 "icon-image": icon_image,
-                "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
+                "icon-size": icon_size,
                 "icon-padding": _PRESENCE_ICON_PADDING,
                 "symbol-sort-key": _transport_presence_sort_key(),
                 **text_layout,
@@ -4526,6 +4591,8 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(),
         placement=None,  # the keeper band
+        icon_size=_transit_icon_size(rail),
+        radius=_transit_plate_radius(rail),
         text_layout={
             **_poi_text_layout(
                 [
@@ -4555,6 +4622,8 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         minzoom=TRANSPORT_PRESENCE_STOP_FLOOR,
         filt=_transport_presence_stops_filter(),
         placement=PLACEMENT_STREET_LABELS,
+        icon_size=_size_ladder(_PRESENCE_ICON_SIZE_STOPS),
+        radius=_presence_plate_radius(),
         text_layout={
             **_poi_text_layout(_poi_label_text_size(TRANSPORT_PRESENCE_STOP_FLOOR + 1)),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
