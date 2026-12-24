@@ -165,9 +165,9 @@ class TestPresenceSpecs:
         assert icons["minzoom"] == spec.primary.min_zoom
         assert icons["filter"] == spec.primary.filter()
         assert icons["metadata"] == {"wd:placement": spec.primary.placement}
-        assert document["sources"][f"wd-basemap-{family}"]["minzoom"] == (
-            spec.primary.min_zoom
-        )
+        # the layers carry the floor; a source floor above its maxzoom 14
+        # would be a spec violation (styl E013)
+        assert "minzoom" not in document["sources"][f"wd-basemap-{family}"]
         minor = layers[f"{prefix}minor-icons"]
         if spec.minor is None:
             assert minor["minzoom"] == lib.NEVER_ZOOM
@@ -229,7 +229,13 @@ class TestPresenceSpecs:
         assert docks["filter"] == [
             "all",
             ["==", ["get", "count"], 1],
-            ["in", ["get", "category_identifier"], ["literal", [lib.BIKE_RENTAL_KIND]]],
+            [
+                "match",
+                ["get", "category_identifier"],
+                [lib.BIKE_RENTAL_KIND],
+                True,
+                False,
+            ],
         ]
 
     def test_tile_url_mirrors_the_overlay(self) -> None:

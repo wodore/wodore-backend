@@ -2649,14 +2649,16 @@ def _kind_condition(
     kinds: tuple[str, ...] | None, exclude: tuple[str, ...] | None
 ) -> Any:
     """``category_identifier`` in ``kinds`` / not in ``exclude`` — ``True``
-    when neither is given."""
+    when neither is given.
+
+    A ``match`` with a label array, not ``["in", x, ["literal", [...]]]``:
+    styl v0.0.6 walks a ``literal``'s string array as an expression
+    (E022 "unknown expression operator") while it accepts ``match`` labels
+    — and MapLibre and the subset walker handle both."""
     if kinds:
-        return ["in", ["get", "category_identifier"], ["literal", list(kinds)]]
+        return ["match", ["get", "category_identifier"], list(kinds), True, False]
     if exclude:
-        return [
-            "!",
-            ["in", ["get", "category_identifier"], ["literal", list(exclude)]],
-        ]
+        return ["match", ["get", "category_identifier"], list(exclude), False, True]
     return True
 
 
@@ -3054,8 +3056,10 @@ def poi_presence_template() -> dict[str, Any]:
                 "type": "vector",
                 "tiles": [POI_TILE_URL_TEMPLATE],
                 "encoding": "mlt",
-                # the presence's own floor: nothing is requested below it
-                "minzoom": "{{layer.min_zoom}}",
+                # no source ``minzoom``: a floor above ``maxzoom`` (restaurant
+                # z15 on z14 tiles) is a spec violation (styl E013) and the
+                # layers' own ``minzoom`` already keeps every tile unrequested
+                # below the floor
                 "maxzoom": 14,
                 # same stable identity as the interactive overlay
                 "promoteId": "slug",
