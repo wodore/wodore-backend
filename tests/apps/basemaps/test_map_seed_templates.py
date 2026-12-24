@@ -335,7 +335,7 @@ class TestParity:
         ]
         assert len(ladders) == 3  # -clusters, -selected-icon, the raw layer
         flat = [stop for ladder in ladders for stop in _stops(ladder)]
-        assert len(flat) == 18  # 6 stops × 3 ladders
+        assert len(flat) == 24  # 8 stops × 3 ladders
         for stop in flat:
             assert stop[0] == "*" and stop[2] == tokens, stop
             assert stop[1:] in ([stop[1], tokens], [stop[1], tokens, count_scale])
@@ -405,9 +405,15 @@ class TestTemplateContracts:
                 "icon_root": f"wd-sdf-{group}",
                 "cluster_max_zoom": spec.cluster_max_zoom,
                 "max_label_zoom": spec.max_label_zoom,
+                "raw_min_zoom": spec.raw_min_zoom,
+                "raw_filter": lib.poi_raw_filter(spec),
+                "tile_extra_params": lib.POI_TILE_EXTRA_PARAMS,
             }
-            # the subset twin binds the regular pack id
-            assert lib.poi_bindings(group, SUBSET)["icon_root"] == f"wd-{group}"
+            # the subset twin binds the regular pack id and no raw filter
+            subset = lib.poi_bindings(group, SUBSET)
+            assert subset["icon_root"] == f"wd-{group}"
+            assert "raw_filter" not in subset
+            assert subset["raw_min_zoom"] == spec.raw_min_zoom
             # copies — a caller cannot mutate the table
             values["cluster_max_zoom"] = 99
             assert lib.POI_BINDINGS[group]["cluster_max_zoom"] == spec.cluster_max_zoom
@@ -480,24 +486,35 @@ class TestTemplateContracts:
 
 
 class TestImportanceGate:
-    def test_off_by_default(self) -> None:
-        """Every POI overlay's tile URL carries no extra parameter, every
-        raw layer filter equals the count filter, no document contains an
-        importance condition."""
+    def test_on_by_default_since_2026_12_24(self) -> None:
+        """Owner 2026-12-24 ("only show when zoomed in … hide by
+        importance"): every POI overlay's tile URL carries the
+        never-graduating threshold (clusters stand in until the raw
+        floor), every full raw layer filters count AND the group's zoom ×
+        importance gate; the subset twin keeps the static count filter
+        (no ``all``/``>=`` in its whitelist). The SCHEMA defaults stay
+        off — the count filter and an empty suffix."""
         for group in GROUPS:
-            for profile in (FULL, SUBSET):
-                document = _bound(group, profile)
-                url = _tile_url(document, f"wd-{group}")
-                assert not {"importance_threshold"} & _param_names(url), url
-                assert url.endswith("&cache_ttl_days=1"), url
-                raw = next(
-                    layer
-                    for layer in document["layers"]
-                    if layer["id"] == f"wd-{group}"
-                )
-                assert raw["filter"] == ["==", ["get", "count"], 1]
-                for expression in _filters(document):
-                    assert "importance" not in json.dumps(expression)
+            spec = lib.AMENITY_OVERLAYS[group]
+            document = _bound(group, FULL)
+            url = _tile_url(document, f"wd-{group}")
+            assert "&importance_threshold=101" in url, url
+            assert url.endswith("&cache_ttl_days=1&importance_threshold=101"), url
+            assert f"&cluster_max_zoom={spec.cluster_max_zoom}" in url
+            raw = next(
+                layer for layer in document["layers"] if layer["id"] == f"wd-{group}"
+            )
+            assert raw["filter"] == [
+                "all",
+                ["==", ["get", "count"], 1],
+                lib.importance_gate(spec.gate),
+            ]
+            subset = _bound(group, SUBSET)
+            subset_raw = next(
+                layer for layer in subset["layers"] if layer["id"] == f"wd-{group}"
+            )
+            assert subset_raw["filter"] == ["==", ["get", "count"], 1]
+            assert _param_names(_tile_url(subset, f"wd-{group}")) == _param_names(url)
         schema = lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_OVERLAY_TEMPLATE, FULL)]
         assert schema["raw_filter"]["default"] == ["==", ["get", "count"], 1]
         assert schema["tile_extra_params"]["default"] == ""
@@ -756,7 +773,11 @@ class TestImportanceGate:
             for layer in plain["layers"]
             if layer["id"] == "wd-health_and_emergency"
         )
-        assert raw["filter"] == ["==", ["get", "count"], 1]
+        assert raw["filter"] == [
+            "all",
+            ["==", ["get", "count"], 1],
+            lib.importance_gate(lib.AMENITY_OVERLAYS["health_and_emergency"].gate),
+        ]
         gated = deepcopy(sample)
         gated_raw = next(
             layer
@@ -790,7 +811,7 @@ class TestImportanceGate:
             "importance_threshold, cluster_max_zoom, cluster_radius_m, "
             "cluster_ref_zoom" in tile
         )
-        assert "per group" in tile and "importance distribution" in tile
+        assert "importance_threshold=101" in tile  # the seeded never-graduating value
         raw = full["raw_filter"]["description"]
         assert "type filter" in raw and "REPLACED CLIENT-SIDE" in raw
         assert "FLOORED VIEW zoom" in raw and "z14 BY CHOICE" in raw
@@ -807,7 +828,7 @@ def _presence_values(family: str, **overrides: Any) -> dict[str, Any]:
         lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_PRESENCE_TEMPLATE, FULL)],
         {**lib.poi_presence_bindings(family), **overrides},
         binding.builtin_binding_values(
-            f"{family}-presence", float(lib.POI_PRESENCE_ICON_FLOOR), None
+            f"{family}-presence", float(lib.poi_presence_floor(family)), None
         ),
     )
 
@@ -825,10 +846,11 @@ class TestPresenceTemplate:
     """Requirement "Shared POI presence template" — the pure contracts."""
 
     def test_block_contract(self) -> None:
-        """The accommodations presence grammar (design D5): selection
-        plate, mono SDF icons in the category colour that always draw
-        and never claim space, names sorted by importance; floors from
-        the bindings."""
+        """The accommodations presence grammar (design D5) since
+        2026-12-24: selection plate, icon twin, and an icon+name layer
+        that is collision-aware, importance-gated and importance-sorted
+        — in TWO bands (primary + minor); floors, gates and placements
+        from the bindings."""
         block = _bound_presence("restaurant")
         assert set(block) == {
             "version",
@@ -840,14 +862,16 @@ class TestPresenceTemplate:
             "metadata",
         }
         assert "slot" not in block
-        plate, _twin, icons, labels = block["layers"]
         prefix = "wd-basemap-restaurant-"
         assert [layer["id"] for layer in block["layers"]] == [
             f"{prefix}selected",
             f"{prefix}selected-icon",
             f"{prefix}icons",
-            f"{prefix}labels",
+            f"{prefix}minor-selected",
+            f"{prefix}minor-selected-icon",
+            f"{prefix}minor-icons",
         ]
+        plate, _twin, icons, _minor_plate, _minor_twin, minor = block["layers"]
         # the twins manifest rides the template and binds with the ids
         assert block["metadata"] == {
             lib.SELECTED_TWINS_METADATA_KEY: [
@@ -856,40 +880,53 @@ class TestPresenceTemplate:
                     "twin": f"{prefix}selected-icon",
                     "icons": f"{prefix}icons",
                     "id": "slug",
-                }
+                },
+                {
+                    "plate": f"{prefix}minor-selected",
+                    "twin": f"{prefix}minor-selected-icon",
+                    "icons": f"{prefix}minor-icons",
+                    "id": "slug",
+                },
             ]
         }
         assert all(
             layer["source"] == "wd-basemap-restaurant" for layer in block["layers"]
         )
-        # icons from the row's min_zoom, names from the label binding
-        assert icons["minzoom"] == 12
-        assert labels["minzoom"] == 15
-        assert plate["minzoom"] == icons["minzoom"] == 12
-        assert (
-            plate["filter"]
-            == icons["filter"]
-            == labels["filter"]
-            == [
-                "<=",
-                ["get", "count"],
-                1,
-            ]
-        )
-        # icons always draw and never claim space
-        assert icons["layout"]["icon-allow-overlap"] is True
-        assert icons["layout"]["icon-ignore-placement"] is True
-        assert "text-field" not in icons["layout"]
+        # icons from the row's min_zoom, names on the icon layer
+        assert icons["minzoom"] == 15
+        assert plate["minzoom"] == icons["minzoom"] == 15
+        assert plate["filter"] == ["<=", ["get", "count"], 1]
+        assert icons["filter"] == lib.POI_PRESENCE_SPECS["restaurant"].primary.filter()
+        assert "labels" not in json.dumps([x["id"] for x in block["layers"]])
+        # collision-aware: the icon yields and claims, sorted by importance
+        assert "icon-allow-overlap" not in icons["layout"]
+        assert "icon-ignore-placement" not in icons["layout"]
+        assert icons["layout"]["icon-padding"] == lib._PRESENCE_ICON_PADDING
+        assert icons["layout"]["symbol-sort-key"] == lib._poi_sort_key()
+        assert icons["layout"]["text-optional"] is True
+        # names only for the top importance band (≥ 60), from z17
+        assert icons["layout"]["text-size"] == [
+            "step",
+            ["zoom"],
+            0,
+            17,
+            ["case", [">=", ["get", "importance"], 60], 11, 0],
+            18,
+            ["case", [">=", ["get", "importance"], 60], 12, 0],
+        ]
+        assert icons["metadata"] == {"wd:placement": "street-labels"}
         assert icons["layout"]["icon-image"][1][1][1] == (
             "wd-sdf-restaurant:mono/amenity."
         )
         assert icons["layout"]["icon-image"][2][1] == (
             "wd-sdf-restaurant:mono/amenity.restaurant"
         )
-        # names: importance-negated ascending sort, claiming their space
-        assert labels["layout"]["symbol-sort-key"] == ["-", 0, ["get", "importance"]]
-        assert "icon-ignore-placement" not in labels["layout"]
-        assert labels["layout"].get("text-ignore-placement", False) is False
+        # the minor band of a family without one: never, matching nothing
+        assert minor["minzoom"] == 24 and minor["filter"] == [
+            "==",
+            ["get", "count"],
+            -1,
+        ]
         # the plate: the overlay plate's contract
         paint = plate["paint"]
         assert paint["circle-color"] == "#ffffff"
@@ -900,26 +937,40 @@ class TestPresenceTemplate:
             ["feature-state", "color"],
         ]
 
-    def test_floors_follow_the_row_and_the_binding(self) -> None:
-        block = _bound_presence("tourism", label_min_zoom=13)
-        assert block["sources"]["wd-basemap-tourism"]["minzoom"] == 12
-        # plate, twin and icons from the row's floor; names from the binding
-        assert [layer["minzoom"] for layer in block["layers"]] == [12, 12, 12, 13]
+    def test_floors_follow_the_row_and_the_bindings(self) -> None:
+        """The row's ``min_zoom`` is the primary band's floor; the minor
+        band's floor and both label zooms are bindings."""
+        block = _bound_presence(
+            "health_and_emergency", label_min_zoom=13, minor_min_zoom=14
+        )
+        assert block["sources"]["wd-basemap-health_and_emergency"]["minzoom"] == 13
+        assert [layer["minzoom"] for layer in block["layers"]] == [
+            13,
+            13,
+            13,
+            14,
+            14,
+            14,
+        ]
+        assert block["layers"][2]["layout"]["text-size"][3] == 13
         low = binding.bind_style(
             lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, FULL)],
             binding.effective_values(
                 lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_PRESENCE_TEMPLATE, FULL)],
-                lib.poi_presence_bindings("tourism"),
-                binding.builtin_binding_values("tourism-presence", 9.0, None),
+                lib.poi_presence_bindings("health_and_emergency"),
+                binding.builtin_binding_values(
+                    "health_and_emergency-presence", 9.0, None
+                ),
             ),
         )
         assert low["layers"][2]["minzoom"] == 9
-        assert low["sources"]["wd-basemap-tourism"]["minzoom"] == 9
+        assert low["sources"]["wd-basemap-health_and_emergency"]["minzoom"] == 9
 
     def test_namespace_is_per_family(self) -> None:
         """Every layer id of one family's block starts with its own
         ``wd-basemap-<family>-`` and no other family's block uses it."""
-        blocks = {family: _bound_presence(family) for family in GROUPS}
+        families = lib.POI_PRESENCE_FAMILIES
+        blocks = {family: _bound_presence(family) for family in families}
         for family, block in blocks.items():
             prefix = f"wd-basemap-{family}-"
             ids = [layer["id"] for layer in block["layers"]]
@@ -936,7 +987,7 @@ class TestPresenceTemplate:
         ``cluster_max_zoom``, ``cache_ttl_days=1``, ``tile_extra_params``
         — and the same sprite id under the same URL: toggling the overlay
         reuses the tiles and the pack the presence already fetched."""
-        for family in GROUPS:
+        for family in lib.POI_PRESENCE_FAMILIES:
             overlay = _bound(family, tile_extra_params="&importance_threshold=65")
             presence = _bound_presence(
                 family, tile_extra_params="&importance_threshold=65"
@@ -962,19 +1013,45 @@ class TestPresenceTemplate:
 
     def test_bindings_and_families_are_seed_data(self) -> None:
         assert lib.POI_PRESENCE_FAMILIES == (
-            "restaurant",
             "health_and_emergency",
             "outdoor_services",
+            "restaurant",
         )
         for family in lib.POI_PRESENCE_FAMILIES:
+            spec = lib.POI_PRESENCE_SPECS[family]
             values = lib.poi_presence_bindings(family)
             assert values == {
                 "family": family,
                 "sprite_collection": family,
-                "label_min_zoom": 15,
                 "category_tree": family,
                 "cluster_max_zoom": lib.POI_BINDINGS[family]["cluster_max_zoom"],
                 "max_label_zoom": lib.POI_BINDINGS[family]["max_label_zoom"],
+                "tile_extra_params": lib.POI_BINDINGS[family]["tile_extra_params"],
+                "label_min_zoom": spec.primary.label_min_zoom,
+                "label_later_zoom": max(17, spec.primary.label_min_zoom + 1),
+                "primary_label_min_importance": spec.primary.label_min_importance,
+                "minor_label_min_importance": (
+                    spec.minor.label_min_importance if spec.minor is not None else 0
+                ),
+                "primary_filter": spec.primary.filter(),
+                "primary_placement": spec.primary.placement,
+                "minor_filter": (
+                    spec.minor.filter()
+                    if spec.minor is not None
+                    else ["==", ["get", "count"], -1]
+                ),
+                "minor_placement": (
+                    spec.minor.placement if spec.minor is not None else "street-labels"
+                ),
+                "minor_min_zoom": spec.minor.min_zoom if spec.minor is not None else 24,
+                "minor_label_min_zoom": (
+                    spec.minor.label_min_zoom if spec.minor is not None else 23
+                ),
+                "minor_label_later_zoom": (
+                    min(24, spec.minor.label_min_zoom + 1)
+                    if spec.minor is not None
+                    else 24
+                ),
             }
         assert POI_PRESENCE_SLUGS == [
             "health_and_emergency-presence",
@@ -998,74 +1075,87 @@ class TestPresenceTemplate:
         assert all("is_active" not in entry for entry in entries)
 
     def test_composition_order_below_the_keeper_band(self) -> None:
-        """Blocks compose in slug order, each directly below the previous
-        one, all below the keeper-label band."""
+        """Blocks compose in the explicit serve order (transit, health,
+        accommodations, outdoor, restaurant — the cross-family collision
+        priority), the high tier directly below the keeper-label band, the
+        low tier below the street labels."""
         from server.apps.basemaps.seed_lib import (
+            PLACEMENT_STREET_LABELS,
             accommodations_presence_style,
             compose_basemap_style,
+            layer_placement,
             transport_presence_style,
         )
 
         blocks = {
             "accommodations-presence": accommodations_presence_style(),
-            **{f"{family}-presence": _bound_presence(family) for family in GROUPS[:3]},
+            **{
+                f"{family}-presence": _bound_presence(family)
+                for family in lib.POI_PRESENCE_FAMILIES
+            },
             "transport-stops-presence": transport_presence_style(),
         }
-        order = sorted(blocks)
-        assert order[:4] == [
-            "accommodations-presence",
-            "health_and_emergency-presence",
-            "outdoor_services-presence",
-            "restaurant-presence",
-        ]
         doc = {
             "version": 8,
             "layers": [
-                {"id": "road_minor_label", "type": "symbol"},
+                {
+                    "id": "road_minor_label",
+                    "type": "symbol",
+                    "layout": {"text-field": "x"},
+                },
                 {"id": "place_peak_label_rank_3", "type": "symbol"},
                 {"id": "place_point_label_rank_1", "type": "symbol"},
             ],
         }
-        out = compose_basemap_style(doc, [blocks[slug] for slug in order])
+        out = compose_basemap_style(
+            doc, [blocks[slug] for slug in sorted(blocks, key=lib.presence_serve_key)]
+        )
         ids = [layer["id"] for layer in out["layers"]]
-        assert ids[1:21] == [
-            "wd-basemap-accommodations-selected",
-            "wd-basemap-accommodations-selected-icon",
-            "wd-basemap-accommodations-icons",
-            "wd-basemap-accommodations-labels",
-            "wd-basemap-health_and_emergency-selected",
-            "wd-basemap-health_and_emergency-selected-icon",
-            "wd-basemap-health_and_emergency-icons",
-            "wd-basemap-health_and_emergency-labels",
-            "wd-basemap-outdoor_services-selected",
-            "wd-basemap-outdoor_services-selected-icon",
-            "wd-basemap-outdoor_services-icons",
-            "wd-basemap-outdoor_services-labels",
-            "wd-basemap-restaurant-selected",
-            "wd-basemap-restaurant-selected-icon",
-            "wd-basemap-restaurant-icons",
-            "wd-basemap-restaurant-labels",
-            "wd-basemap-transit-stations-selected",
-            "wd-basemap-transit-stations-selected-icon",
-            "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
+        # the composer stacks the LOWEST priority first (a later layer is
+        # placed first and wins a collision): the reverse serve order
+        ordered = [
+            blocks[slug]
+            for slug in sorted(blocks, key=lib.presence_serve_key, reverse=True)
         ]
-        assert ids[0] == "road_minor_label"
-        assert ids[21:] == ["place_peak_label_rank_3", "place_point_label_rank_1"]
-        # the composed manifest: the five blocks' twins in block order
+        every = [layer for block in ordered for layer in block["layers"]]
+        low = [
+            layer["id"]
+            for layer in every
+            if layer_placement(layer) == PLACEMENT_STREET_LABELS
+        ]
+        high = [
+            layer["id"]
+            for layer in every
+            if layer_placement(layer) != PLACEMENT_STREET_LABELS
+        ]
+        assert len(ids) == 1 + len(high) + len(low) + 2
+        # the low tier sits below the street label (placed after it),
+        # the high tier below the keeper band, the keepers before everything
+        assert ids[: len(low)] == low
+        assert ids[len(low)] == "road_minor_label"
+        assert ids[1 + len(low) : 1 + len(low) + len(high)] == high
+        assert ids[-2:] == ["place_peak_label_rank_3", "place_point_label_rank_1"]
+        # collision priority: LATER in the list wins — transit stations
+        # over hospitals over accommodations over the outdoor services
+        assert (
+            ids.index("wd-basemap-transit-stations")
+            > ids.index("wd-basemap-health_and_emergency-icons")
+            > ids.index("wd-basemap-accommodations-icons")
+            > ids.index("wd-basemap-outdoor_services-icons")
+        )
+        # the composed manifest: every block's twins in composition order
         assert out["metadata"][lib.SELECTED_TWINS_METADATA_KEY] == [
             entry
-            for slug in order
+            for slug in sorted(blocks, key=lib.presence_serve_key, reverse=True)
             for entry in blocks[slug]["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
         ]
         assert [
             entry["twin"] for entry in out["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
-        ] == [
-            "wd-basemap-accommodations-selected-icon",
-            "wd-basemap-health_and_emergency-selected-icon",
-            "wd-basemap-outdoor_services-selected-icon",
+        ][:4] == [
             "wd-basemap-restaurant-selected-icon",
-            "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-restaurant-minor-selected-icon",
+            "wd-basemap-outdoor_services-selected-icon",
+            "wd-basemap-outdoor_services-minor-selected-icon",
         ]
         # five sprite packs, no duplicate id or URL
         sprites = out["sprite"]
@@ -1111,8 +1201,11 @@ class TestDump:
             ids = [layer["id"] for layer in document["layers"]]
             for slug in POI_PRESENCE_SLUGS:
                 family = slug.removesuffix("-presence")
-                for suffix in ("selected", "selected-icon", "icons", "labels"):
-                    assert f"wd-basemap-{family}-{suffix}" in ids, (basemap, suffix)
+                for band in ("", "minor-"):
+                    for suffix in ("selected", "selected-icon", "icons"):
+                        layer_id = f"wd-basemap-{family}-{band}{suffix}"
+                        assert layer_id in ids, (basemap, layer_id)
+                assert f"wd-basemap-{family}-labels" not in ids
             assert len(ids) == len(set(ids))  # no duplicate layer ids
             sprites = {s["id"] for s in document["sprite"]}
             assert {
@@ -1122,17 +1215,31 @@ class TestDump:
             } <= sprites
 
     def test_presence_blocks_come_from_the_seed_table_in_serve_order(self) -> None:
+        """The dump's blocks are the seed table's presence rows in the
+        explicit serve order — so the dump stacks the families exactly as
+        the serve path does."""
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
         assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
-            "accommodations-presence",
-            *POI_PRESENCE_SLUGS,
             "transport-stops-presence",
+            "health_and_emergency-presence",
+            "accommodations-presence",
+            "outdoor_services-presence",
+            "restaurant-presence",
         ]
         bound = dict(_presence_blocks(LAYERS))
         assert binding.canonical_json(
             strip_style_comments(bound["restaurant-presence"])
         ) == binding.canonical_json(_bound_presence("restaurant"))
+        composed = lib.compose_basemap_style(
+            {"layers": [{"id": "place_peak_label_rank_3", "type": "symbol"}]},
+            [bound[slug] for slug in bound],
+        )
+        ids = [layer["id"] for layer in composed["layers"]]
+        # the lowest-priority block first, the keeper last
+        assert ids[0] == "wd-basemap-restaurant-icons"  # the low tier leads
+        assert ids[-1] == "place_peak_label_rank_3"
+        assert ids[-2] == "wd-basemap-transit-stops-selected-icon"
 
     def test_file_names_unchanged_and_the_gated_sample_untouched(
         self, tmp_path: Path
@@ -1656,7 +1763,7 @@ class TestSeededCatalog:
             ]
             assert resolved["metadata"]["wd:slot_layers"] == ids
             assert "{{layer." not in json.dumps(tokenized)
-            assert json.dumps(tokenized).count(lib.POI_ICON_SCALE_TOKEN) == 18
+            assert json.dumps(tokenized).count(lib.POI_ICON_SCALE_TOKEN) == 24
             # serve-time parity: the resolved body is the fixture with the
             # multiplier resolved to its default
             assert binding.canonical_json(_comparable(resolved)) == (
@@ -1679,7 +1786,10 @@ class TestSeededCatalog:
             style_bindings={**lib.poi_bindings("tourism"), "cluster_max_zoom": 8}
         )
         assert "cluster_max_zoom=8" in _tile_url(_served("tourism"), "wd-tourism")
-        assert "cluster_max_zoom=9" in _tile_url(_served("finance"), "wd-finance")
+        finance = lib.POI_BINDINGS["finance"]["cluster_max_zoom"]
+        assert f"cluster_max_zoom={finance}" in _tile_url(
+            _served("finance"), "wd-finance"
+        )
         template = _template("poi-overlay", FULL)
         out = _seed()
         row = _row("tourism")
@@ -1960,7 +2070,10 @@ class TestOwnership:
         assert kept.seed_state() == "customized"
         assert "style template customized — left untouched: poi-overlay [full]" in out
         # the rows bound to it still serve (the stored schema is theirs)
-        assert "cluster_max_zoom=9" in _tile_url(_served("tourism"), "wd-tourism")
+        tourism = lib.POI_BINDINGS["tourism"]["cluster_max_zoom"]
+        assert f"cluster_max_zoom={tourism}" in _tile_url(
+            _served("tourism"), "wd-tourism"
+        )
 
     def test_detached_rows_survive_and_force_reattaches(self) -> None:
         """Scenarios "Detached row survives a re-seed" and "Force
@@ -2554,7 +2667,10 @@ class TestOwnership:
         assert tourism.seed_digest == binding.content_digest(
             binding.row_seeded_content(tourism)
         )
-        assert "cluster_max_zoom=9" in _tile_url(_served("tourism"), "wd-tourism")
+        tourism = lib.POI_BINDINGS["tourism"]["cluster_max_zoom"]
+        assert f"cluster_max_zoom={tourism}" in _tile_url(
+            _served("tourism"), "wd-tourism"
+        )
         # the other nine groups still bind the first template
         assert _template("poi-overlay", FULL).bound_layers.count() == 9
         assert "Style template created: poi-overlay-v2 [full]" in out

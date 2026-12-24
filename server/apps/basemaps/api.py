@@ -110,6 +110,7 @@ from server.apps.api.query import dump_sparse, dump_sparse_list, sparse_fields_q
 from server.apps.basemaps.seed_lib import (
     STYLE_COMPOSITION_REVISION,
     compose_basemap_style,
+    presence_serve_key,
 )
 from server.apps.translations import LanguageQuery, override
 
@@ -1301,7 +1302,7 @@ def basemap_composition(
     # basemap family; raster/external basemaps stay clean. An empty
     # set composes nothing. The template and the binding columns are
     # loaded with the row: a bound block binds here.
-    presences = (
+    presences = list(
         layer.presence_layers.filter(is_active=True)
         .select_related("style_template")
         .only(
@@ -1317,7 +1318,11 @@ def basemap_composition(
         .order_by("slug")
     )
     if exclude_pk is not None:
-        presences = presences.exclude(pk=exclude_pk)
+        presences = [row for row in presences if row.pk != exclude_pk]
+    # Serve order = the explicit cross-family collision priority
+    # (seed_lib.PRESENCE_SERVE_ORDER): MapLibre places the block composed
+    # highest first, and the first-placed symbol wins a collision.
+    presences.sort(key=lambda row: presence_serve_key(row.slug))
     blocks: list[dict[str, Any]] = []
     inputs: list[str] = []
     linked: list[str] = []

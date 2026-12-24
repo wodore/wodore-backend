@@ -624,20 +624,36 @@ importance-gate shape under both CI validators.
   that inherit bound rows from the template snapshot serve the POI
   overlays without a document: run the materialize command with a current
   image or rebase. Deploy: `migrate` → `map_seed`, no `martin_sync`.
-- **Importance gating** ships as two data-only hooks, disabled:
-  `tile_extra_params` (tile-URL suffix; only the cluster parameters the
-  frontend forwards on cluster clicks — `importance_threshold`,
-  `cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`; gated
-  places stay clustered) and `raw_filter` (full profile; a zoom ×
-  importance `step` on the raw layer — enable only after the frontend
-  composes authored filters, today `setFilter` replaces them). **A′ is a
-  binding on three rows per family** — the full overlay, its subset twin
-  and the `<family>-presence` row (whose tile URL mirrors the overlay's);
-  on the overlay rows alone the presence stays ungated (design D6). A filter's
-  zoom is the floored view zoom (vector sources always reparse overzoomed
-  tiles), so stops above the source `maxzoom` are possible. New presence
-  families need two frontend edits (no-fade list `PRESENCE_FAMILIES` and
-  the selection claims) before or with the backend rows.
+- **Importance gating** is two data-only hooks: `tile_extra_params`
+  (tile-URL suffix; only the cluster parameters the frontend forwards on
+  cluster clicks — `importance_threshold`, `cluster_max_zoom`,
+  `cluster_radius_m`, `cluster_ref_zoom`; gated places stay clustered)
+  and `raw_filter` (full profile; a zoom × importance `step` on the raw
+  layer — the frontend must compose authored filters, `setFilter`
+  replaces them). Seeded **on** (`seed_lib.POI_BINDINGS`,
+  `POI_PRESENCE_SPECS`): the overlays carry `raw_min_zoom` + a gate, the
+  `<family>-presence` rows the same ladder one zoom later (names later
+  still); the subset twins bake the same floors. A filter's zoom is the
+  floored view zoom (vector sources always reparse overzoomed tiles), so
+  stops above the source `maxzoom` are possible. New presence families
+  need two frontend edits (no-fade list `PRESENCE_FAMILIES` and the
+  selection claims) before or with the backend rows.
+- **Presence tiers and collision priority**: a presence block is one
+  symbol layer per band (icon + label, `text-optional`, every POI icon
+  `icon-allow-overlap: false`) — no separate label layers. MapLibre
+  places later layers first and the later layer wins a collision, so
+  `compose_basemap_style` composes `PRESENCE_SERVE_ORDER` (transit,
+  health, accommodations, outdoor, restaurant — highest priority first)
+  in reverse; callers pass blocks in serve order (`presence_serve_key`).
+  The high tier sits below the keeper-label band; blocks with
+  `wd:placement = street-labels` (bus stops, restaurants, practices,
+  bike docks) sit below the first street label and never above the high
+  tier. Within a layer the symbol sort key is
+  `-(importance × 10 + named)`. Transitland `route_types_basic` arrives
+  as `"[0,3]"` over MLT but `"[0, 3]"` over MVT: the mode conditions
+  match seven needle spellings. Icon sizes come from `ICON_SIZE_VARIANT`
+  (presence 10 → 11 → 12 px, overlay raw icons 20 → 24 → 26 px; sprite
+  glyph = 46 px). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
 
 ### Hut → geoplace import (accommodation detail parity)
 
