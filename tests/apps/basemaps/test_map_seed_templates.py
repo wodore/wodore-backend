@@ -1801,6 +1801,24 @@ class TestSeededCatalog:
         assert "style_bindings" not in json.dumps(detail)
         assert "cluster_max_zoom" not in json.dumps(detail)
 
+    def test_the_served_type_filter_lists_the_hover_plates(self) -> None:
+        """The catalog the frontend reads carries every overlay's hover id
+        in its type filter's ``mapLayers`` — the frontend replaces the
+        filter of each listed layer, so the plate is filtered together
+        with the icon layers it lifts (owner 2026-12-25: a hidden-type
+        place showed a plate on hover and stayed tappable)."""
+        _seed()
+        response = Client().get("/v1/map/layers")
+        assert response.status_code == 200
+        entries = {entry["slug"]: entry for entry in response.json()["data"]}
+        for slug, prefix in (
+            *((group, f"wd-{group}") for group in GROUPS),
+            ("accommodations", "wd-accommodations"),
+        ):
+            (filt,) = entries[slug]["config"]["filters"]
+            assert f"{prefix}-hover" in filt["mapLayers"], slug
+            assert {f"{prefix}-clusters", prefix} <= set(filt["mapLayers"]), slug
+
     def test_served_documents_keep_the_layer_ids_and_carry_the_knob(self) -> None:
         """Scenarios "Layer ids unchanged" and "Tokenized document carries
         the shared knob"; the resolved document equals the fixture modulo

@@ -291,8 +291,8 @@ the layer rows.
 #### Scenario: Layer ids unchanged
 
 - **WHEN** a bound POI group's full document is served
-- **THEN** its layer ids are `wd-<group>-clusters`, `wd-<group>-selected`,
-  `wd-<group>-selected-icon` and `wd-<group>`, and
+- **THEN** its layer ids are `wd-<group>-hover`, `wd-<group>-clusters`,
+  `wd-<group>-selected`, `wd-<group>-selected-icon` and `wd-<group>`, and
   `metadata.wd:slot_layers` lists exactly those — the ids the filter
   config's `mapLayers` and the frontend rely on
 

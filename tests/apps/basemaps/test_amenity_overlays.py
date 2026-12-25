@@ -580,6 +580,11 @@ class AmenitySeedEntryTests(SimpleTestCase):
             ], subtree
             # Server-side clustering — a client hint would double-cluster
             assert "clustering" not in entry["config"], subtree
+            # the type filter reaches the hover plate: it replaces every
+            # listed layer's filter, so an unlisted plate outlived its
+            # filtered icons (a hidden-type place stayed hoverable)
+            (filt,) = entry["config"]["filters"]
+            assert f"wd-{subtree}-hover" in filt["mapLayers"], subtree
 
     def test_overlays_carry_categories_and_no_icon_refs(self) -> None:
         """The menu icon is derived from the layer's category at serve

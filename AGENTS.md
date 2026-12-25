@@ -549,8 +549,12 @@ icon layers, `any(clusters, raw from the raw floor through the gate)`).
 It is a tap target (the frontend claims every `*-hover` beside its icon;
 `queryRenderedFeatures` answers an opacity-0 circle at every zoom), so
 it must exist exactly where its icon does (owner 2026-12-25: a tap on
-empty map opened a z16 bus stop at z12.8). The plate is placed BELOW the
-icon layers and absent from the twin manifest, because the frontend
+empty map opened a z16 bus stop at z12.8). The overlays' catalog type
+filter lists the hover id in `config.filters[].mapLayers` beside the icon
+layers: the frontend replaces every listed layer's filter, so an
+unlisted plate kept the authored one while its icons were type-filtered.
+The plate is placed BELOW the icon layers and absent from the twin
+manifest, because the frontend
 raises every plate/twin to the top of the style, where a hover disc
 would cover the icon. The halo is white in every state. A presence
 block's hover plate rides its icons' `wd:placement` tier. Overlay

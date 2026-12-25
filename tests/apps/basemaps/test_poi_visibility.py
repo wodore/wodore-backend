@@ -118,8 +118,8 @@ def _hover_documents() -> dict[str, dict[str, Any]]:
 HOVER_DOCUMENTS = sorted(_hover_documents())
 
 
-def _is_hover_layer(layer: dict[str, Any]) -> bool:
-    return layer["id"].endswith("-hover") or layer["id"].endswith("-hover-detail")
+def _is_hover_id(layer_id: str) -> bool:
+    return layer_id.endswith("-hover") or layer_id.endswith("-hover-detail")
 
 
 def _icon_layers_of(
@@ -623,7 +623,7 @@ class TestHoverPlates:
         either draws and nowhere else."""
         document = _hover_documents()[name]
         by_id = {layer["id"]: layer for layer in document["layers"]}
-        hovers = [layer for layer in document["layers"] if _is_hover_layer(layer)]
+        hovers = [layer for layer in document["layers"] if _is_hover_id(layer["id"])]
         assert hovers, name
         for hover in hovers:
             icons = _icon_layers_of(hover["id"], by_id)
@@ -765,6 +765,58 @@ class TestHoverPlates:
             **{**hospital, "category_identifier": "health_and_emergency.pharmacy"},
         )
         assert not _matches(health["filter"], 13, **{**hospital, "importance": 64})
+
+    def test_the_type_filter_lists_every_hover_plate_of_the_layers_it_filters(
+        self,
+    ) -> None:
+        """The catalog's type filter REPLACES the filters of the layers in
+        ``config.filters[].mapLayers`` (frontend ``overlay-config-store.ts``:
+        ``map.setFilter(layerId, expr)``, ``null`` on "select all"). A
+        plate missing from that list kept its authored filter while its
+        icons were filtered — a hidden-type place showed a plate on hover
+        and stayed tappable (owner 2026-12-25). Every seed entry that
+        carries a filter: a hover plate is listed whenever an icon layer
+        it lifts is, and no listed hover id is foreign to the document."""
+        from server.apps.basemaps.management.commands.map_seed import LAYERS
+
+        documents = {**_hover_documents(), "huts": lib.HUTS_STYLE}
+        by_slug = {entry["slug"]: entry for entry in LAYERS}
+        filtered: list[tuple[str, list[str]]] = []
+        for entry in LAYERS:
+            for variant in (entry, *entry.get("variants", [])):
+                for filt in (variant.get("config") or {}).get("filters", []):
+                    filtered.append((entry["slug"], filt["mapLayers"]))
+                    listed = filt["mapLayers"]
+                    # KeyError = an overlay gained a filter but no document
+                    # here: add it, the rule below must see its plates
+                    document = documents[entry["slug"]]
+                    by_id = {layer["id"]: layer for layer in document["layers"]}
+                    for layer in document["layers"]:
+                        if not _is_hover_id(layer["id"]):
+                            continue
+                        lifted = {
+                            icon["id"] for icon in _icon_layers_of(layer["id"], by_id)
+                        }
+                        if lifted & set(listed):
+                            assert layer["id"] in listed, (
+                                entry["slug"],
+                                filt["id"],
+                                layer["id"],
+                            )
+                    for layer_id in listed:
+                        if _is_hover_id(layer_id):
+                            assert layer_id in by_id, (entry["slug"], filt["id"])
+        # the seed's filtered entries: huts, accommodations, ten POI, transport
+        assert len(filtered) == 13
+        # the eleven overlays with hover plates and a working type filter
+        for slug, prefix in (
+            *((group, f"wd-{group}") for group in GROUPS),
+            ("accommodations", "wd-accommodations"),
+        ):
+            (filt,) = by_slug[slug]["config"]["filters"]
+            assert f"{prefix}-hover" in filt["mapLayers"], slug
+            # beside the icon layers it lifts, never instead of them
+            assert {f"{prefix}-clusters", prefix} <= set(filt["mapLayers"]), slug
 
 
 class TestLabels:

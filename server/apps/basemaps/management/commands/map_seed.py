@@ -591,6 +591,15 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
                             "mapLayers": [
                                 f"{source_id}-clusters",
                                 f"{source_id}-selected",
+                                # the hover plate follows its icons under
+                                # the filter: the frontend REPLACES the
+                                # filter of every listed layer (and
+                                # writes null on "select all"), so an
+                                # unlisted plate kept the authored one — a
+                                # hidden-type place showed a plate on
+                                # hover and stayed tappable (owner
+                                # 2026-12-25)
+                                f"{source_id}-hover",
                                 source_id,
                             ],
                             "mapProperty": "category_identifier",
@@ -903,6 +912,10 @@ LAYERS: list[dict[str, Any]] = [
                     "mapLayers": [
                         "wd-accommodations-clusters",
                         "wd-accommodations-selected",
+                        # the hover plate follows its icons under the filter
+                        # (the frontend replaces every listed layer's
+                        # filter — same reason as the POI overlays)
+                        "wd-accommodations-hover",
                         "wd-accommodations",
                     ],
                     # Option values are the category identifiers
