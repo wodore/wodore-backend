@@ -680,9 +680,12 @@ importance-gate shape under both CI validators.
   to those glyphs (`_PRESENCE_HALO_STOPS` 0.5 → 1 px, overlays 0.3 → 1.2):
   the SDF halo is cut at `halo / icon-size` sprite px, so a halo tuned
   for big glyphs merges into a white box on small ones. Presence
-  names (owner 2026-12-24, round 3): rail/metro from z14 for
-  route-rich interchanges only (`length(route_onestop_ids) > 150`) and
-  every rail/metro station from z16, tram/bus stations and stops z17,
+  names (owner 2026-12-24/25): rail/metro from z14 for
+  route-rich stations only (interchanges and trailheads such as
+  Kandersteg: `length(route_onestop_ids) > 45`, ≥ 4 routes — the tile
+  has no terminus flag) and every rail/metro station from z16, tram/bus
+  stations and stops z17; tram, trolleybus and bus stations draw from
+  z15 (z14 only with the transport overlay),
   hospitals/clinics z16 (other health facilities z17), accommodations
   z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Round 4
   (advisor, 2026-12-24): the rail/metro layer is collision-aware

@@ -4534,10 +4534,11 @@ def _presence_plate(
 #: Transit presence floors by mode (advisor 2026-12-24 — "main transport
 #: a bit earlier"): a STATION shows from the lowest floor of the basic
 #: GTFS route types it carries. Rail/metro and the lifts from z12,
-#: ferry docks z13, tram/trolleybus z14. Bern, phone viewport: 36 rail
-#: stations at z12, 5 at z14; 21 tram+bus and 75 bus-only "stations" at
-#: z14 — the bus floor is z15 (`:data:`TRANSPORT_PRESENCE_BUS_FLOOR`, the
-#: catch-all band), not z14.
+#: ferry docks z13; tram, trolleybus and bus stations share the catch-all
+#: band at z15 (:data:`TRANSPORT_PRESENCE_BUS_FLOOR` — owner 2026-12-25:
+#: Zürich z14 drew ~30 tram stops per screen; z14 only with the transport
+#: overlay on). Bern, phone viewport: 36 rail stations at z12, 5 at z14;
+#: 21 tram+bus and 75 bus-only "stations" at z14.
 TRANSPORT_PRESENCE_MODE_FLOORS: tuple[tuple[int, int], ...] = (
     (12, 2),  # rail
     (12, 1),  # metro
@@ -4546,13 +4547,11 @@ TRANSPORT_PRESENCE_MODE_FLOORS: tuple[tuple[int, int], ...] = (
     (12, 6),  # gondola
     (12, 5),  # cable tram (aerial lift)
     (13, 4),  # ferry
-    (14, 0),  # tram
-    (14, 11),  # trolleybus
 )
 #: The stations layer's floor (its lowest band).
 TRANSPORT_PRESENCE_STATION_FLOOR: int = 12
 #: Bus-only stations (and stations of unnamed modes): the catch-all band.
-TRANSPORT_PRESENCE_BUS_FLOOR: int = TRANSPORT_PRESENCE_MODE_FLOORS[-1][0] + 1
+TRANSPORT_PRESENCE_BUS_FLOOR: int = 15
 #: Standalone stops (bus stops): owner 2026-12-24 — "only show early when
 #: active": z16 as presence (names z17); the interactive transport
 #: overlay keeps them from z14.
@@ -4603,7 +4602,7 @@ def _transport_presence_station_filter(
     choices: list[Any] = [
         ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
     ]
-    choices.append([">=", ["zoom"], zooms[-1] + 1])
+    choices.append([">=", ["zoom"], TRANSPORT_PRESENCE_BUS_FLOOR])
     conditions: list[Any] = [
         ["==", ["get", "location_type"], 1],
         _transport_presence_not_a_foreign_twin(),
@@ -4620,27 +4619,32 @@ def _transport_presence_station_filter(
     return ["all", *conditions]
 
 
-#: Rail/metro station NAMES (owner 2026-12-24, round 3): interchanges from
-#: z14, every rail/metro station from z16 (tram/bus stations from z17,
-#: bus stops z17).
-TRANSPORT_PRESENCE_INTERCHANGE_NAME_ZOOM: int = 14
+#: Rail/metro station NAMES (owner 2026-12-24, round 3; 2026-12-25):
+#: route-rich stations — interchanges AND trailheads such as Kandersteg —
+#: from z14, every rail/metro station from z16 (tram/bus stations from
+#: z17, bus stops z17).
+TRANSPORT_PRESENCE_ROUTE_RICH_NAME_ZOOM: int = 14
 TRANSPORT_PRESENCE_STATION_NAME_ZOOM: int = 16
-#: An interchange: the station's serialized ``route_onestop_ids`` is
-#: longer than this (~13 chars per route, so ≳ 12 routes). Measured on
-#: the Transitland tiles: Zürich HB 1249, Luzern 558, Basel SBB 754,
-#: Bern 643, Genève 518, Interlaken Ost 244 — against ≤ 122 for every
-#: other rail station in those tiles (Bern Europaplatz, Ostermundigen,
-#: Genève-Sécheron …).
-TRANSPORT_PRESENCE_INTERCHANGE_ROUTE_IDS_LENGTH: int = 150
+#: Route-rich: the station's serialized ``route_onestop_ids`` is longer
+#: than this (~13–14 chars per route, so ≥ 4 routes; MapLibre cannot
+#: parse the JSON string, its length is the route-count proxy). The tile
+#: carries no line-end/terminus flag, so "trailhead or terminus" is read
+#: as "served by several routes": Kandersteg 50 (the BLS Lötschberg
+#: station), Zürich HB 1249, Bern 643, Basel SBB 754 — against 13–40 for
+#: the small halts in the same tiles (Zürich
+#: Wipkingen 37, Lalden 40, Steffisburg 39). Of 65 rail stations measured
+#: in eleven tiles around the large cities and the Bernese Oberland, 39
+#: pass.
+TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH: int = 45
 
 
-def _transport_presence_interchange() -> list[Any]:
+def _transport_presence_route_rich() -> list[Any]:
     """A route-rich station (the route-count proxy of the overlay's
     :data:`_TRANSPORT_IMPORTANT`, at a higher bar)."""
     return [
         ">",
         ["length", ["coalesce", ["get", "route_onestop_ids"], ""]],
-        TRANSPORT_PRESENCE_INTERCHANGE_ROUTE_IDS_LENGTH,
+        TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH,
     ]
 
 
@@ -4701,9 +4705,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     the Wodore vector basemaps when the interactive overlay is OFF —
     "main transport a bit earlier" than the other POIs (owner 2026-12-24),
     banded by mode (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`): rail/metro
-    stations and the lifts from z12, ferry docks z13, tram and trolleybus
-    z14, bus stations z15; rail/metro names from z14 (interchanges) / z16,
-    tram/bus stations z17 —
+    stations and the lifts from z12, ferry docks z13, tram, trolleybus
+    and bus stations z15; rail/metro names from z14 (route-rich stations:
+    interchanges and trailheads) / z16, tram/bus stations z17 —
     replacing the basemaps' native transit POIs (OFM ``poi_transit``,
     MTK ``wd-station*``: both removed). The style endpoint composes the
     row's document into basemap documents at SERVE time
@@ -4829,15 +4833,16 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         extra_layout={"icon-padding": 3},
         text_layout={
             **_poi_text_layout(
-                # names from z14 for the interchanges only (Bern HB,
-                # Interlaken Ost — never the halts), every rail/metro
-                # station from z16; one weight heavier (12 → 13 px)
+                # names from z14 for the route-rich stations (Bern HB,
+                # Interlaken Ost, the Kandersteg trailhead — never the
+                # small halts), every rail/metro station from z16; one
+                # weight heavier (12 → 13 px)
                 [
                     "step",
                     ["zoom"],
                     0,
-                    TRANSPORT_PRESENCE_INTERCHANGE_NAME_ZOOM,
-                    ["case", _transport_presence_interchange(), 12, 0],
+                    TRANSPORT_PRESENCE_ROUTE_RICH_NAME_ZOOM,
+                    ["case", _transport_presence_route_rich(), 12, 0],
                     TRANSPORT_PRESENCE_STATION_NAME_ZOOM,
                     13,
                 ],
