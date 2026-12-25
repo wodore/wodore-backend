@@ -683,17 +683,9 @@ class TransportVectorContractTests(SimpleTestCase):
             assert paint["icon-color"][0] == "case"
             assert paint["icon-color"][2:-1:2] == mode_colors
             assert paint["icon-color"][-1] == TRANSPORT_FALLBACK_COLORS["other"]
-            # hover recolors ONLY the halo (mode color); rest stays white —
-            # and a SELECTED stop keeps the white halo while hovered
-            # (owner 2026-12-18: the selected gate is the first branch,
-            # hover the second; test_hover_halo_yields_to_selected)
-            halo = paint["icon-halo-color"]
-            assert halo[0] == "case"
-            assert halo[1] == ["boolean", ["feature-state", "selected"], False]
-            assert halo[2] == "#ffffff"
-            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
-            assert halo[4][2:-1:2] == mode_colors
-            assert halo[-1] == "#ffffff"
+            # the halo is white in every state — hover is the plate below
+            # the icon (owner 2026-12-24)
+            assert paint["icon-halo-color"] == "#ffffff"
             # crisp outline, zoom-scaled width ladder
             assert paint["icon-halo-blur"] == 0
             assert paint["icon-halo-width"][0] == "interpolate"
@@ -900,63 +892,39 @@ class TransportVectorContractTests(SimpleTestCase):
         assert color_expr[2] == "#ff0000"  # rail (first mode) overridden
         assert color_expr[4] != "#ff0000"  # tram keeps the fallback
 
-    def test_hover_halo_yields_to_selected(self) -> None:
-        """Owner 2026-12-18: "sometimes a selected icon changes line
-        width or color. This should never happen — only the ring."
-        Every hover-aware transport icon band puts the ``selected`` gate
-        FIRST in its hover-halo expression: a selected stop keeps the
-        white halo whatever ``hovered`` says — a stray hover state must
-        not recolor it, the plate + ring stay the only active signal.
-        Hover still recolors an UNSELECTED halo in the mode color — the
-        very chain ``icon-color`` paints, so a palette override reaches
-        both."""
+    def test_hover_is_a_neutral_plate_never_a_halo(self) -> None:
+        """Owner 2026-12-24: "don't use the same color for the halo as the
+        icon — this makes it 'fat'". Every transport icon band's halo is
+        white in every state; hover shows the white plate + the NEUTRAL
+        ring on a layer of its own below the icons (the selection plate
+        is raised above them), selected beats hovered (owner 2026-12-18),
+        and a palette override reaches ``icon-color`` only."""
         from server.apps.basemaps.seed_lib import transport_style
 
-        bands = [
-            layer
-            for layer in TRANSPORT_STYLE["layers"]
-            if "icon-halo-color" in layer.get("paint", {})
-        ]
-        # the five hover-aware bands and, in document order (each right
-        # after its plate), the two selection twins — which carry a halo
-        # (their icon's ladder, fixed white) but NO hover branch: a twin
-        # is the selected state and never recolors
-        assert [band["id"] for band in bands] == [
-            "transport-stops-primitives",
-            "transport-stops-icons-major",
-            "transport-stops-icons-stations",
-            "transport-stops-selected-icon",
-            "transport-stops-icons",
-            "transport-stops-selected-detail-icon",
-            "transport-stops-icons-detail",
-        ]
-        for twin in (band for band in bands if "-selected" in band["id"]):
-            assert twin["paint"]["icon-halo-color"] == "#ffffff", twin["id"]
-            assert "feature-state" not in json.dumps(twin), twin["id"]
-        bands = [band for band in bands if "-selected" not in band["id"]]
-        assert len(bands) == 5
-        for band in bands:
-            paint = band["paint"]
-            halo = paint["icon-halo-color"]
-            assert halo[:3] == [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                "#ffffff",
-            ], band["id"]
-            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
-            assert halo[4] == paint["icon-color"], band["id"]
-            assert halo[5:] == ["#ffffff"], band["id"]
-            evaluate = eval_paint(halo, {})
-            assert evaluate(selected=True, hovered=True) == "#ffffff", band["id"]
-            assert evaluate(selected=True, hovered=False) == "#ffffff", band["id"]
-            # the hover branch is the opaque mode chain — NOT white
-            assert (
-                evaluate(selected=False, hovered=True)
-                == eval_paint(paint["icon-color"], {})()
-            ), band["id"]
-            assert evaluate(selected=False, hovered=True) != "#ffffff"
-            assert evaluate(selected=False, hovered=False) == "#ffffff", band["id"]
-        # a live palette override rides the hover branch like icon-color
+        for document in (TRANSPORT_STYLE, transport_style({"rail": "#ff0000"})):
+            symbols = [
+                layer
+                for layer in document["layers"]
+                if layer["type"] == "symbol" and not layer["id"].endswith("-icon")
+            ]
+            assert len(symbols) == 5
+            for band in symbols:
+                assert band["paint"]["icon-halo-color"] == "#ffffff", band["id"]
+            ids = [layer["id"] for layer in document["layers"]]
+            for hover_id, icon_id in (
+                ("transport-stops-hover", "transport-stops-icons"),
+                ("transport-stops-hover-detail", "transport-stops-icons-detail"),
+            ):
+                hover = next(l for l in document["layers"] if l["id"] == hover_id)
+                assert ids.index(hover_id) < ids.index(icon_id)
+                paint = hover["paint"]
+                assert paint["circle-stroke-color"] == "#2d3748"
+                assert paint["circle-stroke-color"] != "#2673bf"  # not selected's
+                for key in ("circle-opacity", "circle-stroke-opacity"):
+                    opacity = eval_paint(paint[key], {})
+                    assert opacity(selected=False, hovered=True) == 1
+                    assert opacity(selected=True, hovered=True) == 0
+                    assert opacity(selected=False, hovered=False) == 0
         styled = transport_style({"rail": "#ff0000"})
         band = next(
             layer
@@ -964,11 +932,7 @@ class TransportVectorContractTests(SimpleTestCase):
             if layer["id"] == "transport-stops-icons"
         )
         rail = {"route_types_basic": "[2]"}
-        hover_color = eval_paint(band["paint"]["icon-halo-color"], rail)(
-            selected=False, hovered=True
-        )
-        assert hover_color == "#ff0000"
-        assert hover_color == eval_paint(band["paint"]["icon-color"], rail)()
+        assert eval_paint(band["paint"]["icon-color"], rail)() == "#ff0000"
 
     def test_style_passes_walker(self) -> None:
         """The subset twin is walker-clean — the whitelist admits
@@ -1271,9 +1235,11 @@ class TestSeedTagging:
             "transport-stops-primitives",
             "transport-stops-icons-major",
             "transport-stops-icons-stations",
+            "transport-stops-hover",
             "transport-stops-selected",
             "transport-stops-selected-icon",
             "transport-stops-icons",
+            "transport-stops-hover-detail",
             "transport-stops-selected-detail",
             "transport-stops-selected-detail-icon",
             "transport-stops-icons-detail",
@@ -2199,6 +2165,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         from server.apps.basemaps.seed_lib import (
             TRANSPORT_BASEMAP_SPRITE_ID,
             TRANSPORT_STYLE,
+            _transport_presence_station_filter,
             transport_presence_style,
         )
 
@@ -2211,17 +2178,30 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the icon, which always draws and paints over it.
         ids = [layer["id"] for layer in block["layers"]]
         assert ids == [
+            "wd-basemap-transit-stations-other-hover",
             "wd-basemap-transit-stations-other-selected",
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
+            "wd-basemap-transit-stops-hover",
             "wd-basemap-transit-stops-selected",
             "wd-basemap-transit-stops-selected-icon",
             "wd-basemap-transit-stops",
         ]
-        _other_plate, _other_twin, _other, plate, _twin, icon, *_stops = block["layers"]
+        (
+            _other_hover,
+            _other_plate,
+            _other_twin,
+            _other,
+            _hover,
+            plate,
+            _twin,
+            icon,
+            *_stops,
+        ) = block["layers"]
         # SELECTION PLATE (owner 2026-11-27): a selected passive station
         # gets the same ring a selected overlay station gets. The overlay
         # plate's own contract and its exact paint — white circle,
@@ -2237,8 +2217,13 @@ class TransportBasemapBlockTests(SimpleTestCase):
         )
         assert plate["type"] == "circle"
         assert plate["source"] == icon["source"] == "wd-basemap-transitland-stops"
-        assert plate["filter"] == icon["filter"]
-        assert plate["minzoom"] == icon["minzoom"]
+        # the plate takes the icon's stations/mode filter WITHOUT its zoom
+        # floors and carries no floor itself (a station picked below its
+        # floor shows ring + icon, owner 2026-12-24)
+        assert plate["filter"] == _transport_presence_station_filter(
+            main=True, floors=False
+        )
+        assert "minzoom" not in plate
         for key in ("circle-opacity", "circle-stroke-opacity"):
             assert plate["paint"][key] == overlay_plate["paint"][key], key
             assert plate["paint"][key][2:] == [1, 0], f"{key} must be gated"
@@ -2258,7 +2243,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # label at z13); the other modes' layer yields
         assert layout["icon-allow-overlap"] is True
         assert not layout.get("icon-ignore-placement", False)
-        other_layout = block["layers"][2]["layout"]
+        other_layout = block["layers"][3]["layout"]
         assert not other_layout.get("icon-allow-overlap", False)
         assert layout["text-optional"] is True
         assert "text-field" in layout  # icon + name in ONE symbol layer
@@ -2344,9 +2329,11 @@ class TransportBasemapBlockTests(SimpleTestCase):
         ]
         poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
         assert [layer["id"] for layer in poi["layers"]] == [
+            "wd-basemap-restaurant-hover",
             "wd-basemap-restaurant-selected",
             "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-icons",
+            "wd-basemap-restaurant-minor-hover",
             "wd-basemap-restaurant-minor-selected",
             "wd-basemap-restaurant-minor-selected-icon",
             "wd-basemap-restaurant-minor-icons",
@@ -2517,10 +2504,13 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "background",
             # the low tier of a basemap without any label layer: still
             # below the high tier (it loses the collisions)
+            "wd-basemap-transit-stops-hover",
             "wd-basemap-transit-stops",
+            "wd-basemap-transit-stations-other-hover",
             "wd-basemap-transit-stations-other-selected",
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
@@ -2550,11 +2540,12 @@ class TransportBasemapBlockTests(SimpleTestCase):
         }
         out = compose_basemap_style(doc, [transport_presence_style()])
         ids = [layer["id"] for layer in out["layers"]]
-        # the whole block, plate first, starts at the label band
-        assert ids.index("wd-basemap-transit-stations-other-selected") == 1
-        assert ids.index("wd-basemap-transit-stations-other") == 3
-        assert ids.index("wd-basemap-transit-stations-selected") == 4
-        assert ids.index("wd-basemap-transit-stations") == 6
+        # the whole block, hover plate first, starts at the label band
+        assert ids.index("wd-basemap-transit-stations-other-hover") == 1
+        assert ids.index("wd-basemap-transit-stations-other-selected") == 2
+        assert ids.index("wd-basemap-transit-stations-other") == 4
+        assert ids.index("wd-basemap-transit-stations-selected") == 6
+        assert ids.index("wd-basemap-transit-stations") == 8
 
     def test_compose_falls_back_below_the_keeper_band(self) -> None:
         """Presence rows carry no slot: the block lands directly BELOW
@@ -2605,12 +2596,15 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert [layer["id"] for layer in out["layers"]] == [
             "bg",
             # the LOW tier (standalone stops) sits below the street labels
+            "wd-basemap-transit-stops-hover",
             "wd-basemap-transit-stops",
             "road_minor_label",
             "water_area_label_rank_5",
+            "wd-basemap-transit-stations-other-hover",
             "wd-basemap-transit-stations-other-selected",
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
@@ -2648,7 +2642,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             ]
 
         layers = accommodations_presence_style()["layers"]
-        plate, _twin, presence_icon = layers[0], layers[1], layers[2]
+        plate, _twin, presence_icon = layers[1], layers[2], layers[3]
         assert plate["id"] == "wd-basemap-accommodations-selected"
         # its selection plate: the accommodations overlay plate's contract
         # — category ring from feature-state color with the fixed
@@ -2740,14 +2734,17 @@ PRESENCE_STACK: list[str] = [
     "wd-basemap-restaurant-selected-icon",
     "wd-basemap-restaurant-minor-selected",
     "wd-basemap-restaurant-minor-selected-icon",
+    "wd-basemap-outdoor_services-hover",
     "wd-basemap-outdoor_services-selected",
     "wd-basemap-outdoor_services-selected-icon",
     "wd-basemap-outdoor_services-icons",
     "wd-basemap-outdoor_services-minor-selected",
     "wd-basemap-outdoor_services-minor-selected-icon",
+    "wd-basemap-accommodations-hover",
     "wd-basemap-accommodations-selected",
     "wd-basemap-accommodations-selected-icon",
     "wd-basemap-accommodations-icons",
+    "wd-basemap-health_and_emergency-hover",
     "wd-basemap-health_and_emergency-selected",
     "wd-basemap-health_and_emergency-selected-icon",
     "wd-basemap-health_and_emergency-icons",
@@ -2755,9 +2752,11 @@ PRESENCE_STACK: list[str] = [
     "wd-basemap-health_and_emergency-minor-selected-icon",
     # rail/metro stations last of all (they win every collision), the
     # other modes right under them
+    "wd-basemap-transit-stations-other-hover",
     "wd-basemap-transit-stations-other-selected",
     "wd-basemap-transit-stations-other-selected-icon",
     "wd-basemap-transit-stations-other",
+    "wd-basemap-transit-stations-hover",
     "wd-basemap-transit-stations-selected",
     "wd-basemap-transit-stations-selected-icon",
     "wd-basemap-transit-stations",
@@ -2769,10 +2768,16 @@ PRESENCE_STACK: list[str] = [
 #: labels (bus stops, restaurants, practices, bike docks), lowest
 #: priority first, in one run.
 PRESENCE_LOW_STACK: list[str] = [
+    # each hover plate rides its icons' tier, right below them
+    "wd-basemap-restaurant-hover",
     "wd-basemap-restaurant-icons",
+    "wd-basemap-restaurant-minor-hover",
     "wd-basemap-restaurant-minor-icons",
+    "wd-basemap-outdoor_services-minor-hover",
     "wd-basemap-outdoor_services-minor-icons",
+    "wd-basemap-health_and_emergency-minor-hover",
     "wd-basemap-health_and_emergency-minor-icons",
+    "wd-basemap-transit-stops-hover",
     "wd-basemap-transit-stops",
 ]
 

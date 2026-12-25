@@ -68,14 +68,12 @@ EXPECTED_BANDS: dict[str, tuple[int, int, int]] = {
     "automotive": (13, 11, 13),
 }
 
-#: The raw icons' floor per subtree (one zoom before the family's
-#: passive presence; 14 for every family without one).
-EXPECTED_RAW_FLOORS: dict[str, int] = {
-    "restaurant": 14,
-    "health_and_emergency": 12,
-    "outdoor_services": 13,
-    "tourism": 13,
-}
+
+def expected_raw_floor(floor: int, cmz: int) -> int:
+    """The raw icons' floor: the transition zone's start (owner
+    2026-12-24, round 3: the overlay's density grows monotonically with
+    zoom) — never below the layer's own floor."""
+    return max(cmz + 1, floor)
 
 
 class AmenityBandTests(SimpleTestCase):
@@ -88,9 +86,9 @@ class AmenityBandTests(SimpleTestCase):
             assert spec.min_zoom == floor, subtree
             assert spec.cluster_max_zoom == cmz, subtree
             assert spec.max_label_zoom == label, subtree
-            # clusters stand in until the raw floor
-            assert spec.cluster_max_zoom == spec.raw_min_zoom - 3, subtree
-            assert spec.raw_min_zoom == EXPECTED_RAW_FLOORS.get(subtree, 14), subtree
+            # raw icons from the transition zone's start; the clusters
+            # (count > 1) stand in for the rest of the transition zone
+            assert spec.raw_min_zoom == expected_raw_floor(floor, cmz), subtree
 
     def test_orders_are_unique(self) -> None:
         orders = [spec.order for spec in lib.AMENITY_OVERLAYS.values()]
@@ -133,13 +131,12 @@ class AmenityStyleContractTests(SimpleTestCase):
             assert source["promoteId"] == "slug", subtree
 
     def test_layer_floors_match_tier(self) -> None:
-        for subtree, (floor, _cmz, _label) in EXPECTED_BANDS.items():
+        for subtree, (floor, cmz, _label) in EXPECTED_BANDS.items():
             style = _bound(subtree)
             by_id = {layer["id"]: layer for layer in style["layers"]}
             assert by_id[f"wd-{subtree}-clusters"]["minzoom"] == floor, subtree
-            # the raw icons start one zoom before the family's presence
-            # (owner 2026-12-24: "only show when zoomed in")
-            raw_floor = EXPECTED_RAW_FLOORS.get(subtree, 14)
+            # the raw icons start with the transition zone
+            raw_floor = expected_raw_floor(floor, cmz)
             assert by_id[f"wd-{subtree}"]["minzoom"] == raw_floor, subtree
             assert set(style["metadata"]["wd:slot_layers"]) == set(by_id)
 
@@ -265,27 +262,10 @@ class AmenityStyleContractTests(SimpleTestCase):
                     subtree,
                     layer_id,
                 )
-                # hover = halo COLOR change only (owner 2026-11-08):
-                # the halo recolors to the category color; NO plate,
-                # NO size change, NO opacity change — and a SELECTED
-                # feature keeps the default halo (owner 2026-12-18:
-                # the selected gate is the first branch, hover second;
-                # test_hover_halo_yields_to_selected evaluates it)
-                halo_color = layer["paint"]["icon-halo-color"]
-                assert halo_color[0] == "case", subtree
-                assert halo_color[1] == [
-                    "boolean",
-                    ["feature-state", "selected"],
-                    False,
-                ], subtree
-                assert halo_color[2] == "#ffffff", subtree
-                assert halo_color[3][1] == ["feature-state", "hovered"], subtree
-                assert halo_color[4] == [
-                    "coalesce",
-                    ["get", "color"],
-                    "#718096",
-                ], subtree
-                assert halo_color[5] == "#ffffff", subtree
+                # the halo is white in EVERY state (owner 2026-12-24: a
+                # halo recoloured to the icon's colour on hover made the
+                # icon look "fat"); hover is the plate below the icon
+                assert layer["paint"]["icon-halo-color"] == "#ffffff", subtree
                 # halo WIDTH back to the plain zoom ladder
                 assert layer["paint"]["icon-halo-width"][0] == "interpolate"
             # selection plate
@@ -293,8 +273,8 @@ class AmenityStyleContractTests(SimpleTestCase):
             paint = plate["paint"]
             assert paint["circle-color"] == "#ffffff", subtree
             assert paint["circle-blur"] == 0, subtree
-            # selected-ONLY: no hover branch (hover must not look
-            # active — it lives in the icon halo alone)
+            # selected-ONLY: no hover branch (the frontend raises this
+            # plate above the icons — hover has its own plate below them)
             assert paint["circle-opacity"] == [
                 "case",
                 ["boolean", ["feature-state", "selected"], False],
@@ -382,18 +362,15 @@ class AmenityStyleContractTests(SimpleTestCase):
             # ... and that scale is the identity for a single place
             assert lib._CLUSTER_COUNT_SCALE[3:5] == [1, 1.0], subtree
 
-    def test_hover_halo_yields_to_selected(self) -> None:
-        """Owner 2026-12-18: "sometimes a selected icon changes line
-        width or color. This should never happen — only the ring."
-        The hover-halo expression of every hover-aware icon layer (the
-        accommodations overlay and the ten amenity overlays, raw +
-        clusters) puts the ``selected`` gate FIRST: a selected feature
-        keeps the default white halo whatever ``hovered`` says — a
-        stray hover state (a touch tap, a client that does not keep
-        the selected feature un-hovered) must not recolor it; the plate,
-        the ring and the selected-icon twin stay the only active
-        signals. Hover still recolors an UNSELECTED halo (owner
-        2026-11-08), and nothing else about the layer moves."""
+    def test_hover_is_a_plate_with_a_neutral_ring_never_a_halo(self) -> None:
+        """Owner 2026-12-24: "don't use the same color for the halo as the
+        icon — this makes it 'fat'". Every icon layer's halo is white in
+        every state; hover shows the white plate + a NEUTRAL dark ring on a
+        layer of its own (``*-hover``) BELOW the icons (the selection plate
+        is raised above them by the frontend and would cover the icon),
+        with the selected plate's radius — nothing changes size. Selected
+        beats hovered (owner 2026-12-18): the hover plate hides for a
+        selected feature, whose plate keeps its category ring."""
         documents = {
             "accommodations": lib.ACCOMMODATIONS_STYLE,
             **{subtree: _bound(subtree) for subtree in EXPECTED_BANDS},
@@ -402,24 +379,32 @@ class AmenityStyleContractTests(SimpleTestCase):
             prefix = "wd-accommodations" if name == "accommodations" else f"wd-{name}"
             for layer_id in (f"{prefix}-clusters", prefix):
                 paint = _layer(style, layer_id)["paint"]
-                assert paint["icon-halo-color"] == [
-                    "case",
-                    ["boolean", ["feature-state", "selected"], False],
-                    "#ffffff",
-                    ["boolean", ["feature-state", "hovered"], False],
-                    ["coalesce", ["get", "color"], "#718096"],
-                    "#ffffff",
-                ], (name, layer_id)
-                halo = eval_paint(paint["icon-halo-color"], {"color": "#123456"})
-                assert halo(selected=True, hovered=True) == "#ffffff", layer_id
-                assert halo(selected=True, hovered=False) == "#ffffff", layer_id
-                assert halo(selected=False, hovered=True) == "#123456", layer_id
-                assert halo(selected=False, hovered=False) == "#ffffff", layer_id
-                # a feature without a category color falls back to the
-                # neutral gray on hover — never on selection
-                no_color = eval_paint(paint["icon-halo-color"], {})
-                assert no_color(selected=False, hovered=True) == "#718096", layer_id
-                assert no_color(selected=True, hovered=True) == "#ffffff", layer_id
+                assert paint["icon-halo-color"] == "#ffffff", (name, layer_id)
+            ids = [layer["id"] for layer in style["layers"]]
+            hover = _layer(style, f"{prefix}-hover")
+            plate = _layer(style, f"{prefix}-selected")
+            # below every icon layer, not among the raised twins
+            assert ids.index(hover["id"]) < ids.index(f"{prefix}-clusters"), name
+            assert hover["id"] not in {
+                entry["plate"] for entry in style["metadata"]["wd:selected_twins"]
+            }
+            assert hover["id"] in style["metadata"]["wd:slot_layers"], name
+            paint = hover["paint"]
+            assert paint["circle-radius"] == plate["paint"]["circle-radius"], name
+            assert paint["circle-color"] == "#ffffff", name
+            assert paint["circle-stroke-color"] == "#2d3748", name
+            assert paint["circle-stroke-width"] == 1.5, name
+            # the ring is the NEUTRAL one — never the selected plate's
+            assert paint["circle-stroke-color"] != "#2673bf", name
+            for key in ("circle-opacity", "circle-stroke-opacity"):
+                opacity = eval_paint(paint[key], {})
+                assert opacity(selected=False, hovered=True) == 1, (name, key)
+                assert opacity(selected=True, hovered=True) == 0, (name, key)
+                assert opacity(selected=False, hovered=False) == 0, (name, key)
+                # the selection plate itself ignores hover
+                selected = eval_paint(plate["paint"][key], {})
+                assert selected(selected=False, hovered=True) == 0, (name, key)
+                assert selected(selected=True, hovered=True) == 1, (name, key)
 
     def test_accommodations_icons_are_collision_aware_clusters_always_draw(
         self,

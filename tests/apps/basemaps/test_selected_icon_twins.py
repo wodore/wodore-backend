@@ -567,12 +567,12 @@ def test_transport_twins_one_per_zoom_band() -> None:
         assert twin["layout"]["icon-ignore-placement"] is True
         # on the Transitland key — the tiles carry no slug
         assert twin["filter"] == ["==", ["get", "onestop_id"], ""]
-        # the band's mode tint, the fixed white halo — never the hover
-        # recolor the band itself carries
+        # the band's mode tint, the fixed white halo — the band's own
+        # halo is white too (hover is a plate, not a recoloured halo)
         assert twin["paint"]["icon-color"] == icon["paint"]["icon-color"]
         assert twin["paint"]["icon-color"][0] == "case"
         assert twin["paint"]["icon-halo-color"] == "#ffffff"
-        assert icon["paint"]["icon-halo-color"][0] == "case"
+        assert icon["paint"]["icon-halo-color"] == "#ffffff"
         assert twin["paint"]["icon-halo-width"] == icon["paint"]["icon-halo-width"]
         assert twin["paint"]["icon-halo-blur"] == 0
         assert "text-field" not in twin["layout"]
@@ -587,14 +587,16 @@ def test_transport_twins_one_per_zoom_band() -> None:
         ), twin_id
     # the source promotes the key the twins filter on
     assert style["sources"]["transitland_stops"]["promoteId"] == "onestop_id"
-    # plate, twin, band — twice
+    # hover plate, plate, twin, band — twice
     ids = [layer["id"] for layer in style["layers"]]
-    assert ids[3:6] == [
+    assert ids[3:7] == [
+        "transport-stops-hover",
         "transport-stops-selected",
         "transport-stops-selected-icon",
         "transport-stops-icons",
     ]
-    assert ids[6:9] == [
+    assert ids[7:11] == [
+        "transport-stops-hover-detail",
         "transport-stops-selected-detail",
         "transport-stops-selected-detail-icon",
         "transport-stops-icons-detail",
@@ -622,12 +624,15 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
     ]
     for slug, block in blocks.items():
         layers = block["layers"]
-        # (plate, twin, icons) per band: the POI families carry a primary
-        # and a minor band, the transport presence its stations and stops
-        assert len(layers) % 3 == 0, slug
+        # (hover plate, plate, twin, icons) per band: the POI families carry
+        # a primary and a minor band, the transport presence its stations
+        # and stops
+        assert len(layers) % 4 == 0, slug
         twin_ids = []
-        for start in range(0, len(layers), 3):
-            plate, twin, icons = layers[start : start + 3]
+        for start in range(0, len(layers), 4):
+            hover, plate, twin, icons = layers[start : start + 4]
+            assert hover["id"] == plate["id"].removesuffix("-selected") + "-hover"
+            assert hover["paint"]["circle-radius"] == plate["paint"]["circle-radius"]
             twin_ids.append(twin["id"])
             assert twin["id"] == plate["id"] + SUFFIX, slug
             assert twin["id"] == EXPECTED_TWINS[twin["id"]][0] + SUFFIX, slug
@@ -636,8 +641,9 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
                 twin["source"] == icons["source"]
                 and twin["source-layer"] == icons["source-layer"]
             )
-            # the icons layer's floor: the twin never draws below it
-            assert twin["minzoom"] == icons["minzoom"] == plate["minzoom"], slug
+            # plates and twins carry NO floor: a place picked below its
+            # band's floor or importance gate still shows ring + icon
+            assert "minzoom" not in twin and "minzoom" not in plate, slug
             assert "maxzoom" not in twin, slug
             assert twin["layout"]["icon-image"] == icons["layout"]["icon-image"], slug
             assert twin["layout"]["icon-size"] == icons["layout"]["icon-size"], slug
@@ -659,11 +665,20 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
         assert block["metadata"] == {KEY: [_entry(t) for t in twin_ids]}, slug
         assert "slot" not in block, slug
     # the twin's icon is never a label layer (the names ride the icons)
-    (*_other, transport_plate, transport_twin, transport_icons, _s1, _s2, _s3) = blocks[
-        "transport-stops-presence"
-    ]["layers"]
+    (
+        *_other,
+        _hover,
+        transport_plate,
+        transport_twin,
+        transport_icons,
+        _s0,
+        _s1,
+        _s2,
+        _s3,
+    ) = blocks["transport-stops-presence"]["layers"]
     assert transport_icons["id"] == "wd-basemap-transit-stations"
-    assert transport_twin["minzoom"] == lib.TRANSPORT_PRESENCE_STATION_FLOOR
+    # no floor on the twin: a picked station shows below it
+    assert "minzoom" not in transport_twin
     # the stations ride their own class ladders (rail/metro bigger)
     assert (
         transport_twin["layout"]["icon-size"] == transport_icons["layout"]["icon-size"]
@@ -720,10 +735,11 @@ def test_slot_layers_list_each_twin_right_after_its_plate() -> None:
             "id": "slug",
         }
     ]
-    assert template["wd:slot_layers"][1:3] == [
+    assert template["wd:slot_layers"][2:4] == [
         "wd-{{layer.slug}}-selected",
         "wd-{{layer.slug}}-selected-icon",
     ]
+    assert template["wd:slot_layers"][0] == "wd-{{layer.slug}}-hover"
 
 
 # ── the subset profile, the manifest derivation, the composition ──────

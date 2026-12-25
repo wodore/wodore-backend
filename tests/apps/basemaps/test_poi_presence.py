@@ -136,12 +136,15 @@ class TestPoiPresenceServing:
                 # band); the names ride the icon layer (text-size 0 below
                 # the label zoom), never a layer of their own
                 floor = lib.poi_presence_floor(family)
+                assert block[f"wd-basemap-{family}-icons"]["minzoom"] == floor
+                # plates, hover plates and twins carry no floor (a picked
+                # place shows its ring + icon below it)
                 for layer_id in (
+                    f"wd-basemap-{family}-hover",
                     f"wd-basemap-{family}-selected",
                     f"wd-basemap-{family}-selected-icon",
-                    f"wd-basemap-{family}-icons",
                 ):
-                    assert block[layer_id]["minzoom"] == floor, layer_id
+                    assert "minzoom" not in block[layer_id], layer_id
                 assert f"wd-basemap-{family}-labels" not in block
 
     def test_template_edit_rotates_and_subset_stays_uncomposed(self) -> None:

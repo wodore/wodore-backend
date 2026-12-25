@@ -13,7 +13,7 @@ from __future__ import annotations
 import re
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -340,8 +340,9 @@ def _occupation_day_layer(day: int) -> dict[str, Any]:
 # — the table the frontend reads instead of guessing twins by suffix.
 
 #: The halo color at rest — the fixed halo of every icon twin, and what
-#: a SELECTED feature keeps while it is hovered (:data:`_SELECTED_STATE`
-#: is the first branch of both hover-halo expressions, hover the second).
+#: a HOVERED or SELECTED feature too (owner 2026-12-24: hover must not
+#: recolour the halo — it shows the plate + a neutral ring instead,
+#: :func:`_hover_plate`).
 _HALO_DEFAULT_COLOR = "#ffffff"
 
 #: Root ``metadata`` key listing a document's selection twins — one
@@ -403,8 +404,8 @@ def _selected_icon_twin(
     the one to redraw) plus ``icon-allow-overlap`` / ``icon-ignore-placement``
     (declutter-proof, and it never evicts a label); no text. Its paint:
     the ``icon-color`` expression and the ``icon-halo-width`` ladder, the
-    halo itself fixed white with no blur and NEVER recolored on hover —
-    the twin is the selected state, hover lives in the icon layer. The
+    halo itself fixed white with no blur — white in every state (hover is
+    a plate of its own, :func:`_hover_plate`). The
     plate's zoom range: a plate is cut for exactly its icon band, and the
     twin draws where its plate draws (no key where that is the source's
     own floor — the plate carries none there either). The filter matches
@@ -1134,8 +1135,8 @@ _HOVER_STATE: list[Any] = [
 ]
 
 #: feature-state selection condition (same form). SELECTED WINS OVER
-#: HOVERED in the hover-halo expressions: a selected icon never
-#: changes its halo color while it is hovered (owner 2026-12-18:
+#: HOVERED in the plate-ring expressions: a selected plate never takes
+#: the neutral hover ring while it is hovered (owner 2026-12-18:
 #: "sometimes a selected icon changes line width or color. This should
 #: never happen — only the ring"). The clients keep a selected feature
 #: from being hovered, but a stray ``hovered`` state (a touch tap, a
@@ -1148,52 +1149,96 @@ _SELECTED_STATE: list[Any] = [
     False,
 ]
 
-# The halo color at rest (:data:`_HALO_DEFAULT_COLOR`, defined with the
-# selection twins it is the fixed halo of) is also what a SELECTED
-# feature keeps while it is hovered (:data:`_SELECTED_STATE` is the
-# first branch of both hover-halo expressions, hover the second).
+# The halo color (:data:`_HALO_DEFAULT_COLOR`, defined with the selection
+# twins it is the fixed halo of) is white in EVERY state — hovered or
+# selected. Hover is the white plate + a neutral ring
+# (:func:`_hover_plate`), never a halo recolour.
 
 
-def _hover_halo_color() -> list[Any]:
-    """Halo color on hover: the marker's own category color instead of
-    white (owner 2026-11-08: hover must be clearly distinct from the
-    selected state — selected shows the white plate + ring; hover ONLY
-    recolors the halo: no plate, no size change, no opacity change).
-    A selected feature keeps the white halo even while hovered
-    (owner 2026-12-18: selected beats hovered)."""
-    return [
-        "case",
-        _SELECTED_STATE,
-        _HALO_DEFAULT_COLOR,
-        _HOVER_STATE,
-        ["coalesce", ["get", "color"], "#718096"],
-        _HALO_DEFAULT_COLOR,
-    ]
+#: Hover ring: a NEUTRAL dark ring (owner 2026-12-24: hover recolouring
+#: the halo to the icon's own colour made the icon look "fat"). Hover
+#: lifts the icon on a white plate like a selection does, but with this
+#: neutral ring — the selected plate keeps its category (or accent) ring —
+#: so hover never reads as selected, and nothing changes size. The halo
+#: stays white in every state.
+_HOVER_RING_COLOR = "#2d3748"
+
+#: Hover ring width (px), flat.
+_HOVER_RING_WIDTH = 1.5
+
+#: A hover plate's id: the selection plate's id with ``-selected``
+#: replaced by this (``wd-x-selected`` → ``wd-x-hover``,
+#: ``transport-stops-selected-detail`` → ``transport-stops-hover-detail``).
+HOVER_PLATE_SUFFIX = "-hover"
+
+
+def _selected_opacity() -> list[Any]:
+    """``circle-opacity`` / ``circle-stroke-opacity`` of a selection plate:
+    1 while ``selected``, 0 otherwise (the stroke opacity is gated
+    separately — it defaults to 1 and would render a ring for EVERY
+    feature, the 2026-11-07 blue-ring storm)."""
+    return ["case", _SELECTED_STATE, 1, 0]
+
+
+def _ring_width_ladder(stops: tuple[float, ...]) -> list[Any]:
+    """``circle-stroke-width`` ladder of a selection plate (flat
+    ``zoom, width, …`` stops)."""
+    return ["interpolate", ["linear"], ["zoom"], *stops]
+
+
+def _hover_plate_id(selected_plate_id: str) -> str:
+    return selected_plate_id.replace("-selected", HOVER_PLATE_SUFFIX, 1)
+
+
+def _hover_plate(selected_plate: dict[str, Any]) -> dict[str, Any]:
+    """The HOVER plate of a selection plate: white disc + the neutral
+    :data:`_HOVER_RING_COLOR` ring under the icon, ``feature-state``
+    ``hovered`` and not ``selected`` (a selected feature shows its
+    selection plate; selected beats hovered, owner 2026-12-18).
+
+    A layer of its own — NOT a branch of the selection plate: the frontend
+    raises every selection plate and its icon twin to the top of the
+    style (they must draw over everything for an instant selection), where
+    a hover disc would cover the very icon it should lift. This one is
+    not in the twin manifest and stays where the document puts it — right
+    BELOW the layers of the icons it lifts — so the icon draws over it.
+    Same source, source layer, filter, zoom range and radius as the
+    plate it mirrors: no size change, and no symbol is re-placed (a
+    circle layer takes no part in symbol placement)."""
+    paint = selected_plate["paint"]
+    hovered_only: list[Any] = ["case", _SELECTED_STATE, 0, _HOVER_STATE, 1, 0]
+    layer: dict[str, Any] = {
+        "//#id": "Hover plate: white circle + NEUTRAL ring under the icon, "
+        "opacity-gated on feature-state hovered (never selected) - the "
+        "icon is not recoloured, resized or moved",
+        "id": _hover_plate_id(selected_plate["id"]),
+        "type": "circle",
+        "source": selected_plate["source"],
+        "source-layer": selected_plate["source-layer"],
+    }
+    for key in ("minzoom", "maxzoom", "filter"):
+        if key in selected_plate:
+            layer[key] = deepcopy(selected_plate[key])
+    layer["layout"] = {"visibility": "visible"}
+    layer["paint"] = {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": hovered_only,
+        # stroke opacity gated separately (it defaults to 1)
+        "circle-stroke-opacity": deepcopy(hovered_only),
+        "circle-stroke-color": _HOVER_RING_COLOR,
+        "circle-stroke-width": _HOVER_RING_WIDTH,
+        "circle-radius": deepcopy(paint["circle-radius"]),
+    }
+    return layer
 
 
 #: Selection ring color (transport): a FIXED accent — deliberately NOT
 #: the mode color, so the active state never reads as a bigger hover
-#: (owner 2026-11-16: hover recolors the halo in the mode color; the
+#: (owner 2026-11-16; hover is a neutral ring since 2026-12-24; the
 #: selected plate + this ring is the only active signal). Same accent
 #: the accommodation overlays use as their ring fallback.
 _TRANSPORT_SELECTED_RING = "#2673bf"
-
-
-def _transport_hover_halo_color(palette: dict[str, str]) -> list[Any]:
-    """Halo color on hover for transport stops: the stop's dominant
-    MODE color instead of white — the transport twin of
-    :func:`_hover_halo_color` (transitland stops carry no ``color``
-    property; the mode case chain is the color source). Same owner
-    rule: hover ONLY recolors the halo — and a selected stop keeps its
-    white halo while hovered (:data:`_SELECTED_STATE` first)."""
-    return [
-        "case",
-        _SELECTED_STATE,
-        _HALO_DEFAULT_COLOR,
-        _HOVER_STATE,
-        _transport_color_expr(palette),
-        _HALO_DEFAULT_COLOR,
-    ]
 
 
 def _size_ladder(stops: list[tuple[int, float]]) -> list[Any]:
@@ -1215,13 +1260,27 @@ def _scaled_size_ladder(stops: list[tuple[int, float]], multiplier: Any) -> list
     return ["interpolate", ["linear"], ["zoom"], *flat]
 
 
+#: The SDF icon halo ladders (screen px). The halo is cut from the
+#: sprite's SDF buffer at ``halo / icon-size`` sprite px: a halo tuned for
+#: the old 15–20 px glyphs grew past the buffer on today's 10–12 px
+#: presence glyphs and merged into a white box at z17–18 (owner
+#: 2026-12-24). Never more than ~5 % of the glyph on the overlays
+#: (20–28 px), ~8 % on the presence (10–17 px).
 _AMENITY_HALO_STOPS: list[tuple[int, float]] = [
-    (7, 0.35),
-    (9, 0.5),
-    (11, 0.7),
-    (13, 0.9),
-    (16, 1.2),
-    (20, 1.5),
+    (7, 0.3),
+    (9, 0.4),
+    (11, 0.5),
+    (13, 0.7),
+    (14, 0.8),
+    (16, 1.0),
+    (20, 1.2),
+]
+#: Passive presence: 0.5 px at the family's first zoom → 0.8 px at z16 →
+#: 1 px from z17 (glyphs of 10–12 px, transit stations up to 17 px).
+_PRESENCE_HALO_STOPS: list[tuple[int, float]] = [
+    (12, 0.5),
+    (16, 0.8),
+    (17, 1.0),
 ]
 _AMENITY_TEXT_SIZE_STOPS: list[tuple[int, float]] = [
     (11, 10),
@@ -1321,16 +1380,19 @@ def _presence_plate_radius() -> tuple[float, ...]:
     return _glyph_plate_radius(_PRESENCE_ICON_SIZE_STOPS)
 
 
-#: Transit STATION glyphs by layer (owner 2026-12-24, phone preview: "the
-#: presence transport icons are too small"; advisor numbers): rail and
-#: metro 13 px at z12 → 15 px from z15, every other mode (lifts, ferry,
-#: tram, trolleybus, bus stations) 12 px → 14 px from z16. Bus STOPS keep
-#: the family ladder (10 → 12 px, :data:`_PRESENCE_ICON_CSS`).
+#: Transit glyphs by layer (owner 2026-12-24, twice: "the presence
+#: transport icons are too small", then "increase a bit"): rail and metro
+#: 15 px at z12 → 17 px from z15; every other station mode (lifts, ferry,
+#: tram, trolleybus, bus stations) 14 px → 16 px from z16; bus stops
+#: 12 px at their z16 floor → 13 px from z17.
 _TRANSIT_MAIN_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
-    ((12, 13), (15, 15))
+    ((12, 15), (15, 17))
 )
 _TRANSIT_OTHER_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
-    ((12, 12), (16, 14))
+    ((12, 14), (16, 16))
+)
+_TRANSIT_STOPS_ICON_SIZE_STOPS: list[tuple[int, float]] = _css_ladder(
+    ((16, 12), (17, 13))
 )
 
 
@@ -1486,8 +1548,8 @@ def accommodations_style() -> dict[str, Any]:
     plate: dict[str, Any] = {
         # SELECTION PLATE (design review; see the amenity
         # overlay twin for the rationale) — white plate,
-        # category ring, hover-faint/selected-solid.
-        "//#id": "Selection plate: white circle + category ring, hover-faint / selected-solid (opacity-gated on feature-state)",
+        # category ring when selected, neutral ring when hovered.
+        "//#id": "Selection plate: white circle + category ring when selected, neutral dark ring when only hovered (opacity-gated on feature-state)",
         "id": "wd-accommodations-selected",
         "type": "circle",
         "source": ACCOMMODATIONS_SOURCE_ID,
@@ -1496,40 +1558,21 @@ def accommodations_style() -> dict[str, Any]:
         "paint": {
             "circle-blur": 0,
             "circle-color": "#ffffff",
-            # selected-ONLY (owner: hover must not look like
-            # active — hover lives in the icon halo alone)
-            "circle-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            # selected-ONLY — hover has its own plate layer (:func:`_hover_plate`)
+            "circle-opacity": _selected_opacity(),
             # stroke opacity MUST be gated separately — it
             # defaults to 1 and renders for EVERY feature
             # regardless of circle-opacity (the 2026-11-07
             # blue-ring storm: hundreds of thin rings covered
             # the map at city zooms).
-            "circle-stroke-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            "circle-stroke-opacity": _selected_opacity(),
             "circle-stroke-color": [
                 "case",
                 ["to-boolean", ["feature-state", "color"]],
                 ["feature-state", "color"],
                 "#2673bf",
             ],
-            "circle-stroke-width": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                1.5,
-                16,
-                2.5,
-            ],
+            "circle-stroke-width": _ring_width_ladder((7, 1.5, 16, 2.5)),
             "circle-radius": _plate_radius(_ACCOMMODATIONS_ICON_SIZE_STOPS),
         },
     }
@@ -1580,7 +1623,7 @@ def accommodations_style() -> dict[str, Any]:
             # white border around it (huts parity). Hover (paint
             # only — feature-state is illegal in layout props).
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
-            "icon-halo-color": _hover_halo_color(),
+            "icon-halo-color": _HALO_DEFAULT_COLOR,
             "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
             "icon-halo-blur": 0,
             "icon-opacity": [
@@ -1603,6 +1646,9 @@ def accommodations_style() -> dict[str, Any]:
         },
     }
     layers: list[dict[str, Any]] = [
+        # hover plate: below every icon layer, never raised (see
+        # :func:`_hover_plate`)
+        _hover_plate(plate),
         {
             # Server-side clusters (count>1): the SAME per-kind icon
             # as individuals — no count labels, slightly bigger with
@@ -1632,9 +1678,9 @@ def accommodations_style() -> dict[str, Any]:
             },
             "paint": {
                 "icon-color": ["coalesce", ["get", "color"], "#718096"],
-                # Halo LADDER (absolute px, #478); hover recolors
-                # ONLY the halo (category color) — no plate
-                "icon-halo-color": _hover_halo_color(),
+                # Halo LADDER (absolute px, #478); white in every state
+                # (hover = plate + neutral ring on the plate layer)
+                "icon-halo-color": _HALO_DEFAULT_COLOR,
                 "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
                 "icon-halo-blur": 0,
                 "icon-opacity": 0.85,
@@ -1679,6 +1725,7 @@ def accommodations_style() -> dict[str, Any]:
         "layers": layers,
         "metadata": {
             "wd:slot_layers": [
+                "wd-accommodations-hover",
                 "wd-accommodations-clusters",
                 "wd-accommodations-selected",
                 "wd-accommodations-selected-icon",
@@ -1859,6 +1906,17 @@ class AmenityOverlaySpec:
     #: (zoom, minimum importance) stops of the raw icons' zoom ×
     #: importance gate — the LAST stop is 0 (everything raw)
     gate: tuple[tuple[int, int], ...]
+    #: the SUBSET twin's raw floor (it cannot gate by importance: its raw
+    #: layer only ever sees what the tiles no longer cluster)
+    subset_raw_min_zoom: int = 0
+
+    @property
+    def graduation(self) -> int:
+        """The importance from which a place is a RAW feature inside the
+        transition zone (``importance_threshold`` of the full profile's
+        tile URL) — the gate's first stop, so a graduated place is never
+        gated out and nothing vanishes between cluster and icon."""
+        return self.gate[0][1]
 
 
 AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
@@ -2011,6 +2069,31 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
         raw_min_zoom=14,
         gate=((14, 60), (15, 0)),
     ),
+}
+
+
+def _raw_from_the_transition(spec: AmenityOverlaySpec) -> AmenityOverlaySpec:
+    """Raw icons from the transition zone's start (owner 2026-12-24,
+    groceries at z13: "shows very little — and more when zooming out"):
+    the tile URL's ``importance_threshold`` is the gate's first threshold
+    (``spec.graduation``), so the notable places leave the clusters as
+    raw icons from ``cluster_max_zoom + 1`` while the rest stays
+    clustered; density grows monotonically with the zoom. The raw layer
+    never starts below the overlay's own floor."""
+    first = max(spec.cluster_max_zoom + 1, spec.min_zoom)
+    gate = spec.gate
+    if first < gate[0][0]:
+        gate = ((first, gate[0][1]), *gate)
+    return replace(
+        spec,
+        raw_min_zoom=first,
+        gate=gate,
+        subset_raw_min_zoom=spec.raw_min_zoom,
+    )
+
+
+AMENITY_OVERLAYS = {
+    group: _raw_from_the_transition(spec) for group, spec in AMENITY_OVERLAYS.items()
 }
 
 # ── Shared style templates (openspec map-style-templates, D3–D6/D10) ──
@@ -2306,8 +2389,9 @@ def poi_overlay_template() -> dict[str, Any]:
     plate: dict[str, Any] = {
         # SELECTION PLATE (design review): solid white plate with a
         # category-color ring — the Leaflet active-shield
-        # equivalent. Doubles as the hover affordance (faint plate;
-        # the frontend drives hover/selected feature states).
+        # equivalent. Doubles as the hover affordance: the same plate
+        # with a NEUTRAL dark ring (the frontend drives hover/selected
+        # feature states).
         # Circles never collide, so the plate can sit above the
         # symbol layers and lift the marker visually.
         "id": f"{source_id}-selected",
@@ -2318,38 +2402,19 @@ def poi_overlay_template() -> dict[str, Any]:
         "paint": {
             "circle-blur": 0,
             "circle-color": "#ffffff",
-            # selected-ONLY (owner: hover must not look like
-            # active — hover lives in the icon halo alone)
-            "circle-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            # selected-ONLY — hover has its own plate layer (:func:`_hover_plate`)
+            "circle-opacity": _selected_opacity(),
             # stroke opacity MUST be gated separately — it defaults
             # to 1 and renders for EVERY feature regardless of
             # circle-opacity (the 2026-11-07 blue-ring storm).
-            "circle-stroke-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            "circle-stroke-opacity": _selected_opacity(),
             "circle-stroke-color": [
                 "case",
                 ["to-boolean", ["feature-state", "color"]],
                 ["feature-state", "color"],
                 "#2673bf",
             ],
-            "circle-stroke-width": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                7,
-                1.5,
-                16,
-                2.5,
-            ],
+            "circle-stroke-width": _ring_width_ladder((7, 1.5, 16, 2.5)),
             # hugging the icon ladder: half the drawn glyph + 3 px, ×
             # count scale so selected clusters plate correctly
             # (count=1 → 1.0)
@@ -2404,7 +2469,7 @@ def poi_overlay_template() -> dict[str, Any]:
             # — feature-state is illegal in layout): full opacity +
             # halo +1px.
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
-            "icon-halo-color": _hover_halo_color(),
+            "icon-halo-color": _HALO_DEFAULT_COLOR,
             "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
             "icon-halo-blur": 0,
             "icon-opacity": [
@@ -2433,6 +2498,9 @@ def poi_overlay_template() -> dict[str, Any]:
         },
     }
     layers: list[dict[str, Any]] = [
+        # hover plate: below every icon layer, never raised (see
+        # :func:`_hover_plate`)
+        _hover_plate(plate),
         {
             # Server-side clusters (count>1): the SAME per-kind icon as
             # individuals — no count labels, slightly bigger with member
@@ -2470,8 +2538,8 @@ def poi_overlay_template() -> dict[str, Any]:
                 # as a solid white plate behind the glyph.
                 "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
                 "icon-halo-blur": 0,
-                # hover: ONLY the halo recolors (category color)
-                "icon-halo-color": _hover_halo_color(),
+                # white halo in every state (hover = plate + neutral ring)
+                "icon-halo-color": _HALO_DEFAULT_COLOR,
                 "icon-opacity": 0.85,
             },
         },
@@ -2516,6 +2584,7 @@ def poi_overlay_template() -> dict[str, Any]:
         "layers": layers,
         "metadata": {
             "wd:slot_layers": [
+                f"{source_id}-hover",
                 f"{source_id}-clusters",
                 f"{source_id}-selected",
                 f"{source_id}-selected-icon",
@@ -2706,7 +2775,7 @@ POI_BINDINGS: dict[str, dict[str, Any]] = {
         "max_label_zoom": spec.max_label_zoom,
         "raw_min_zoom": spec.raw_min_zoom,
         "raw_filter": poi_raw_filter(spec),
-        "tile_extra_params": POI_TILE_EXTRA_PARAMS,
+        "tile_extra_params": f"&importance_threshold={spec.graduation}",
     }
     for spec in AMENITY_OVERLAYS.values()
 }
@@ -2732,6 +2801,11 @@ def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
     values = dict(POI_BINDINGS[group])
     if profile == "subset":
         values["icon_root"] = f"wd-{group}"
+        # no importance gate in the subset: it keeps everything clustered
+        # through the transition zone and starts its raw layer where the
+        # tiles stop clustering (no graduation, nothing vanishes)
+        values["raw_min_zoom"] = AMENITY_OVERLAYS[group].subset_raw_min_zoom
+        values["tile_extra_params"] = POI_TILE_EXTRA_PARAMS
         # the subset template's raw filter is static (no ``all`` /
         # ``>=`` in the whitelist) — its schema declares no ``raw_filter``
         values.pop("raw_filter")
@@ -2836,6 +2910,10 @@ def _health_kind(kind: str) -> str:
     return f"health_and_emergency.{kind}"
 
 
+#: ``label_min_zoom`` of a band that is never named (the binding's
+#: ``min(…, 23)`` keeps its early/later zoom steps ascending and ≤ 24).
+NO_LABEL_ZOOM: int = 23
+
 #: ``category_identifier`` of the bike-share/rental kind — the one
 #: The families with a passive basemap presence and their bands (advisor
 #: 2026-12-24; densities verified on the lane tiles — Bern, phone
@@ -2843,26 +2921,28 @@ def _health_kind(kind: str) -> str:
 #:
 #: * health_and_emergency — facilities (hospital, clinic, mountain
 #:   rescue, police, fire station): z13 ≥ 65 (hospitals, the top clinics),
-#:   z15 ≥ 60, z16 ≥ 45, z17 all, names z15, ABOVE the street labels;
+#:   z15 ≥ 60, z16 ≥ 45, z17 all, hospital/clinic names z16, the rest z17,
+#:   ABOVE the street labels;
 #:   practices & pharmacies (doctor, dentist, optician, pharmacy): z15
 #:   ≥ 60, z16 ≥ 45, z17 all, names z17, BELOW the street labels;
 #: * outdoor_services — everything but bike docks: z14 ≥ 75, z15 ≥ 70,
-#:   z16 all, names z16, above; bike docks z16, unnamed, below;
+#:   z16 all, no names (z18), above; bike docks z16, unnamed, below;
 #: * restaurant — z15 ≥ 60 (the top restaurants), z16 ≥ 48 (no fast
-#:   food: its range tops at 45), z17 all, names z17, BELOW the street
+#:   food: its range tops at 45), z17 all, NO names, BELOW the street
 #:   labels.
 POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
     "health_and_emergency": PresenceSpec(
         primary=PresenceBand(
             min_zoom=13,
-            # owner list: hospitals and clinics are named from z15, police,
-            # fire stations and mountain rescue from z17
+            # owner list (2026-12-24, round 3): hospitals and clinics are
+            # named from z16, police, fire stations and mountain rescue
+            # from z17
             label_min_zoom=17,
             placement=PLACEMENT_KEEPER_BAND,
             gate=((13, 65), (15, 60), (16, 45), (17, 0)),
             kinds=tuple(_health_kind(kind) for kind in HEALTH_FACILITY_KINDS),
             label_early_kinds=(_health_kind("hospital"), _health_kind("clinic")),
-            label_early_zoom=15,
+            label_early_zoom=16,
         ),
         minor=PresenceBand(
             min_zoom=15,
@@ -2892,12 +2972,11 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
     "restaurant": PresenceSpec(
         primary=PresenceBand(
             min_zoom=15,
-            label_min_zoom=17,
+            # owner 2026-12-24 (round 3): no presence names for
+            # restaurants — the icons only (the overlay names them)
+            label_min_zoom=NO_LABEL_ZOOM,
             placement=PLACEMENT_STREET_LABELS,
             gate=((15, 60), (16, 48), (17, 0)),
-            # owner 2026-12-24: no presence names for restaurants — the
-            # top band's only, from z17
-            label_min_importance=60,
         ),
     ),
 }
@@ -3023,7 +3102,7 @@ def poi_presence_template() -> dict[str, Any]:
     icon_paint: dict[str, Any] = {
         "icon-color": ["coalesce", ["get", "color"], "#718096"],
         "icon-halo-color": "#ffffff",
-        "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+        "icon-halo-width": _size_ladder(_PRESENCE_HALO_STOPS),
         "icon-halo-blur": 0,
     }
     ring: list[Any] = [
@@ -3046,7 +3125,6 @@ def poi_presence_template() -> dict[str, Any]:
             layer_id=f"{namespace}{suffix}selected",
             source=source,
             source_layer=GEOPLACES_SOURCE,
-            minzoom=minzoom,
             filt=["<=", ["get", "count"], 1],
             ring=ring,
             radius=_presence_plate_radius(),
@@ -3084,7 +3162,18 @@ def poi_presence_template() -> dict[str, Any]:
                 **_poi_text_paint(_POI_TEXT_COLOR),
             },
         }
-        return [plate, _selected_icon_twin(plate=plate, icon_layer=icons), icons]
+        hover = _hover_plate(plate)
+        # the hover plate rides its icons' tier (:func:`compose_basemap_style`
+        # splits a block's layers by this key): a low-tier icon sits below
+        # the street labels, the plate must stay right below IT — the
+        # selection plate and twin are raised by the frontend anyway
+        hover["metadata"] = deepcopy(icons["metadata"])
+        return [
+            hover,
+            plate,
+            _selected_icon_twin(plate=plate, icon_layer=icons),
+            icons,
+        ]
 
     layers: list[dict[str, Any]] = [
         *band("primary_", "", "{{layer.min_zoom}}", "{{layer.label_min_zoom}}"),
@@ -3131,14 +3220,16 @@ def poi_presence_template() -> dict[str, Any]:
 # gate" — the facts the schemas must state).
 _TILE_EXTRA_PARAMS_DESCRIPTION = (
     "Appended verbatim to the tile URL after cache_ttl_days=1 — the "
-    "importance gate's tile-parameter hook (design D6 A′). Seeded as "
-    '"&importance_threshold=101" since 2026-12-24: no place reaches the '
-    "threshold, so the transition zone above cluster_max_zoom keeps EVERY "
-    "place clustered until the raw layer's floor (raw_min_zoom) instead of "
-    "peeling the important ones out raw below a floor they would be hidden "
-    'at. With a lower threshold, e.g. "&importance_threshold=65" and '
-    "cluster_max_zoom 9: everything stays clustered through z9, places of "
-    "importance ≥ 65 are raw from z10 while the rest stay clustered (gated "
+    "importance gate's tile-parameter hook (design D6 A′). The seed binds "
+    '"&importance_threshold=<the family\'s graduation line>" since '
+    "2026-12-24 (round 3): places at or above it are raw features from "
+    "the transition zone's start (cluster_max_zoom + 1), the rest stay "
+    "clustered until the zone ends — the overlay's density grows with "
+    "zoom instead of dropping out at z12-13. The SUBSET twins bind "
+    '"&importance_threshold=101" (nothing graduates). With a threshold '
+    'of e.g. "&importance_threshold=65" and cluster_max_zoom 9: '
+    "everything stays clustered through z9, places of importance ≥ 65 "
+    "are raw from z10 while the rest stay clustered (gated "
     "places stay CLUSTERED instead of vanishing). Needs NO frontend change "
     "— but may only set cluster parameters the frontend forwards on cluster "
     "clicks: importance_threshold, cluster_max_zoom, cluster_radius_m, "
@@ -3152,7 +3243,7 @@ _RAW_FILTER_DESCRIPTION = (
     "Filter of the raw-icon layer: raw places only (count == 1) plus the "
     "group's zoom × importance gate — the importance gate's style-level "
     "hook (design D6 A), seeded since 2026-12-24 with the family's bands "
-    "one zoom before its passive presence, e.g. "
+    "(opening at its graduation threshold in the transition zone), e.g. "
     '["all", ["==", ["get", "count"], 1], [">=", ["get", "importance"], '
     '["step", ["zoom"], 60, 14, 48, 15, 0, 16]]]: importance ≥ 60 until '
     "z14, ≥ 48 until z15, everything from z16. The documented example "
@@ -3169,11 +3260,13 @@ _RAW_FILTER_DESCRIPTION = (
     "fixtures/styles/poi-overlay-gated-sample--medium--full.json."
 )
 _RAW_MIN_ZOOM_DESCRIPTION = (
-    "First zoom of the raw (unclustered) icons — one zoom before the "
-    "family's passive presence floor; below it the server-side clusters "
-    "stand in. Keep cluster_max_zoom at raw floor − 3 (the default "
-    "two-zoom transition + 1) with importance_threshold 101 in "
-    "tile_extra_params, so the tiles stay clustered until this zoom."
+    "First zoom of the raw (unclustered) icons — the transition zone's "
+    "start (cluster_max_zoom + 1) in the seed, so the overlay's density "
+    "grows monotonically with zoom: places at or above the "
+    "importance_threshold in tile_extra_params are raw features from "
+    "here, the rest stay in the server-side clusters (count > 1) until "
+    "the zone ends. Keep the layer's importance gate opening at that "
+    "same threshold."
 )
 _BAND_FILTER_DESCRIPTION = (
     "Filter of this band's icon layer: raw places only (count == 1), "
@@ -4037,9 +4130,10 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
       MODE color (the same ``_transport_color_expr`` case chain the
       z11–z14 circles use) over the standard white halo ladder
       (``icon-halo-blur`` 0 — a crisp outline, not a glow);
-    * hover recolors ONLY the halo to the mode color
-      (:func:`_transport_hover_halo_color` — same owner rule as the
-      amenity overlays: no plate, no size change);
+    * the halo stays white in every state; hover shows the white plate
+      with a NEUTRAL dark ring (:func:`_hover_plate`, a layer of its own
+      below the icons — owner 2026-12-24: recolouring the halo made the
+      icon look "fat"), no size change;
     * selection shows the white plate + ring under the icon
       (``feature-state selected``; the ring is a FIXED accent —
       :data:`_TRANSPORT_SELECTED_RING`, never the mode color, so
@@ -4095,7 +4189,7 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
     mode_color = _transport_color_expr(palette)
     icon_paint: dict[str, Any] = {
         "icon-color": mode_color,
-        "icon-halo-color": _transport_hover_halo_color(palette),
+        "icon-halo-color": _HALO_DEFAULT_COLOR,
         "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
         "icon-halo-blur": 0,
     }
@@ -4104,8 +4198,8 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
         layer_id: str, minzoom: int, maxzoom: int | None, filt: list[Any]
     ) -> dict[str, Any]:
         plate: dict[str, Any] = {
-            # SELECTION PLATE — white plate, mode ring, selected-only
-            # (hover lives in the icon halo alone; both opacities gated
+            # SELECTION PLATE — white plate, accent ring when selected,
+            # neutral ring when only hovered (both opacities gated
             # separately — circle-opacity does not gate the stroke).
             "//#id": "Selection plate: white circle + FIXED-accent ring, opacity-gated on feature-state selected — the ring never takes the mode color (active must not read as a bigger hover)",
             "id": layer_id,
@@ -4116,28 +4210,10 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
             "filter": filt,
             "paint": {
                 "circle-color": "#ffffff",
-                "circle-opacity": [
-                    "case",
-                    ["boolean", ["feature-state", "selected"], False],
-                    1,
-                    0,
-                ],
-                "circle-stroke-opacity": [
-                    "case",
-                    ["boolean", ["feature-state", "selected"], False],
-                    1,
-                    0,
-                ],
+                "circle-opacity": _selected_opacity(),
+                "circle-stroke-opacity": _selected_opacity(),
                 "circle-stroke-color": _TRANSPORT_SELECTED_RING,
-                "circle-stroke-width": [
-                    "interpolate",
-                    ["linear"],
-                    ["zoom"],
-                    14,
-                    1.5,
-                    19,
-                    2.5,
-                ],
+                "circle-stroke-width": _ring_width_ladder((14, 1.5, 19, 2.5)),
                 "circle-radius": [
                     "interpolate",
                     ["linear"],
@@ -4168,7 +4244,7 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
             icon_layer=icon_layer,
             id_property=ONESTOP_ID_PROPERTY,
         )
-        return [plate, twin]
+        return [_hover_plate(plate), plate, twin]
 
     layers: list[dict[str, Any]] = []
     for layer in doc["layers"]:
@@ -4339,15 +4415,18 @@ def _presence_plate(
     layer_id: str,
     source: str,
     source_layer: str,
-    minzoom: int | str,
     filt: list[Any],
     ring: Any,
     radius: tuple[Any, ...],
 ) -> dict[str, Any]:
     """Selection plate of a PASSIVE presence icon (owner 2026-11-27: a
     selected presence icon gets the same ring a selected overlay icon
-    gets — the toggle itself stays off). ``minzoom`` is the icon floor —
-    or, in a style template, its ``{{layer.…}}`` token.
+    gets — the toggle itself stays off). NO zoom floor (owner 2026-12-24:
+    "right-click → chooser → pick a place: the popup opens but its icon is
+    not drawn"): a place picked below its band's floor or importance gate
+    still shows its ring and — through the twin, which takes the plate's
+    zoom range — its icon; both are opacity-gated on feature-state
+    ``selected``, so nothing draws for any other feature.
 
     The overlay plate's own contract (see the transport overlay's
     ``_selected_plate`` and the accommodations overlay twin): white
@@ -4369,35 +4448,16 @@ def _presence_plate(
         "type": "circle",
         "source": source,
         "source-layer": source_layer,
-        "minzoom": minzoom,
         "filter": filt,
         "paint": {
             "circle-blur": 0,
             "circle-color": "#ffffff",
-            "circle-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            "circle-opacity": _selected_opacity(),
             # stroke opacity MUST be gated separately — it defaults to 1
             # and renders for EVERY feature regardless of circle-opacity
-            "circle-stroke-opacity": [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                1,
-                0,
-            ],
+            "circle-stroke-opacity": _selected_opacity(),
             "circle-stroke-color": ring,
-            "circle-stroke-width": [
-                "interpolate",
-                ["linear"],
-                ["zoom"],
-                14,
-                1.5,
-                19,
-                2.5,
-            ],
+            "circle-stroke-width": _ring_width_ladder((14, 1.5, 19, 2.5)),
             "circle-radius": [
                 "interpolate",
                 ["linear"],
@@ -4436,7 +4496,9 @@ TRANSPORT_PRESENCE_BUS_FLOOR: int = TRANSPORT_PRESENCE_MODE_FLOORS[-1][0] + 1
 TRANSPORT_PRESENCE_STOP_FLOOR: int = 16
 
 
-def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]:
+def _transport_presence_station_filter(
+    *, main: bool | None = None, floors: bool = True
+) -> list[Any]:
     """Stations (``location_type`` 1) banded by their most defining mode:
     a station shows from the LOWEST floor of the basic route types it
     carries (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`); a station of a mode
@@ -4454,10 +4516,9 @@ def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]
         ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
     ]
     choices.append([">=", ["zoom"], zooms[-1] + 1])
-    conditions: list[Any] = [
-        ["==", ["get", "location_type"], 1],
-        ["any", *choices],
-    ]
+    conditions: list[Any] = [["==", ["get", "location_type"], 1]]
+    if floors:
+        conditions.append(["any", *choices])
     if main is not None:
         rail_or_metro: list[Any] = [
             "any",
@@ -4466,6 +4527,30 @@ def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]
         ]
         conditions.append(rail_or_metro if main else ["!", rail_or_metro])
     return ["all", *conditions]
+
+
+#: Rail/metro station NAMES (owner 2026-12-24, round 3): interchanges from
+#: z14, every rail/metro station from z16 (tram/bus stations from z17,
+#: bus stops z17).
+TRANSPORT_PRESENCE_INTERCHANGE_NAME_ZOOM: int = 14
+TRANSPORT_PRESENCE_STATION_NAME_ZOOM: int = 16
+#: An interchange: the station's serialized ``route_onestop_ids`` is
+#: longer than this (~13 chars per route, so ≳ 12 routes). Measured on
+#: the Transitland tiles: Zürich HB 1249, Luzern 558, Basel SBB 754,
+#: Bern 643, Genève 518, Interlaken Ost 244 — against ≤ 122 for every
+#: other rail station in those tiles (Bern Europaplatz, Ostermundigen,
+#: Genève-Sécheron …).
+TRANSPORT_PRESENCE_INTERCHANGE_ROUTE_IDS_LENGTH: int = 150
+
+
+def _transport_presence_interchange() -> list[Any]:
+    """A route-rich station (the route-count proxy of the overlay's
+    :data:`_TRANSPORT_IMPORTANT`, at a higher bar)."""
+    return [
+        ">",
+        ["length", ["coalesce", ["get", "route_onestop_ids"], ""]],
+        TRANSPORT_PRESENCE_INTERCHANGE_ROUTE_IDS_LENGTH,
+    ]
 
 
 def _transport_presence_sort_key() -> list[Any]:
@@ -4512,7 +4597,8 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     "main transport a bit earlier" than the other POIs (owner 2026-12-24),
     banded by mode (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`): rail/metro
     stations and the lifts from z12, ferry docks z13, tram and trolleybus
-    z14, bus stations z15; rail/metro names from z13, the others z16 —
+    z14, bus stations z15; rail/metro names from z14 (interchanges) / z16,
+    tram/bus stations z17 —
     replacing the basemaps' native transit POIs (OFM ``poi_transit``,
     MTK ``wd-station*``: both removed). The style endpoint composes the
     row's document into basemap documents at SERVE time
@@ -4559,7 +4645,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     icon_paint: dict[str, Any] = {
         "icon-color": _transport_color_expr(palette, subset=True),
         "icon-halo-color": "#ffffff",
-        "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+        "icon-halo-width": _size_ladder(_PRESENCE_HALO_STOPS),
         "icon-halo-blur": 0,
     }
     text_paint = _poi_text_paint(deepcopy(icon_paint["icon-color"]))
@@ -4568,6 +4654,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         suffix: str,
         minzoom: int,
         filt: list[Any],
+        plate_filt: list[Any],
         placement: str | None,
         text_layout: dict[str, Any],
         icon_size: list[Any],
@@ -4581,8 +4668,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             layer_id=f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}-selected",
             source="wd-basemap-transitland-stops",
             source_layer="stops",
-            minzoom=minzoom,
-            filt=filt,
+            filt=plate_filt,
             ring=_TRANSPORT_SELECTED_RING,
             radius=radius,
         )
@@ -4606,9 +4692,12 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         twin = _selected_icon_twin(
             plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
         )
-        layers = [plate, twin, icons]
+        hover = _hover_plate(plate)
+        layers = [hover, plate, twin, icons]
         if placement is not None:
             icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
+            # the hover plate rides its icons' tier (see the template band)
+            hover["metadata"] = deepcopy(icons["metadata"])
         return layers
 
     # rail/metro stations ALWAYS draw (advisor 2026-12-24: Bern HB lost
@@ -4619,14 +4708,25 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stations",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(main=True),
+        plate_filt=_transport_presence_station_filter(main=True, floors=False),
         placement=None,  # the keeper band
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         extra_layout={"icon-allow-overlap": True, "icon-padding": 3},
         text_layout={
             **_poi_text_layout(
-                # names from z13, one weight heavier (12 → 13 px)
-                ["step", ["zoom"], 0, 13, 12, 16, 13],
+                # names from z14 for the interchanges only (Bern HB,
+                # Interlaken Ost — never the halts), every rail/metro
+                # station from z16; one weight heavier (12 → 13 px)
+                [
+                    "step",
+                    ["zoom"],
+                    0,
+                    TRANSPORT_PRESENCE_INTERCHANGE_NAME_ZOOM,
+                    ["case", _transport_presence_interchange(), 12, 0],
+                    TRANSPORT_PRESENCE_STATION_NAME_ZOOM,
+                    13,
+                ],
                 ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
             ),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
@@ -4636,11 +4736,13 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stations-other",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(main=False),
+        plate_filt=_transport_presence_station_filter(main=False, floors=False),
         placement=None,
         icon_size=_size_ladder(_TRANSIT_OTHER_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_OTHER_ICON_SIZE_STOPS),
         text_layout={
-            **_poi_text_layout(["step", ["zoom"], 0, 16, 11, 17, 12]),
+            # tram, trolleybus, ferry, lift and bus stations: z17
+            **_poi_text_layout(["step", ["zoom"], 0, 17, 11, 18, 12]),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
     )
@@ -4648,9 +4750,10 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stops",
         minzoom=TRANSPORT_PRESENCE_STOP_FLOOR,
         filt=_transport_presence_stops_filter(),
+        plate_filt=_transport_presence_stops_filter(),
         placement=PLACEMENT_STREET_LABELS,
-        icon_size=_size_ladder(_PRESENCE_ICON_SIZE_STOPS),
-        radius=_presence_plate_radius(),
+        icon_size=_size_ladder(_TRANSIT_STOPS_ICON_SIZE_STOPS),
+        radius=_glyph_plate_radius(_TRANSIT_STOPS_ICON_SIZE_STOPS),
         text_layout={
             **_poi_text_layout(_poi_label_text_size(TRANSPORT_PRESENCE_STOP_FLOOR + 1)),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
@@ -4701,9 +4804,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
 
 #: The accommodations presence's floors (advisor 2026-12-24): icons z14
 #: (every accommodation carries importance 80 — density is collision's
-#: job), names z16.
+#: job), names z17.
 ACCOMMODATIONS_PRESENCE_FLOOR: int = 14
-ACCOMMODATIONS_PRESENCE_LABEL_ZOOM: int = 16
+ACCOMMODATIONS_PRESENCE_LABEL_ZOOM: int = 17
 
 
 def accommodations_presence_style() -> dict[str, Any]:
@@ -4713,7 +4816,7 @@ def accommodations_presence_style() -> dict[str, Any]:
     later than the interactive overlay's z5 clusters; owner 2026-12-24:
     "presence POIs are too early … most at street level"), ALWAYS the
     mono icon in the category color (SDF tint, no per-kind icon art),
-    names from z16 in the same symbol. The block is composed directly
+    names from z17 in the same symbol. The block is composed directly
     below the keeper-label band — labels from the first keeper layer up
     stay on top, the rest yield (see compose_basemap_style). Every icon
     is collision-aware since 2026-12-24 (owner: "it should not collide —
@@ -4734,7 +4837,6 @@ def accommodations_presence_style() -> dict[str, Any]:
         layer_id=f"{prefix}selected",
         source="wd-basemap-accommodations",
         source_layer="geoplaces",
-        minzoom=ACCOMMODATIONS_PRESENCE_FLOOR,
         # the icons layer's own unclustered filter
         filt=["<=", ["get", "count"], 1],
         # the overlay plate's ring: the icon's category color
@@ -4794,12 +4896,13 @@ def accommodations_presence_style() -> dict[str, Any]:
                 "#718096",
             ],
             "icon-halo-color": "#ffffff",
-            "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+            "icon-halo-width": _size_ladder(_PRESENCE_HALO_STOPS),
             "icon-halo-blur": 0,
             **_poi_text_paint(_POI_TEXT_COLOR),
         },
     }
     layers: list[dict[str, Any]] = [
+        _hover_plate(plate),
         plate,
         _selected_icon_twin(
             plate=plate, icon_layer=icons, id_property=SLUG_ID_PROPERTY

@@ -27,6 +27,7 @@ import io
 import itertools
 import json
 import logging
+import re
 from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
@@ -52,7 +53,7 @@ from server.apps.basemaps.models import (
     MapParameter,
     MapStyleTemplate,
 )
-from server.apps.basemaps.seed_lib import AMENITY_OVERLAYS, poi_raw_filter
+from server.apps.basemaps.seed_lib import AMENITY_OVERLAYS
 from server.apps.basemaps.validation import SUBSET_REVISION
 from server.apps.organizations.models import Organization
 
@@ -183,7 +184,29 @@ PARITY_SCHEMA: dict[str, dict[str, Any]] = {
     **BAND_SCHEMA,
     "raw_min_zoom": {"type": "integer", "min": 0, "max": 24},
     "raw_filter": {"type": "json"},
+    "tile_extra_params": {"type": "string", "default": ""},
 }
+
+
+def _parity_bindings(spec: Any, profile: str) -> dict[str, Any]:
+    """One group's POI bindings as the seed binds them (per profile: the
+    full overlay graduates at the family's threshold from the transition
+    zone's start; the subset twin keeps the old floor and the 101 URL)."""
+    from server.apps.basemaps import seed_lib as lib
+
+    values: dict[str, Any] = {
+        "cluster_max_zoom": spec.cluster_max_zoom,
+        "max_label_zoom": spec.max_label_zoom,
+    }
+    if profile == "full":
+        values["raw_min_zoom"] = spec.raw_min_zoom
+        values["raw_filter"] = lib.poi_raw_filter(spec)
+        values["tile_extra_params"] = f"&importance_threshold={spec.graduation}"
+    else:
+        values["raw_min_zoom"] = spec.subset_raw_min_zoom
+        values["tile_extra_params"] = lib.POI_TILE_EXTRA_PARAMS
+    return values
+
 
 _STYL_E003 = (
     "error[E003] sources.roads: vector source missing required field "
@@ -656,7 +679,7 @@ def _templatize(
 
     raw = next(layer for layer in document["layers"] if layer["id"] == f"wd-{slug}")
     spec = lib.AMENITY_OVERLAYS[slug]
-    assert raw["minzoom"] == spec.raw_min_zoom
+    assert raw["minzoom"] == _parity_bindings(spec, profile)["raw_min_zoom"]
     raw["minzoom"] = -1  # the raw floor: templatized by path below
     if profile == "full":
         assert raw["filter"] == lib.poi_raw_filter(spec)
@@ -666,6 +689,9 @@ def _templatize(
         assert raw["filter"] == ["==", ["get", "count"], 1]
 
     def text(value: str) -> str:
+        value = re.sub(
+            r"&importance_threshold=\d+", "{{layer.tile_extra_params}}", value
+        )
         return (
             value.replace(
                 f"&cluster_max_zoom={cluster_max_zoom}",
@@ -728,7 +754,6 @@ class TestBinderParityOnFixtures:
             reference.max_label_zoom,
             profile,
         )
-        from server.apps.basemaps import seed_lib as lib
 
         assert binding.binding_tokens(template) == {
             "slug",
@@ -736,21 +761,13 @@ class TestBinderParityOnFixtures:
             "cluster_max_zoom",
             "max_label_zoom",
             "raw_min_zoom",
+            "tile_extra_params",
             *(() if profile == "subset" else ("raw_filter",)),
         }
         for spec in AMENITY_OVERLAYS.values():
             values = binding.effective_values(
                 PARITY_SCHEMA,
-                {
-                    "cluster_max_zoom": spec.cluster_max_zoom,
-                    "max_label_zoom": spec.max_label_zoom,
-                    "raw_min_zoom": spec.raw_min_zoom,
-                    **(
-                        {}
-                        if profile == "subset"
-                        else {"raw_filter": lib.poi_raw_filter(spec)}
-                    ),
-                },
+                _parity_bindings(spec, profile),
                 binding.builtin_binding_values(
                     spec.subtree, float(spec.min_zoom), None
                 ),
@@ -2311,13 +2328,7 @@ def _seed_and_bind_poi() -> tuple[
         )
     for spec in AMENITY_OVERLAYS.values():
         for profile in ("full", "subset"):
-            bindings: dict[str, Any] = {
-                "cluster_max_zoom": spec.cluster_max_zoom,
-                "max_label_zoom": spec.max_label_zoom,
-                "raw_min_zoom": spec.raw_min_zoom,
-            }
-            if profile == "full":
-                bindings["raw_filter"] = poi_raw_filter(spec)
+            bindings = _parity_bindings(spec, profile)
             MapLayer.objects.filter(
                 slug=spec.subtree, spec="medium", profile=profile
             ).update(
