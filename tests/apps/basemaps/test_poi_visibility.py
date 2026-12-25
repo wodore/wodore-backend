@@ -545,14 +545,16 @@ class TestLabels:
     def test_transit_names_rail_first(self) -> None:
         layers = _icons(lib.transport_presence_style())
         rail = layers["wd-basemap-transit-stations"]["layout"]
-        # interchanges (route-rich stations) from z14, every rail/metro
-        # station from z16
+        # route-rich stations (interchanges, trailheads like Kandersteg:
+        # route_onestop_ids longer than 45 chars, ≥ 4 routes) from z14,
+        # every rail/metro station from z16
+        assert lib.TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH == 45
         assert rail["text-size"] == [
             "step",
             ["zoom"],
             0,
             14,
-            ["case", lib._transport_presence_interchange(), 12, 0],
+            ["case", lib._transport_presence_route_rich(), 12, 0],
             16,
             13,
         ]
@@ -580,12 +582,15 @@ class TestTransitBands:
             lib._transport_presence_not_a_foreign_twin(),
         ]
         bands = flt[3][1:]
-        # z12: rail/metro + the lifts; z13: ferry; z14: tram/trolleybus;
-        # then everything
+        # z12: rail/metro + the lifts; z13: ferry; then everything — tram,
+        # trolleybus and bus stations share the z15 catch-all band (owner
+        # 2026-12-25: Zürich z14 drew ~30 tram stops per screen)
         assert [band[-1] for band in bands[:-1]] == [
-            [">=", ["zoom"], z] for z in (12, 13, 14)
+            [">=", ["zoom"], z] for z in (12, 13)
         ]
         assert bands[-1] == [">=", ["zoom"], 15]
+        tram = {0, 11}
+        assert not tram & {basic for _zoom, basic in lib.TRANSPORT_PRESENCE_MODE_FLOORS}
 
     def test_stops_are_standalone_and_low_tier(self) -> None:
         document = lib.transport_presence_style()
