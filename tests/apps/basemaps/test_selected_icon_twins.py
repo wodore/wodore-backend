@@ -832,6 +832,11 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
     ]
     assert composed_twins[0] == "wd-basemap-restaurant-selected-icon"
     assert composed_twins[-1] == "wd-basemap-transit-stops-selected-icon"
+    # the rail/metro twin rides the TOP tier: the manifest lists it last,
+    # where the composed document does
+    top_twin = "wd-basemap-transit-stations-selected-icon"
+    composed_twins.remove(top_twin)
+    composed_twins.append(top_twin)
     for basemap in ("wd-outdoor-base-mtk-hill", "wd-outdoor-base-ofm-hill"):
         bare = _fixture_style(basemap)
         doc = lib.compose_basemap_style(
@@ -898,6 +903,7 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     from tests.apps.basemaps.test_style_profiles import (
         PRESENCE_LOW_STACK,
         PRESENCE_STACK,
+        PRESENCE_TOP_STACK,
     )
 
     blocks = dict(_presence_blocks(LAYERS))
@@ -908,7 +914,9 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     bare_ids = [layer["id"] for layer in bare["layers"]]
     ids = [layer["id"] for layer in composed["layers"]]
     stack = [layer_id for layer_id in ids if layer_id.startswith("wd-basemap-")]
-    assert len(stack) == len(PRESENCE_STACK) + len(PRESENCE_LOW_STACK)
+    assert len(stack) == (
+        len(PRESENCE_STACK) + len(PRESENCE_LOW_STACK) + len(PRESENCE_TOP_STACK)
+    )
     # every twin right after its plate
     for layer_id in stack:
         if layer_id.endswith("-selected-icon"):
@@ -927,6 +935,8 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     low = ids.index(PRESENCE_LOW_STACK[0])
     assert ids[low : low + len(PRESENCE_LOW_STACK)] == PRESENCE_LOW_STACK
     assert low + len(PRESENCE_LOW_STACK) <= ids.index("road_path_label")
+    # the top tier: the end of the style, before every other symbol layer
+    assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
 
 
 # ── served (database) ──────────────────────────────────────────────────
@@ -980,8 +990,10 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
             "wd-basemap-health_and_emergency-selected-icon",
             "wd-basemap-health_and_emergency-minor-selected-icon",
             "wd-basemap-transit-stations-other-selected-icon",
-            "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stops-selected-icon",
+            # the rail/metro stations ride the top tier: last in the
+            # document, so last in the manifest
+            "wd-basemap-transit-stations-selected-icon",
         ], basemap
         # the serving metadata rides next to the composed manifest
         assert document["metadata"]["wd:slug"] == basemap

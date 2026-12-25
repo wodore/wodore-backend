@@ -1112,6 +1112,7 @@ class TestPresenceTemplate:
         low tier below the street labels."""
         from server.apps.basemaps.seed_lib import (
             PLACEMENT_STREET_LABELS,
+            PLACEMENT_TOP,
             accommodations_presence_style,
             compose_basemap_style,
             layer_placement,
@@ -1157,8 +1158,15 @@ class TestPresenceTemplate:
         high = [
             layer["id"]
             for layer in every
-            if layer_placement(layer) != PLACEMENT_STREET_LABELS
+            if layer_placement(layer) not in (PLACEMENT_STREET_LABELS, PLACEMENT_TOP)
         ]
+        # the rail/metro stations ride the TOP tier: the end of the list
+        top = [
+            layer["id"] for layer in every if layer_placement(layer) == PLACEMENT_TOP
+        ]
+        assert len(top) == 4
+        assert ids[-len(top) :] == top
+        ids = ids[: -len(top)]
         assert len(ids) == 1 + len(high) + len(low) + 2
         # the low tier sits below the street label (placed after it),
         # the high tier below the keeper band, the keepers before everything
@@ -1169,17 +1177,24 @@ class TestPresenceTemplate:
         # collision priority: LATER in the list wins — transit stations
         # over hospitals over accommodations over the outdoor services
         assert (
-            ids.index("wd-basemap-transit-stations")
+            len(ids)  # the top tier (stations) follows every id above
             > ids.index("wd-basemap-health_and_emergency-icons")
             > ids.index("wd-basemap-accommodations-icons")
             > ids.index("wd-basemap-outdoor_services-icons")
         )
         # the composed manifest: every block's twins in composition order
-        assert out["metadata"][lib.SELECTED_TWINS_METADATA_KEY] == [
+        # (listed in DOCUMENT order: the top tier's twin last)
+        composed = [
             entry
             for slug in sorted(blocks, key=lib.presence_serve_key, reverse=True)
             for entry in blocks[slug]["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
         ]
+        assert out["metadata"][lib.SELECTED_TWINS_METADATA_KEY] == sorted(
+            composed,
+            key=lambda entry: (
+                entry["twin"] == "wd-basemap-transit-stations-selected-icon"
+            ),
+        )
         assert [
             entry["twin"] for entry in out["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
         ][:4] == [
@@ -1270,8 +1285,10 @@ class TestDump:
         # the lowest-priority block first, the keeper last
         assert ids[0] == "wd-basemap-restaurant-hover"  # the low tier leads
         assert ids[1] == "wd-basemap-restaurant-icons"
-        assert ids[-1] == "place_peak_label_rank_3"
-        assert ids[-2] == "wd-basemap-transit-stops-selected-icon"
+        # the rail/metro stations (top tier) close the style
+        assert ids[-1] == "wd-basemap-transit-stations"
+        assert ids[-5] == "place_peak_label_rank_3"
+        assert ids[-6] == "wd-basemap-transit-stops-selected-icon"
 
     def test_file_names_unchanged_and_the_gated_sample_untouched(
         self, tmp_path: Path

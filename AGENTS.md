@@ -684,7 +684,29 @@ importance-gate shape under both CI validators.
   route-rich interchanges only (`length(route_onestop_ids) > 150`) and
   every rail/metro station from z16, tram/bus stations and stops z17,
   hospitals/clinics z16 (other health facilities z17), accommodations
-  z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
+  z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Round 4
+  (advisor, 2026-12-24): the rail/metro layer is collision-aware
+  (`icon-allow-overlap` OFF, padding 3) but rides the `top` placement
+  (`PLACEMENT_TOP`: the END of the composed layer list — placed before
+  every other symbol layer, drawn above overlays), so Bern HB still beats
+  the "Bern" label at z13 and overlay icons never sit on a station. Its
+  sort key ranks by mode, then route richness. Transitland lists foreign
+  operators' copies of Swiss stations (NS International / SNCF "Zürich
+  HB" 57 m from SBB's record): inside CH only the `f-u0-switzerland` feed
+  draws (`_transport_presence_not_a_foreign_twin`); the passthrough
+  cannot merge records, same-feed near-duplicates (comma spellings of
+  bus stops) are left to collision culling. Overlay gates fall 10
+  importance points per zoom from the graduation bar (floor 45) before
+  the family's own ladder (`_graduating_gate`): the tiles are practically
+  unclustered from `cluster_max_zoom + 2`, a flat bar there made z13
+  show fewer icons than z12. The overlay cluster layer carries the member
+  count (`text-field` on `wd-<group>-clusters`, full profile only; the
+  frontend's `-cluster-count` suffix convention is only read by the
+  Leaflet fallback). A string starting with `/` anywhere in a style is the
+  serve-time URL-resolution marker (it is prefixed with the tile host) —
+  never use `["/", …]` in an
+  expression (use `["*", x, 1/n]`). Changing a layout bumps
+  `STYLE_COMPOSITION_REVISION`.
 
 ### Hut → geoplace import (accommodation detail parity)
 
