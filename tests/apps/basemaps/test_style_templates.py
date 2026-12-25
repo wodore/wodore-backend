@@ -674,16 +674,31 @@ def _templatize(
     the group name (keys, whole values, inline), the floor (``minzoom``),
     the two tile-URL band numbers, the raw layer's label step — and the
     raw layer's own floor and gate (``raw_min_zoom`` / ``raw_filter``,
-    group-specific since 2026-12-24: whole nodes, replaced by path)."""
+    group-specific since 2026-12-24: whole nodes, replaced by path) —
+    which the hover plate carries a SECOND time (its raw branch, since
+    2026-12-25: the same tokens, by path)."""
     from server.apps.basemaps import seed_lib as lib
 
     raw = next(layer for layer in document["layers"] if layer["id"] == f"wd-{slug}")
     spec = lib.AMENITY_OVERLAYS[slug]
     assert raw["minzoom"] == _parity_bindings(spec, profile)["raw_min_zoom"]
+    raw_floor = raw["minzoom"]
     raw["minzoom"] = -1  # the raw floor: templatized by path below
     if profile == "full":
         assert raw["filter"] == lib.poi_raw_filter(spec)
         raw["filter"] = "raw-filter-placeholder"
+        # the hover plate exists where either icon layer draws: its raw
+        # branch is the raw floor + the raw filter, embedded
+        hover = next(
+            layer for layer in document["layers"] if layer["id"] == f"wd-{slug}-hover"
+        )
+        assert hover["filter"] == [
+            "any",
+            [">", ["get", "count"], 1],
+            ["all", [">=", ["zoom"], raw_floor], lib.poi_raw_filter(spec)],
+        ]
+        hover["filter"][2][1][2] = -2  # the raw floor, a second time
+        hover["filter"][2][2] = "raw-filter-placeholder"
     else:
         # the subset's raw filter stays static (no ``all`` / ``>=`` there)
         assert raw["filter"] == ["==", ["get", "count"], 1]
@@ -730,6 +745,15 @@ def _templatize(
     if profile == "full":
         assert raw["filter"] == "raw-filter-placeholder"
         raw["filter"] = "{{layer.raw_filter}}"
+        hover = next(
+            layer
+            for layer in converted["layers"]
+            if layer["id"] == "wd-{{layer.slug}}-hover"
+        )
+        assert hover["filter"][2][1][2] == -2
+        assert hover["filter"][2][2] == "raw-filter-placeholder"
+        hover["filter"][2][1][2] = "{{layer.raw_min_zoom}}"
+        hover["filter"][2][2] = "{{layer.raw_filter}}"
     return converted
 
 

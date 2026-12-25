@@ -26,6 +26,24 @@
       "type": "circle",
       "source": "wd-outdoor_services",
       "source-layer": "geoplaces",
+      "minzoom": 5,
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 11],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 75, 11, 75, 12, 65, 13, 55, 15, 0]
+            ]
+          ]
+        ]
+      ],
       "layout": {
         "visibility": "visible"
       },

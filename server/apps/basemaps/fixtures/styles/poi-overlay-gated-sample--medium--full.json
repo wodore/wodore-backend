@@ -2,10 +2,28 @@
   "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
   "layers": [
     {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 10],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]
+            ]
+          ]
+        ]
+      ],
       "id": "wd-health_and_emergency-hover",
       "layout": {
         "visibility": "visible"
       },
+      "minzoom": 5,
       "paint": {
         "circle-blur": 0,
         "circle-color": "#ffffff",

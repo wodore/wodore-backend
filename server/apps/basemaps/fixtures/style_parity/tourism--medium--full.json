@@ -26,6 +26,24 @@
       "type": "circle",
       "source": "wd-tourism",
       "source-layer": "geoplaces",
+      "minzoom": 9,
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 11],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 70, 11, 70, 12, 60, 13, 50, 15, 0]
+            ]
+          ]
+        ]
+      ],
       "layout": {
         "visibility": "visible"
       },
