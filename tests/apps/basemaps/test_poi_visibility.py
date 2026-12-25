@@ -40,6 +40,7 @@ import pytest
 from tests.apps.basemaps.test_style_profiles import (
     PRESENCE_LOW_STACK,
     PRESENCE_STACK,
+    PRESENCE_TOP_STACK,
 )
 
 from server.apps.basemaps import binding
@@ -274,13 +275,15 @@ class TestCollision:
                 assert "icon-ignore-placement" not in layout, layer_id
                 assert "icon-overlap" not in layout, layer_id
                 assert layout["symbol-sort-key"], layer_id
-                if layer_id == "wd-basemap-transit-stations":
-                    # rail/metro always draw (Bern HB at z13) yet claim
-                    # their box: the other modes yield to them
-                    assert layout["icon-allow-overlap"] is True
-                    assert layout["icon-padding"] == 3
-                    continue
+                # no layer forces its icon (rail/metro included: two
+                # records of one station must not both draw)
                 assert "icon-allow-overlap" not in layout, layer_id
+                if layer_id == "wd-basemap-transit-stations":
+                    # the first-placed layer of the style (``top``
+                    # placement) claims a slightly wider box
+                    assert layout["icon-padding"] == 3
+                    assert icons["metadata"] == {"wd:placement": lib.PLACEMENT_TOP}
+                    continue
                 assert layout["icon-padding"] == lib._PRESENCE_ICON_PADDING, layer_id
 
     def test_sort_key_negates_importance_and_names_win_ties(self) -> None:
@@ -323,11 +326,16 @@ class TestCollision:
         ]
 
     def test_transit_priority_is_the_mode(self) -> None:
-        key = lib._transport_presence_sort_key()
+        outer = lib._transport_presence_sort_key()
+        # the mode rank minus a route-richness bonus below one rank: of
+        # two touching records of one station the interchange wins
+        assert outer[0] == "-"
+        key, richness = outer[1], outer[2]
         assert key[0] == "case" and key[-1] == len(lib.TRANSPORT_MODES)
         # rail first, bus last
         assert key[1] == ["any", *lib._route_type_conditions(2, subset=True)]
         assert key[2] == 0
+        assert richness[0] == "*" and richness[1][2] * richness[2] <= 0.5
 
     def test_twin_paints_transparent_with_an_empty_id(self) -> None:
         """The anonymous single-place clusters below a family's raw floor
@@ -566,8 +574,12 @@ class TestTransitBands:
         stations = _icons(lib.transport_presence_style())["wd-basemap-transit-stations"]
         assert stations["minzoom"] == 12
         flt = stations["filter"]
-        assert flt[:2] == ["all", ["==", ["get", "location_type"], 1]]
-        bands = flt[2][1:]
+        assert flt[:3] == [
+            "all",
+            ["==", ["get", "location_type"], 1],
+            lib._transport_presence_not_a_foreign_twin(),
+        ]
+        bands = flt[3][1:]
         # z12: rail/metro + the lifts; z13: ferry; z14: tram/trolleybus;
         # then everything
         assert [band[-1] for band in bands[:-1]] == [
@@ -769,6 +781,9 @@ class TestComposition:
         # restaurant's plate/twin (and its dead minor band) are in the
         # high group: circles and matches-nothing twins take no collision
         assert len(ids) == len(set(ids))
+        # the rail/metro stations: the last layers of the style, placed
+        # before every label (Bern HB wins against the "Bern" label)
+        assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
 
     def test_street_label_index(self) -> None:
         mtk = self._basemap()["layers"]
@@ -828,10 +843,15 @@ class TestComposition:
         assert lib.street_label_index(bare) is None
         out = lib.compose_basemap_style({"layers": deepcopy(bare)}, self._blocks())
         ids = [layer["id"] for layer in out["layers"]]
-        assert ids[0] == "a" and ids[-1] == "place_peak_label_rank_3"
+        assert ids[0] == "a"
+        assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
+        assert ids[-len(PRESENCE_TOP_STACK) - 1] == "place_peak_label_rank_3"
         # the low tier right under the high tier — never after it (a later
         # layer is placed first and would outrank the high tier)
-        assert ids[1:-1] == [*self.LOW_TIER, *self.HIGH_TIER]
+        assert ids[1 : -len(PRESENCE_TOP_STACK) - 1] == [
+            *self.LOW_TIER,
+            *self.HIGH_TIER,
+        ]
 
     def test_serve_order_is_explicit(self) -> None:
         assert (
@@ -853,7 +873,7 @@ class TestComposition:
         )
 
     def test_composition_revision_bumped(self) -> None:
-        assert lib.STYLE_COMPOSITION_REVISION == 5
+        assert lib.STYLE_COMPOSITION_REVISION == 6
 
 
 class TestAccommodationsPresence:
@@ -919,4 +939,120 @@ class TestTransportOverlay:
         assert all(
             "text-optional" not in (layer.get("layout") or {})
             for layer in lib.TRANSPORT_STYLE_SUBSET["layers"]
+        )
+
+
+class TestDensityNeverDropsWhenZoomingIn:
+    """Advisor 2026-12-24 (round 3 frames): groceries showed FEWER icons at
+    z13 than at z12 — the tiles are practically unclustered from the
+    transition zone's second zoom, so a flat importance bar until the old
+    ladder began hid four out of five places."""
+
+    def test_every_gate_is_a_non_increasing_ladder_from_the_transition(
+        self,
+    ) -> None:
+        for group, spec in lib.AMENITY_OVERLAYS.items():
+            zooms = [zoom for zoom, _bar in spec.gate]
+            bars = [bar for _zoom, bar in spec.gate]
+            assert zooms == sorted(set(zooms)), group
+            assert bars == sorted(bars, reverse=True), group
+            assert zooms[0] == spec.raw_min_zoom, group
+            assert bars[-1] == 0, group
+            assert bars[0] == spec.graduation, group
+
+    def test_the_bar_falls_while_the_places_graduate(self) -> None:
+        """Groceries (clusters through z11): 60 at z12, 50 at z13, 45 at
+        z14, everything from z15 — never a plateau at the graduation bar."""
+        assert lib.AMENITY_OVERLAYS["groceries"].gate == (
+            (12, 60),
+            (13, 50),
+            (14, 45),
+            (15, 0),
+        )
+        # the family's own later steps still only ever lower the bar
+        assert lib.AMENITY_OVERLAYS["restaurant"].gate == (
+            (12, 60),
+            (13, 50),
+            (14, 45),
+            (16, 0),
+        )
+
+    def test_the_cluster_layer_carries_the_member_count(self) -> None:
+        """A cluster must never read as a single store: the count rides the
+        cluster layer itself (placed with the icon, no orphan badge)."""
+        documents = [_bound_overlay(group) for group in GROUPS]
+        documents.append(lib.ACCOMMODATIONS_STYLE)
+        for document in documents:
+            clusters = next(
+                layer
+                for layer in document["layers"]
+                if layer["id"].endswith("-clusters")
+            )
+            assert clusters["filter"][:2] == [">", ["get", "count"]], document["name"]
+            assert clusters["layout"]["text-field"] == [
+                "to-string",
+                ["get", "count"],
+            ]
+            assert clusters["layout"]["text-allow-overlap"] is True
+            assert clusters["paint"]["text-halo-color"] == "#ffffff"
+        # the subset twin has no text at all
+        for group in GROUPS:
+            subset = _bound_overlay(group, "subset")
+            assert "text-field" not in json.dumps(subset["layers"][1]["layout"])
+
+
+class TestRailAndMetroStations:
+    def test_stations_are_collision_aware_and_placed_first(self) -> None:
+        document = lib.transport_presence_style()
+        layers = {layer["id"]: layer for layer in document["layers"]}
+        stations = layers["wd-basemap-transit-stations"]
+        assert "icon-allow-overlap" not in stations["layout"]
+        assert stations["layout"]["icon-padding"] == 3
+        # the whole band rides the top tier: hover, plate, twin, icons
+        for suffix in ("-hover", "-selected", "-selected-icon", ""):
+            layer = layers[f"wd-basemap-transit-stations{suffix}"]
+            assert layer["metadata"] == {"wd:placement": lib.PLACEMENT_TOP}, suffix
+        # the other modes stay in the keeper band
+        assert "metadata" not in layers["wd-basemap-transit-stations-other"]
+
+    def test_the_top_tier_is_the_end_of_the_style(self) -> None:
+        doc = {
+            "layers": [
+                {"id": "fill", "type": "fill"},
+                {
+                    "id": "place_peak_label_rank_3",
+                    "type": "symbol",
+                    "layout": {"text-field": "x"},
+                },
+                {"id": "city", "type": "symbol", "layout": {"text-field": "x"}},
+            ]
+        }
+        out = lib.compose_basemap_style(doc, [lib.transport_presence_style()])
+        ids = [layer["id"] for layer in out["layers"]]
+        assert ids[-4:] == [
+            "wd-basemap-transit-stations-hover",
+            "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stations",
+        ]
+        # the city label stays right where the basemap put it
+        assert ids.index("city") == len(ids) - 5
+
+    def test_a_foreign_feeds_copy_of_a_swiss_station_is_dropped(self) -> None:
+        """Transitland lists Zürich HB twice, 57 m apart (SBB's record and
+        NS International's ``f-u-nl`` stop area) — inside Switzerland only
+        the Swiss feed draws."""
+        station_filter = lib._transport_presence_station_filter(main=True)
+        assert lib._transport_presence_not_a_foreign_twin() in station_filter
+        assert lib._transport_presence_not_a_foreign_twin() == [
+            "!",
+            [
+                "all",
+                ["==", ["get", "adm0_iso"], "CH"],
+                ["!=", ["get", "feed_onestop_id"], "f-u0-switzerland"],
+            ],
+        ]
+        # the selection plate shows the same stations
+        assert lib._transport_presence_not_a_foreign_twin() in (
+            lib._transport_presence_station_filter(main=True, floors=False)
         )

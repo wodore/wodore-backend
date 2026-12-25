@@ -1190,6 +1190,27 @@ def _hover_plate_id(selected_plate_id: str) -> str:
     return selected_plate_id.replace("-selected", HOVER_PLATE_SUFFIX, 1)
 
 
+#: The member count a cluster carries on the map (advisor 2026-12-24: a
+#: cluster is the family's icon only slightly bigger, and read as ONE
+#: store): the number sits top-right of the icon on the cluster layer
+#: itself — placed with the icon (never an orphan badge when the icon is
+#: culled), never culled alone, white-haloed.
+_CLUSTER_COUNT_LAYOUT: dict[str, Any] = {
+    "text-field": ["to-string", ["get", "count"]],
+    "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+    "text-size": 11,
+    "text-anchor": "bottom-left",
+    "text-offset": [0.55, -0.35],
+    "text-allow-overlap": True,
+    "text-ignore-placement": True,
+}
+_CLUSTER_COUNT_PAINT: dict[str, Any] = {
+    "text-color": "#1a202c",
+    "text-halo-color": "#ffffff",
+    "text-halo-width": 1.5,
+}
+
+
 def _hover_plate(selected_plate: dict[str, Any]) -> dict[str, Any]:
     """The HOVER plate of a selection plate: white disc + the neutral
     :data:`_HOVER_RING_COLOR` ring under the icon, ``feature-state``
@@ -1651,10 +1672,10 @@ def accommodations_style() -> dict[str, Any]:
         _hover_plate(plate),
         {
             # Server-side clusters (count>1): the SAME per-kind icon
-            # as individuals — no count labels, slightly bigger with
-            # member count (1.1× at 2 → 1.8× at ≥ 12; membership
-            # comes from GET /v1/geoplaces/near on click). The
-            # decluttered country view until the raw icons graduate.
+            # as individuals, slightly bigger with member count (1.1×
+            # at 2 → 1.8× at ≥ 12) and carrying the count top-right
+            # (membership comes from GET /v1/geoplaces/near on click).
+            # The decluttered country view until the raw icons graduate.
             "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, slightly bigger with member count - the decluttered country view until raw icons graduate",
             "id": "wd-accommodations-clusters",
             "type": "symbol",
@@ -1675,6 +1696,7 @@ def accommodations_style() -> dict[str, Any]:
                 "icon-overlap": "always",
                 "icon-padding": 2,
                 "symbol-sort-key": _poi_sort_key(),
+                **deepcopy(_CLUSTER_COUNT_LAYOUT),
             },
             "paint": {
                 "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -1684,6 +1706,7 @@ def accommodations_style() -> dict[str, Any]:
                 "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
                 "icon-halo-blur": 0,
                 "icon-opacity": 0.85,
+                **deepcopy(_CLUSTER_COUNT_PAINT),
             },
         },
         # plate, twin, icon
@@ -2072,22 +2095,53 @@ AMENITY_OVERLAYS: dict[str, AmenityOverlaySpec] = {
 }
 
 
+#: How fast the gate's importance bar falls per zoom level while the
+#: raw icons graduate out of the clusters (and the lowest it falls to
+#: before the family's own ladder takes over).
+GATE_DESCENT_PER_ZOOM = 10
+GATE_DESCENT_FLOOR = 45
+
+
+def _graduating_gate(
+    first: int, gate: tuple[tuple[int, int], ...]
+) -> tuple[tuple[int, int], ...]:
+    """The gate from the transition zone's first zoom: the graduation
+    threshold at ``first``, then a bar that falls ten points per zoom
+    (never below :data:`GATE_DESCENT_FLOOR`) until the family's own
+    ladder starts, which then only ever lowers it further — the stops
+    form a non-increasing step function, so the number of icons per
+    screen never drops when zooming in (advisor 2026-12-24, groceries
+    z12 → z13: "FEWER icons than z12"; the tiles are practically
+    unclustered from z13, so a flat bar until the old ladder started
+    hid four out of five places)."""
+    stops: list[tuple[int, int]] = []
+    bar = gate[0][1]
+    zoom = first
+    while zoom < gate[0][0]:
+        stops.append((zoom, bar))
+        zoom += 1
+        bar = max(bar - GATE_DESCENT_PER_ZOOM, GATE_DESCENT_FLOOR)
+    for zoom, threshold in gate:
+        bar = min(bar, threshold)
+        if not stops or stops[-1][1] != bar:
+            stops.append((zoom, bar))
+    return tuple(stops)
+
+
 def _raw_from_the_transition(spec: AmenityOverlaySpec) -> AmenityOverlaySpec:
     """Raw icons from the transition zone's start (owner 2026-12-24,
     groceries at z13: "shows very little — and more when zooming out"):
     the tile URL's ``importance_threshold`` is the gate's first threshold
     (``spec.graduation``), so the notable places leave the clusters as
     raw icons from ``cluster_max_zoom + 1`` while the rest stays
-    clustered; density grows monotonically with the zoom. The raw layer
-    never starts below the overlay's own floor."""
+    clustered; the bar then falls zoom by zoom (:func:`_graduating_gate`)
+    so the density only ever grows with the zoom. The raw layer never
+    starts below the overlay's own floor."""
     first = max(spec.cluster_max_zoom + 1, spec.min_zoom)
-    gate = spec.gate
-    if first < gate[0][0]:
-        gate = ((first, gate[0][1]), *gate)
     return replace(
         spec,
         raw_min_zoom=first,
-        gate=gate,
+        gate=_graduating_gate(first, spec.gate),
         subset_raw_min_zoom=spec.raw_min_zoom,
     )
 
@@ -2503,10 +2557,10 @@ def poi_overlay_template() -> dict[str, Any]:
         _hover_plate(plate),
         {
             # Server-side clusters (count>1): the SAME per-kind icon as
-            # individuals — no count labels, slightly bigger with member
-            # count (1.1× at 2 → 1.8× at ≥ 12; membership comes from
-            # GET /v1/geoplaces/near on click) until the raw icons
-            # graduate at cmz+2 (+1 for the z10+ style flip).
+            # individuals, slightly bigger with member count (1.1× at 2
+            # → 1.8× at ≥ 12) and carrying the count top-right (membership
+            # comes from GET /v1/geoplaces/near on click) until the raw
+            # icons graduate at cmz+2 (+1 for the z10+ style flip).
             "id": f"{source_id}-clusters",
             "type": "symbol",
             "source": source_id,
@@ -2529,6 +2583,7 @@ def poi_overlay_template() -> dict[str, Any]:
                 # bindable per group.
                 "icon-overlap": "{{layer.icon_overlap}}",
                 "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
+                **deepcopy(_CLUSTER_COUNT_LAYOUT),
             },
             "paint": {
                 "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -2541,6 +2596,7 @@ def poi_overlay_template() -> dict[str, Any]:
                 # white halo in every state (hover = plate + neutral ring)
                 "icon-halo-color": _HALO_DEFAULT_COLOR,
                 "icon-opacity": 0.85,
+                **deepcopy(_CLUSTER_COUNT_PAINT),
             },
         },
         # plate, twin, icon
@@ -2828,6 +2884,13 @@ def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
 PLACEMENT_KEEPER_BAND = "keeper-band"
 PLACEMENT_STREET_LABELS = "street-labels"
 PRESENCE_PLACEMENTS: tuple[str, ...] = (PLACEMENT_KEEPER_BAND, PLACEMENT_STREET_LABELS)
+#: The TOP of the whole layer list: a band placed before EVERY other symbol
+#: layer (the basemap's place labels included) and drawn above the
+#: overlays. Only the rail/metro stations ride it (advisor 2026-12-24:
+#: Bern HB must win against the "Bern" city label at z13 without
+#: ``icon-allow-overlap``); not a binding choice, so not in
+#: :data:`PRESENCE_PLACEMENTS`.
+PLACEMENT_TOP = "top"
 
 #: Layer metadata key carrying a band's placement (the composer reads it;
 #: a layer without it takes the keeper band).
@@ -4496,6 +4559,31 @@ TRANSPORT_PRESENCE_BUS_FLOOR: int = TRANSPORT_PRESENCE_MODE_FLOORS[-1][0] + 1
 TRANSPORT_PRESENCE_STOP_FLOOR: int = 16
 
 
+#: The feed that owns the Swiss stations in Transitland's tiles.
+TRANSPORT_PRESENCE_HOME_COUNTRY = "CH"
+TRANSPORT_PRESENCE_HOME_FEED = "f-u0-switzerland"
+
+
+def _transport_presence_not_a_foreign_twin() -> list[Any]:
+    """Not a foreign feed's copy of a Swiss station. Transitland tiles
+    carry a second record for stations that foreign operators serve
+    (NS International and SNCF list Zürich HB, Basel SBB, Genève
+    Cornavin … as their own stop areas, 40–60 m from the Swiss record):
+    inside Switzerland only the Swiss feed's records draw, so one
+    station is one icon and one name. Measured on the tiles around
+    Zürich, Bern, Basel, Genève, Lugano, Chur and St. Gallen: 1183
+    Swiss-feed stations against 22 foreign-feed copies. (A match
+    expression: styl rejects literal arrays in filters.)"""
+    return [
+        "!",
+        [
+            "all",
+            ["==", ["get", "adm0_iso"], TRANSPORT_PRESENCE_HOME_COUNTRY],
+            ["!=", ["get", "feed_onestop_id"], TRANSPORT_PRESENCE_HOME_FEED],
+        ],
+    ]
+
+
 def _transport_presence_station_filter(
     *, main: bool | None = None, floors: bool = True
 ) -> list[Any]:
@@ -4516,7 +4604,10 @@ def _transport_presence_station_filter(
         ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
     ]
     choices.append([">=", ["zoom"], zooms[-1] + 1])
-    conditions: list[Any] = [["==", ["get", "location_type"], 1]]
+    conditions: list[Any] = [
+        ["==", ["get", "location_type"], 1],
+        _transport_presence_not_a_foreign_twin(),
+    ]
     if floors:
         conditions.append(["any", *choices])
     if main is not None:
@@ -4553,6 +4644,10 @@ def _transport_presence_interchange() -> list[Any]:
     ]
 
 
+#: Half a rank over the longest route list the key looks at (1500 chars).
+TRANSPORT_PRESENCE_RICHNESS_WEIGHT = 0.5 / 1500
+
+
 def _transport_presence_sort_key() -> list[Any]:
     """Collision priority of a station (ascending — the lowest key is
     placed first and wins): rail, metro, tram, trolleybus, ferry, the
@@ -4572,7 +4667,17 @@ def _transport_presence_sort_key() -> list[Any]:
     for rank, modes in enumerate(((2,), (1,), (0, 11), (4,), (7, 6, 5, 12))):
         key.extend((present(*modes), rank))
     key.append(len(TRANSPORT_MODES))
-    return key
+    # within a mode the route-richest record wins (up to half a rank):
+    # of two touching records of one station the interchange keeps its
+    # icon and name
+    # (a product, not a quotient: a bare "/" string is the serve-time
+    # URL-resolution marker and would be rewritten)
+    richness: list[Any] = [
+        "*",
+        ["min", ["length", ["coalesce", ["get", "route_onestop_ids"], ""]], 1500],
+        TRANSPORT_PRESENCE_RICHNESS_WEIGHT,
+    ]
+    return ["-", key, richness]
 
 
 def _transport_presence_stops_filter() -> list[Any]:
@@ -4612,8 +4717,10 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
 
     * ``wd-basemap-transit-stations`` (+ plate ``-stations-selected``,
       twin ``-stations-selected-icon``): the RAIL and METRO stations —
-      they always draw (``icon-allow-overlap``, a handful per screen) and
-      win every collision — and ``wd-basemap-transit-stations-other``
+      collision-aware (two records of one station never draw twice) but
+      the FIRST-placed symbol layer of the style (``top`` placement, the
+      end of the layer list: they win against every basemap label and
+      draw above the overlays) — and ``wd-basemap-transit-stations-other``
       (+ plate/twin): every other mode, collision-aware, ABOVE the street
       labels
       (directly below the keeper-label band — major city/peak labels stay
@@ -4698,21 +4805,28 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
             # the hover plate rides its icons' tier (see the template band)
             hover["metadata"] = deepcopy(icons["metadata"])
+            if placement == PLACEMENT_TOP:
+                # the whole band rides the top tier: plate and twin stay
+                # right under / over their icons
+                plate["metadata"] = deepcopy(icons["metadata"])
+                twin["metadata"] = deepcopy(icons["metadata"])
         return layers
 
-    # rail/metro stations ALWAYS draw (advisor 2026-12-24: Bern HB lost
-    # its box to the "Bern" city label at z13): a handful per screen, the
-    # top priority — ``icon-allow-overlap`` is not data-driven, hence a
-    # layer of their own; the other modes yield to them and to each other
+    # rail/metro stations are the FIRST-placed symbol layer of the whole
+    # style (``top`` placement: the end of the layer list — advisor
+    # 2026-12-24: Bern HB lost its box to the "Bern" city label at z13)
+    # but collision-aware like every other band: ``icon-allow-overlap``
+    # drew duplicate station records twice (Zürich HB) and let overlay
+    # icons sit on stations. The other modes yield to them.
     stations = band(
         "stations",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(main=True),
         plate_filt=_transport_presence_station_filter(main=True, floors=False),
-        placement=None,  # the keeper band
+        placement=PLACEMENT_TOP,  # placed before every other symbol layer
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
-        extra_layout={"icon-allow-overlap": True, "icon-padding": 3},
+        extra_layout={"icon-padding": 3},
         text_layout={
             **_poi_text_layout(
                 # names from z14 for the interchanges only (Bern HB,
@@ -4982,7 +5096,7 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
 #: rotates ``?v=`` even when no row's data changed (otherwise an
 #: immutable URL could serve the previous stacking for up to a year).
 #: Same pattern as the tile sources' ``revision`` (tile_assets.py).
-STYLE_COMPOSITION_REVISION = 5  # 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
+STYLE_COMPOSITION_REVISION = 6  # 6: top tier (rail/metro stations placed first); 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
 
 #: Serve order of the presence blocks — the cross-family collision
 #: priority (advisor 2026-12-24: MapLibre places the LAST layer of a
@@ -5076,12 +5190,13 @@ def street_label_index(layers: list[dict[str, Any]]) -> int | None:
 
 def layer_placement(layer: Mapping[str, Any]) -> str:
     """The presence band a layer belongs to: ``PLACEMENT_KEEPER_BAND``
-    unless the layer's ``metadata`` names ``PLACEMENT_STREET_LABELS``."""
+    unless the layer's ``metadata`` names ``PLACEMENT_STREET_LABELS`` or
+    ``PLACEMENT_TOP``."""
     metadata = layer.get("metadata")
-    if isinstance(metadata, dict) and metadata.get(PRESENCE_PLACEMENT_KEY) == (
-        PLACEMENT_STREET_LABELS
-    ):
-        return PLACEMENT_STREET_LABELS
+    if isinstance(metadata, dict):
+        placement = metadata.get(PRESENCE_PLACEMENT_KEY)
+        if placement in (PLACEMENT_STREET_LABELS, PLACEMENT_TOP):
+            return str(placement)
     return PLACEMENT_KEEPER_BAND
 
 
@@ -5120,6 +5235,10 @@ def compose_basemap_style(
       street labels instead (:func:`street_label_index`): placed after
       every street name, they yield to them and fill the gaps. The high
       tier keeps its block order;
+    * a layer whose ``metadata`` names the ``top`` placement
+      (:data:`PLACEMENT_TOP`: the rail/metro stations) goes to the very
+      END of the layer list — placed before every other symbol layer
+      (the basemap's place labels too) and drawn above the overlays;
     * the blocks' ``wd:selected_twins`` manifests
       (:data:`SELECTED_TWINS_METADATA_KEY`) append to the basemap's own,
       in block order — the composed document lists every selection twin
@@ -5139,6 +5258,7 @@ def compose_basemap_style(
     """
     low_tier: list[dict[str, Any]] = []
     high_tier: list[dict[str, Any]] = []
+    top_tier: list[dict[str, Any]] = []
     # ``blocks`` arrive HIGHEST priority first (:data:`PRESENCE_SERVE_ORDER`
     # — the serve path and the dump sort them by :func:`presence_serve_key`).
     # Compose the LOWEST priority first: every insertion lands after the
@@ -5167,10 +5287,11 @@ def compose_basemap_style(
             for layer in layers
             if layer_placement(layer) == PLACEMENT_STREET_LABELS
         )
+        top_tier.extend(
+            layer for layer in layers if layer_placement(layer) == PLACEMENT_TOP
+        )
         high = [
-            layer
-            for layer in layers
-            if layer_placement(layer) != PLACEMENT_STREET_LABELS
+            layer for layer in layers if layer_placement(layer) == PLACEMENT_KEEPER_BAND
         ]
         index: int | None = None
         slot = block.get("slot")
@@ -5219,6 +5340,23 @@ def compose_basemap_style(
                 len(doc["layers"]),
             )
         doc["layers"][street:street] = deepcopy(low_tier)
+    if top_tier:
+        # LAST in the list = placed first: the top tier wins every
+        # collision against every other symbol layer (a block composed
+        # earlier in ``top_tier`` order is a LOWER priority — blocks
+        # iterate lowest first) and draws above everything below it
+        doc["layers"].extend(deepcopy(top_tier))
+        # the twins manifest lists the twins in DOCUMENT order (the
+        # contract the frontend's raise step and the tests rely on): the
+        # top tier's twins moved to the end of the list
+        manifest = (doc.get("metadata") or {}).get(SELECTED_TWINS_METADATA_KEY)
+        if isinstance(manifest, list):
+            position = {
+                str(layer.get("id")): index for index, layer in enumerate(doc["layers"])
+            }
+            manifest.sort(
+                key=lambda entry: position.get(str(entry.get("twin")), len(position))
+            )
     return doc
 
 

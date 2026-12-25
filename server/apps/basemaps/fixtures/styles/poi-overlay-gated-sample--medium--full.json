@@ -339,7 +339,14 @@
               0
             ]
           ]
-        ]
+        ],
+        "text-allow-overlap": true,
+        "text-anchor": "bottom-left",
+        "text-field": ["to-string", ["get", "count"]],
+        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+        "text-ignore-placement": true,
+        "text-offset": [0.55, -0.35],
+        "text-size": 11
       },
       "minzoom": 5,
       "paint": {
@@ -365,7 +372,10 @@
           20,
           1.2
         ],
-        "icon-opacity": 0.85
+        "icon-opacity": 0.85,
+        "text-color": "#1a202c",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5
       },
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
