@@ -5,7 +5,7 @@
     "wd-groceries": {
       "type": "vector",
       "tiles": [
-        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=groceries&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=11&cache_ttl_days=1&importance_threshold=101"
+        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=groceries&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=11&cache_ttl_days=1&importance_threshold=60"
       ],
       "encoding": "mlt",
       "minzoom": 9,
@@ -21,6 +21,170 @@
   ],
   "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
   "layers": [
+    {
+      "id": "wd-groceries-hover",
+      "type": "circle",
+      "source": "wd-groceries",
+      "source-layer": "geoplaces",
+      "layout": {
+        "visibility": "visible"
+      },
+      "paint": {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-stroke-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-stroke-color": "#2d3748",
+        "circle-stroke-width": 1.5,
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            7.0,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          9,
+          [
+            "*",
+            8.5,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          11,
+          [
+            "*",
+            9.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          13,
+          [
+            "*",
+            11.51,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          14,
+          [
+            "*",
+            13.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          15,
+          [
+            "*",
+            15.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          17,
+          [
+            "*",
+            15.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          20,
+          [
+            "*",
+            17.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ]
+        ]
+      }
+    },
     {
       "id": "wd-groceries-clusters",
       "type": "symbol",
@@ -197,27 +361,22 @@
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
+          1.2
         ],
         "icon-halo-blur": 0,
-        "icon-halo-color": [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#ffffff",
-          ["boolean", ["feature-state", "hovered"], false],
-          ["coalesce", ["get", "color"], "#718096"],
-          "#ffffff"
-        ],
+        "icon-halo-color": "#ffffff",
         "icon-opacity": 0.85
       }
     },
@@ -557,17 +716,19 @@
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
+          1.2
         ],
         "icon-halo-blur": 0,
         "icon-opacity": ["case", ["==", ["get", "slug"], ""], 0, 1]
@@ -578,11 +739,15 @@
       "type": "symbol",
       "source": "wd-groceries",
       "source-layer": "geoplaces",
-      "minzoom": 14,
+      "minzoom": 12,
       "filter": [
         "all",
         ["==", ["get", "count"], 1],
-        [">=", ["get", "importance"], ["step", ["zoom"], 60, 14, 60, 15, 0]]
+        [
+          ">=",
+          ["get", "importance"],
+          ["step", ["zoom"], 60, 12, 60, 14, 60, 15, 0]
+        ]
       ],
       "layout": {
         "text-field": ["get", "name"],
@@ -659,30 +824,25 @@
       },
       "paint": {
         "icon-color": ["coalesce", ["get", "color"], "#718096"],
-        "icon-halo-color": [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#ffffff",
-          ["boolean", ["feature-state", "hovered"], false],
-          ["coalesce", ["get", "color"], "#718096"],
-          "#ffffff"
-        ],
+        "icon-halo-color": "#ffffff",
         "icon-halo-width": [
           "interpolate",
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
+          1.2
         ],
         "icon-halo-blur": 0,
         "icon-opacity": [
@@ -707,6 +867,7 @@
   ],
   "metadata": {
     "wd:slot_layers": [
+      "wd-groceries-hover",
       "wd-groceries-clusters",
       "wd-groceries-selected",
       "wd-groceries-selected-icon",

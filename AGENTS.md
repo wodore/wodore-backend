@@ -532,9 +532,23 @@ the click names the place). Every plate the seed defines has one
 (huts, accommodations, the ten amenity overlays, both transport bands,
 the five presence blocks), built by `seed_lib._selected_icon_twin`
 from the icon layer it mirrors (same `icon-image`/`icon-size` — the #617
-lesson — the icon's `icon-color` and halo ladder, a fixed white halo,
-no hover recolor, the plate's zoom range) and sitting right after its
-plate. Every document with twins lists them in
+lesson — the icon's `icon-color` and halo ladder, a fixed white halo)
+and sitting right after its plate. Plates and twins carry **no zoom
+floor** (a place picked from the chooser below its band's floor or
+importance gate must still show ring + icon) and the presence plates use
+the ungated station/kind filter. The twin's own filter/opacity are
+overwritten by the frontend (`selection-twins.ts` mirrors
+`getFilter(icons)` — the gated one — and gates opacity on `selected`),
+so bypassing the importance gate for a selected twin is a **frontend**
+change (mirror the filter minus the importance gate).
+**Hover** is a layer of its own — `*-hover` (`seed_lib._hover_plate`:
+white disc + neutral `#2d3748` 1.5 px ring, `feature-state hovered` and
+not `selected`, same radius/source/filter as the plate) placed BELOW the
+icon layers and absent from the twin manifest, because the frontend
+raises every plate/twin to the top of the style, where a hover disc
+would cover the icon. The halo is white in every state. A presence
+block's hover plate rides its icons' `wd:placement` tier. Overlay
+`wd:slot_layers` list it. Every document with twins lists them in
 `metadata["wd:selected_twins"]` (`{plate, twin, icons, id}` — the
 frontend's lookup table instead of guessing by suffix;
 `compose_basemap_style` appends the presence blocks' entries to the
@@ -631,9 +645,17 @@ importance-gate shape under both CI validators.
   and `raw_filter` (full profile; a zoom × importance `step` on the raw
   layer — the frontend must compose authored filters, `setFilter`
   replaces them). Seeded **on** (`seed_lib.POI_BINDINGS`,
-  `POI_PRESENCE_SPECS`): the overlays carry `raw_min_zoom` + a gate, the
-  `<family>-presence` rows the same ladder one zoom later (names later
-  still); the subset twins bake the same floors. A filter's zoom is the
+  `POI_PRESENCE_SPECS`): the overlays' raw layer starts with the tile
+  function's transition zone (`raw_min_zoom = cluster_max_zoom + 1`,
+  `_raw_from_the_transition`) and the tiles carry the family's
+  graduation line as `importance_threshold` (`AmenityOverlaySpec.graduation`,
+  the gate's first value), so places at or above it are raw from there
+  and the rest stay in count > 1 clusters — the density grows
+  monotonically with zoom (a never-graduating 101 left z12–13 almost
+  empty: everything sat in 1-place 50 m cells that neither layer
+  draws). The `<family>-presence` rows mirror the overlay's tile URL and
+  carry the same ladder one zoom later (names later still); the subset
+  twins keep the old floors (`subset_raw_min_zoom`) and the 101 URL. A filter's zoom is the
   floored view zoom (vector sources always reparse overzoomed tiles), so
   stops above the source `maxzoom` are possible. New presence families
   need two frontend edits (no-fade list `PRESENCE_FAMILIES` and the
@@ -652,9 +674,17 @@ importance-gate shape under both CI validators.
   `-(importance × 10 + named)`. Transitland `route_types_basic` arrives
   as `"[0,3]"` over MLT but `"[0, 3]"` over MVT: the mode conditions
   match seven needle spellings. Icon sizes come from `ICON_SIZE_VARIANT`
-  (presence 10 → 11 → 12 px, transit stations bigger — rail/metro
-  13 → 15 px, other modes 12 → 14 px — overlay raw icons 20 → 24 → 26 px;
-  sprite glyph = 46 px). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
+  (presence 10 → 11 → 12 px, transit bigger — rail/metro 15 → 17 px,
+  other station modes 14 → 16 px, bus stops 12 → 13 px — overlay raw
+  icons 20 → 24 → 26 px; sprite glyph = 46 px). Halo ladders are scaled
+  to those glyphs (`_PRESENCE_HALO_STOPS` 0.5 → 1 px, overlays 0.3 → 1.2):
+  the SDF halo is cut at `halo / icon-size` sprite px, so a halo tuned
+  for big glyphs merges into a white box on small ones. Presence
+  names (owner 2026-12-24, round 3): rail/metro from z14 for
+  route-rich interchanges only (`length(route_onestop_ids) > 150`) and
+  every rail/metro station from z16, tram/bus stations and stops z17,
+  hospitals/clinics z16 (other health facilities z17), accommodations
+  z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Changing a layout bumps `STYLE_COMPOSITION_REVISION`.
 
 ### Hut → geoplace import (accommodation detail parity)
 

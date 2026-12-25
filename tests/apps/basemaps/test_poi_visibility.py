@@ -113,10 +113,10 @@ class TestPresenceSpecs:
         # health: facilities above the street labels from z13, practices
         # and pharmacies below them from z15 — the same importance bands
         assert health.primary.placement == lib.PLACEMENT_KEEPER_BAND
-        # hospitals and clinics are named from z15, police, fire stations and
-        # mountain rescue from z17 (owner list)
+        # hospitals and clinics are named from z16, police, fire stations and
+        # mountain rescue from z17 (owner list, round 3)
         assert (health.primary.min_zoom, health.primary.label_min_zoom) == (13, 17)
-        assert health.primary.label_early_zoom == 15
+        assert health.primary.label_early_zoom == 16
         assert health.primary.label_early_kinds == (
             "health_and_emergency.hospital",
             "health_and_emergency.clinic",
@@ -146,12 +146,12 @@ class TestPresenceSpecs:
             None,
             (lib.BIKE_RENTAL_KIND,),
         )
-        # restaurant: the low tier, z15, names z17
+        # restaurant: the low tier, z15, never named
         assert restaurant.minor is None
         assert restaurant.primary.placement == lib.PLACEMENT_STREET_LABELS
         assert (restaurant.primary.min_zoom, restaurant.primary.label_min_zoom) == (
             15,
-            17,
+            lib.NO_LABEL_ZOOM,
         )
         assert restaurant.primary.gate == ((15, 60), (16, 48), (17, 0))
 
@@ -162,9 +162,11 @@ class TestPresenceSpecs:
         layers = {layer["id"]: layer for layer in document["layers"]}
         prefix = f"wd-basemap-{family}-"
         assert [layer["id"] for layer in document["layers"]] == [
+            f"{prefix}hover",
             f"{prefix}selected",
             f"{prefix}selected-icon",
             f"{prefix}icons",
+            f"{prefix}minor-hover",
             f"{prefix}minor-selected",
             f"{prefix}minor-selected-icon",
             f"{prefix}minor-icons",
@@ -184,9 +186,11 @@ class TestPresenceSpecs:
             assert minor["minzoom"] == spec.minor.min_zoom
             assert minor["filter"] == spec.minor.filter()
             assert minor["metadata"] == {"wd:placement": spec.minor.placement}
-        # plates and twins take their band's floor
-        assert layers[f"{prefix}selected"]["minzoom"] == spec.primary.min_zoom
-        assert layers[f"{prefix}selected-icon"]["minzoom"] == spec.primary.min_zoom
+        # plates, hover plates and twins carry NO floor (owner 2026-12-24:
+        # a place picked below its band's floor or gate still shows its
+        # ring + icon; both are opacity-gated on feature-state)
+        for stem in ("selected", "selected-icon", "hover"):
+            assert "minzoom" not in layers[f"{prefix}{stem}"], stem
         # no separate label layer any more — the name rides the icon
         assert not any(layer["id"].endswith("-labels") for layer in document["layers"])
 
@@ -246,12 +250,14 @@ class TestPresenceSpecs:
 
     def test_tile_url_mirrors_the_overlay(self) -> None:
         """One URL for overlay and presence (design D5): the bindings carry
-        the overlay's cluster ceiling and the never-graduating threshold."""
+        the overlay's cluster ceiling and its graduation threshold."""
         for family in lib.POI_PRESENCE_FAMILIES:
             values = lib.poi_presence_bindings(family)
             for key in lib.POI_TILE_BINDING_KEYS:
                 assert values[key] == lib.POI_BINDINGS[family][key], (family, key)
-            assert values["tile_extra_params"] == "&importance_threshold=101"
+            assert values["tile_extra_params"] == (
+                f"&importance_threshold={lib.AMENITY_OVERLAYS[family].graduation}"
+            )
             assert lib.tile_extra_params_problem(values["tile_extra_params"]) is None
 
 
@@ -356,8 +362,9 @@ class TestCollision:
 
 
 class TestTransitSizes:
-    """Owner 2026-12-24 (phone preview): "presence transport icons are too
-    small" — rail/metro 13 → 15 px, the other station modes 12 → 14 px."""
+    """Owner 2026-12-24 (phone preview, twice): "presence transport icons
+    are too small" — rail/metro 15 → 17 px, the other station modes 14 →
+    16 px, bus stops 12 → 13 px."""
 
     def _layers(self) -> dict[str, dict[str, Any]]:
         return {
@@ -374,8 +381,8 @@ class TestTransitSizes:
         assert layers["wd-basemap-transit-stations-other"]["layout"][
             "icon-size"
         ] == lib._size_ladder(other)
-        assert [_css_px(main, z) for z in (12, 15, 16, 19)] == [13.0, 15.0, 15.0, 15.0]
-        assert [_css_px(other, z) for z in (12, 14, 16, 19)] == [12.0, 13.0, 14.0, 14.0]
+        assert [_css_px(main, z) for z in (12, 15, 16, 19)] == [15.0, 17.0, 17.0, 17.0]
+        assert [_css_px(other, z) for z in (12, 14, 16, 19)] == [14.0, 15.0, 16.0, 16.0]
 
     def test_twins_and_plates_follow_their_icons(self) -> None:
         layers = self._layers()
@@ -389,14 +396,17 @@ class TestTransitSizes:
             # half the glyph + 3 px
             assert tuple(radius[3:]) == lib._glyph_plate_radius(stops)
 
-    def test_bus_stops_keep_the_family_ladder(self) -> None:
+    def test_bus_stops_ladder(self) -> None:
         layers = self._layers()
+        stops = lib._TRANSIT_STOPS_ICON_SIZE_STOPS
         assert layers["wd-basemap-transit-stops"]["layout"][
             "icon-size"
-        ] == lib._size_ladder(lib._PRESENCE_ICON_SIZE_STOPS)
-        assert layers["wd-basemap-transit-stops-selected"]["paint"][
-            "circle-radius"
-        ] == ["interpolate", ["linear"], ["zoom"], *lib._presence_plate_radius()]
+        ] == lib._size_ladder(stops)
+        assert [_css_px(stops, z) for z in (16, 17, 19)] == [12.0, 13.0, 13.0]
+        for suffix in ("selected", "hover"):
+            assert layers[f"wd-basemap-transit-stops-{suffix}"]["paint"][
+                "circle-radius"
+            ] == ["interpolate", ["linear"], ["zoom"], *lib._glyph_plate_radius(stops)]
 
 
 class TestSizes:
@@ -411,14 +421,7 @@ class TestSizes:
             for layer in document["layers"]:
                 if layer["type"] == "symbol":
                     assert layer["layout"]["icon-size"] == lib._size_ladder(ladder)
-        # transit: the bus stops keep the family ladder, the stations ride
-        # their class ladders (TestTransitSizes)
-        stops = next(
-            layer
-            for layer in lib.transport_presence_style()["layers"]
-            if layer["id"] == "wd-basemap-transit-stops"
-        )
-        assert stops["layout"]["icon-size"] == lib._size_ladder(ladder)
+        # transit rides its own ladders (TestTransitSizes)
 
     def test_overlay_glyph_is_20_to_26_css_px(self) -> None:
         ladder = lib._AMENITY_ICON_SIZE_STOPS
@@ -437,11 +440,19 @@ class TestSizes:
 
     def test_plates_hug_their_icons(self) -> None:
         assert lib._presence_plate_radius() == (12, 7.99, 16, 8.5, 17, 9.0)
-        plate = _bound("restaurant")["layers"][0]
-        assert plate["paint"]["circle-radius"][-2:] == [17, 9.0]
-        overlay_plate = _bound_overlay("restaurant")["layers"][1]
-        assert overlay_plate["id"] == "wd-restaurant-selected"
-        radius = overlay_plate["paint"]["circle-radius"]
+        presence = {layer["id"]: layer for layer in _bound("restaurant")["layers"]}
+        for suffix in ("selected", "hover"):
+            plate = presence[f"wd-basemap-restaurant-{suffix}"]
+            assert plate["paint"]["circle-radius"][-2:] == [17, 9.0]
+        overlay = {
+            layer["id"]: layer for layer in _bound_overlay("restaurant")["layers"]
+        }
+        radii = {
+            suffix: overlay[f"wd-restaurant-{suffix}"]["paint"]["circle-radius"]
+            for suffix in ("selected", "hover")
+        }
+        assert radii["selected"] == radii["hover"]
+        radius = radii["selected"]
         first = 3 + 2 * radius[3::2].index(14)
         assert radius[first : first + 4] == [
             14,
@@ -461,17 +472,14 @@ class TestSizes:
 
 
 class TestLabels:
-    def test_restaurant_names_only_from_the_top_importance_band(self) -> None:
-        """Owner 2026-12-24: no presence names for restaurants but the top
-        band's (importance ≥ 60), from z17 — their icons follow the gate."""
+    def test_restaurants_are_never_named(self) -> None:
+        """Owner 2026-12-24 (round 3): no presence names for restaurants
+        (the overlay names them): the label zoom is the never-named one,
+        every place's text-size stays 0 on every phone zoom."""
         restaurant = lib.POI_PRESENCE_SPECS["restaurant"].primary
-        assert restaurant.label_min_importance == 60
-        assert restaurant.label_min_zoom == 17
-        assert (
-            lib.poi_presence_bindings("restaurant")["primary_label_min_importance"]
-            == 60
-        )
-        for family in ("health_and_emergency", "outdoor_services"):
+        assert restaurant.label_min_importance == 0
+        assert restaurant.label_min_zoom == lib.NO_LABEL_ZOOM
+        for family in lib.POI_PRESENCE_FAMILIES:
             assert (
                 lib.poi_presence_bindings(family)["primary_label_min_importance"] == 0
             )
@@ -519,21 +527,33 @@ class TestLabels:
         schema = lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_PRESENCE_TEMPLATE, "full")]
         assert {"label_later_zoom", "minor_label_later_zoom"} <= set(schema)
         values = lib.poi_presence_bindings("restaurant")
-        assert (values["label_min_zoom"], values["label_later_zoom"]) == (17, 18)
-        # a never-named band keeps its step ascending
-        values = lib.poi_presence_bindings("restaurant")
+        # a never-named band keeps its step ascending (and ≤ 24)
+        assert (values["label_min_zoom"], values["label_later_zoom"]) == (23, 24)
         assert values["minor_label_min_zoom"] < values["minor_label_later_zoom"]
+        values = lib.poi_presence_bindings("health_and_emergency")
+        assert (values["label_min_zoom"], values["label_later_zoom"]) == (17, 18)
+        assert values["primary_label_early_zoom"] == 16
 
     def test_transit_names_rail_first(self) -> None:
         layers = _icons(lib.transport_presence_style())
         rail = layers["wd-basemap-transit-stations"]["layout"]
-        assert rail["text-size"] == ["step", ["zoom"], 0, 13, 12, 16, 13]
+        # interchanges (route-rich stations) from z14, every rail/metro
+        # station from z16
+        assert rail["text-size"] == [
+            "step",
+            ["zoom"],
+            0,
+            14,
+            ["case", lib._transport_presence_interchange(), 12, 0],
+            16,
+            13,
+        ]
         assert rail["text-font"] == [
             "literal",
             ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
         ]
         other = layers["wd-basemap-transit-stations-other"]["layout"]
-        assert other["text-size"] == ["step", ["zoom"], 0, 16, 11, 17, 12]
+        assert other["text-size"] == ["step", ["zoom"], 0, 17, 11, 18, 12]
         for layout in (rail, other):
             assert layout["text-field"] == ["coalesce", ["get", "stop_name"], ""]
 
@@ -562,7 +582,8 @@ class TestTransitBands:
         assert stops["minzoom"] == 16
         assert stops["filter"] == lib._transport_presence_stops_filter()
         assert stops["metadata"] == {"wd:placement": lib.PLACEMENT_STREET_LABELS}
-        assert layers["wd-basemap-transit-stops-selected"]["minzoom"] == 16
+        # plates and twins carry no floor (a picked place shows below it)
+        assert "minzoom" not in layers["wd-basemap-transit-stops-selected"]
         assert "wd-basemap-transit-stops-selected-icon" in layers
         # the legacy ids the frontend claims are untouched
         assert "wd-basemap-transit-stations" in layers
@@ -622,26 +643,45 @@ class TestTransitBands:
 
 
 class TestOverlays:
-    def test_raw_icons_start_one_zoom_before_the_presence(self) -> None:
+    def test_raw_icons_start_in_the_transition_zone(self) -> None:
+        """Owner 2026-12-24 (round 3, "the overlay shows very little at z13
+        and more when zooming out"): the overlay's raw layer draws from the
+        transition zone's start (``cluster_max_zoom + 1``) with the family's
+        graduation gate (places at or above the threshold are raw there),
+        so the density grows monotonically with zoom; the clusters (count
+        > 1) fill in below the threshold."""
         for group in GROUPS:
             spec = lib.AMENITY_OVERLAYS[group]
             values = lib.poi_bindings(group)
             assert values["raw_min_zoom"] == spec.raw_min_zoom
             assert values["raw_filter"] == lib.poi_raw_filter(spec)
-            # clusters stand in until the raw floor: the tile function's
-            # transition zone (2 zooms) ends one zoom before it
-            assert spec.cluster_max_zoom == spec.raw_min_zoom - 3, group
-            assert values["tile_extra_params"] == "&importance_threshold=101"
-        presence_floors = {
-            family: lib.poi_presence_floor(family)
-            for family in lib.POI_PRESENCE_FAMILIES
-        }
-        for family, floor in presence_floors.items():
-            assert lib.AMENITY_OVERLAYS[family].raw_min_zoom == floor - 1
-            # the bands, one zoom earlier
+            assert spec.raw_min_zoom == max(spec.cluster_max_zoom + 1, spec.min_zoom)
+            # the gate opens at the threshold the tiles graduate at, from
+            # the raw floor on, and its later stops are the family's own
+            assert spec.gate[0] == (spec.raw_min_zoom, spec.graduation), group
+            assert (
+                values["tile_extra_params"]
+                == f"&importance_threshold={spec.graduation}"
+            )
+            assert lib.tile_extra_params_problem(values["tile_extra_params"]) is None
+            # the subset twin keeps the old floor and the never-graduating URL
+            subset = lib.poi_bindings(group, "subset")
+            assert subset["raw_min_zoom"] == spec.subset_raw_min_zoom
+            assert subset["tile_extra_params"] == lib.POI_TILE_EXTRA_PARAMS
+        # accommodations keep their own, unchanged
+        for family in lib.POI_PRESENCE_FAMILIES:
+            # one tile URL for the overlay and its presence (design D5)
+            assert (
+                lib.poi_presence_bindings(family)["tile_extra_params"]
+                == lib.poi_bindings(family)["tile_extra_params"]
+            )
+            # the overlay's bands never run behind the presence's: at every
+            # presence stop the overlay admits at least as many places
             overlay_gate = lib.AMENITY_OVERLAYS[family].gate
             presence_gate = lib.POI_PRESENCE_SPECS[family].primary.gate or ()
-            assert [(z + 1, t) for z, t in overlay_gate] == list(presence_gate), family
+            for zoom, threshold in presence_gate:
+                admitted = [t for z, t in overlay_gate if z <= zoom]
+                assert admitted and admitted[-1] <= threshold, (family, zoom)
 
     def test_overlay_raw_layer_is_gated_sorted_and_collision_aware(self) -> None:
         for group in GROUPS:
@@ -662,7 +702,15 @@ class TestOverlays:
             assert layout["text-radial-offset"] == 0.8
             assert "text-translate" not in raw["paint"]
             # clusters: collision-aware (no exemption bound), sorted
-            clusters = document["layers"][0]
+            layer_ids = [layer["id"] for layer in document["layers"]]
+            assert layer_ids == [
+                f"wd-{group}-hover",
+                f"wd-{group}-clusters",
+                f"wd-{group}-selected",
+                f"wd-{group}-selected-icon",
+                f"wd-{group}",
+            ]
+            clusters = document["layers"][1]
             assert clusters["id"] == f"wd-{group}-clusters"
             assert "icon-overlap" not in clusters["layout"]
             assert "icon-ignore-placement" not in clusters["layout"]
@@ -670,7 +718,7 @@ class TestOverlays:
             assert clusters["minzoom"] == spec.min_zoom
             # the subset twin takes the same raw floor, static filter
             subset = _bound_overlay(group, "subset")
-            assert subset["layers"][1]["minzoom"] == spec.raw_min_zoom
+            assert subset["layers"][1]["minzoom"] == spec.subset_raw_min_zoom
             assert subset["layers"][1]["filter"] == lib.POI_RAW_COUNT_FILTER
 
     def test_subset_bindings_carry_no_raw_filter(self) -> None:
@@ -749,7 +797,7 @@ class TestComposition:
         ]
         assert lib.street_label_index(ofm) == 2
         out = lib.compose_basemap_style({"layers": deepcopy(ofm)}, self._blocks())
-        assert [layer["id"] for layer in out["layers"]][:8] == [
+        assert [layer["id"] for layer in out["layers"]][: 3 + len(self.LOW_TIER)] == [
             "fill",
             "water_name_point_label",
             *self.LOW_TIER,
@@ -825,10 +873,12 @@ class TestAccommodationsPresence:
             0,
             lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM,
             ["case", [">=", ["get", "importance"], 0], 11, 0],
-            17,
+            lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM + 1,
             ["case", [">=", ["get", "importance"], 0], 12, 0],
         ]
+        assert lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM == 17  # owner, round 3
         assert [layer["id"] for layer in document["layers"]] == [
+            "wd-basemap-accommodations-hover",
             "wd-basemap-accommodations-selected",
             "wd-basemap-accommodations-selected-icon",
             "wd-basemap-accommodations-icons",

@@ -407,13 +407,15 @@ class TestTemplateContracts:
                 "max_label_zoom": spec.max_label_zoom,
                 "raw_min_zoom": spec.raw_min_zoom,
                 "raw_filter": lib.poi_raw_filter(spec),
-                "tile_extra_params": lib.POI_TILE_EXTRA_PARAMS,
+                "tile_extra_params": f"&importance_threshold={spec.graduation}",
             }
-            # the subset twin binds the regular pack id and no raw filter
+            # the subset twin binds the regular pack id and no raw filter,
+            # and keeps the old floor and the never-graduating tile URL
             subset = lib.poi_bindings(group, SUBSET)
             assert subset["icon_root"] == f"wd-{group}"
             assert "raw_filter" not in subset
-            assert subset["raw_min_zoom"] == spec.raw_min_zoom
+            assert subset["raw_min_zoom"] == spec.subset_raw_min_zoom
+            assert subset["tile_extra_params"] == lib.POI_TILE_EXTRA_PARAMS
             # copies — a caller cannot mutate the table
             values["cluster_max_zoom"] = 99
             assert lib.POI_BINDINGS[group]["cluster_max_zoom"] == spec.cluster_max_zoom
@@ -498,8 +500,11 @@ class TestImportanceGate:
             spec = lib.AMENITY_OVERLAYS[group]
             document = _bound(group, FULL)
             url = _tile_url(document, f"wd-{group}")
-            assert "&importance_threshold=101" in url, url
-            assert url.endswith("&cache_ttl_days=1&importance_threshold=101"), url
+            threshold = spec.graduation
+            assert f"&importance_threshold={threshold}" in url, url
+            assert url.endswith(
+                f"&cache_ttl_days=1&importance_threshold={threshold}"
+            ), url
             assert f"&cluster_max_zoom={spec.cluster_max_zoom}" in url
             raw = next(
                 layer for layer in document["layers"] if layer["id"] == f"wd-{group}"
@@ -864,14 +869,18 @@ class TestPresenceTemplate:
         assert "slot" not in block
         prefix = "wd-basemap-restaurant-"
         assert [layer["id"] for layer in block["layers"]] == [
+            f"{prefix}hover",
             f"{prefix}selected",
             f"{prefix}selected-icon",
             f"{prefix}icons",
+            f"{prefix}minor-hover",
             f"{prefix}minor-selected",
             f"{prefix}minor-selected-icon",
             f"{prefix}minor-icons",
         ]
-        plate, _twin, icons, _minor_plate, _minor_twin, minor = block["layers"]
+        _hover, plate, _twin, icons, _mh, _minor_plate, _minor_twin, minor = block[
+            "layers"
+        ]
         # the twins manifest rides the template and binds with the ids
         assert block["metadata"] == {
             lib.SELECTED_TWINS_METADATA_KEY: [
@@ -894,7 +903,8 @@ class TestPresenceTemplate:
         )
         # icons from the row's min_zoom, names on the icon layer
         assert icons["minzoom"] == 15
-        assert plate["minzoom"] == icons["minzoom"] == 15
+        # the plate carries no floor (a selected place keeps its disc)
+        assert "minzoom" not in plate
         assert plate["filter"] == ["<=", ["get", "count"], 1]
         assert icons["filter"] == lib.POI_PRESENCE_SPECS["restaurant"].primary.filter()
         assert "labels" not in json.dumps([x["id"] for x in block["layers"]])
@@ -904,18 +914,11 @@ class TestPresenceTemplate:
         assert icons["layout"]["icon-padding"] == lib._PRESENCE_ICON_PADDING
         assert icons["layout"]["symbol-sort-key"] == lib._poi_sort_key()
         assert icons["layout"]["text-optional"] is True
-        # names only for the top importance band (≥ 60), from z17
-        assert icons["layout"]["text-size"] == [
-            "step",
-            ["zoom"],
-            0,
-            16,
-            ["case", lib.MATCHES_NOTHING, 11, 0],
-            17,
-            ["case", [">=", ["get", "importance"], 60], 11, 0],
-            18,
-            ["case", [">=", ["get", "importance"], 60], 12, 0],
-        ]
+        # restaurants carry no presence name (the overlay keeps the labels):
+        # the first zoom step that could show text lies beyond the map
+        text_size = icons["layout"]["text-size"]
+        assert text_size[:3] == ["step", ["zoom"], 0]
+        assert min(text_size[3::2]) >= lib.NO_LABEL_ZOOM - 1
         assert icons["metadata"] == {"wd:placement": "street-labels"}
         assert icons["layout"]["icon-image"][1][1][1] == (
             "wd-sdf-restaurant:mono/amenity."
@@ -951,15 +954,22 @@ class TestPresenceTemplate:
         # the layers carry the floor: a source floor above the source's
         # maxzoom would be a spec violation (styl E013)
         assert "minzoom" not in block["sources"]["wd-basemap-health_and_emergency"]
-        assert [layer["minzoom"] for layer in block["layers"]] == [
-            13,
-            13,
-            13,
-            14,
-            14,
-            14,
-        ]
-        assert block["layers"][2]["layout"]["text-size"][5] == 13
+        # (hover plate, plate, twin carry no floor — only the icons do)
+        floors = {
+            layer["id"]: layer["minzoom"]
+            for layer in block["layers"]
+            if "minzoom" in layer
+        }
+        assert floors == {
+            "wd-basemap-health_and_emergency-icons": 13,
+            "wd-basemap-health_and_emergency-minor-icons": 14,
+        }
+        icons = next(
+            layer
+            for layer in block["layers"]
+            if layer["id"] == "wd-basemap-health_and_emergency-icons"
+        )
+        assert icons["layout"]["text-size"][5] == 13
         low = binding.bind_style(
             lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, FULL)],
             binding.effective_values(
@@ -970,7 +980,9 @@ class TestPresenceTemplate:
                 ),
             ),
         )
-        assert low["layers"][2]["minzoom"] == 9
+        assert {layer["id"]: layer for layer in low["layers"]}[
+            "wd-basemap-health_and_emergency-icons"
+        ]["minzoom"] == 9
         assert "minzoom" not in low["sources"]["wd-basemap-health_and_emergency"]
 
     def test_namespace_is_per_family(self) -> None:
@@ -1256,7 +1268,8 @@ class TestDump:
         )
         ids = [layer["id"] for layer in composed["layers"]]
         # the lowest-priority block first, the keeper last
-        assert ids[0] == "wd-basemap-restaurant-icons"  # the low tier leads
+        assert ids[0] == "wd-basemap-restaurant-hover"  # the low tier leads
+        assert ids[1] == "wd-basemap-restaurant-icons"
         assert ids[-1] == "place_peak_label_rank_3"
         assert ids[-2] == "wd-basemap-transit-stops-selected-icon"
 
@@ -1775,6 +1788,7 @@ class TestSeededCatalog:
             resolved = _served(group)
             ids = [layer["id"] for layer in resolved["layers"]]
             assert ids == [
+                f"wd-{group}-hover",
                 f"wd-{group}-clusters",
                 f"wd-{group}-selected",
                 f"wd-{group}-selected-icon",
@@ -2495,7 +2509,9 @@ class TestOwnership:
         )
         MapLayer.objects.filter(slug="health_and_emergency", profile=SUBSET).update(
             style_bindings={
-                **bindings,
+                **lib.poi_bindings("health_and_emergency", "subset"),
+                "cluster_max_zoom": 9,
+                "tile_extra_params": "&importance_threshold=65",
                 "icon_root": "wd-health_and_emergency",
             }
         )
