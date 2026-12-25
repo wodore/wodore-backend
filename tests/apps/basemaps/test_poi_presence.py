@@ -137,10 +137,15 @@ class TestPoiPresenceServing:
                 # the label zoom), never a layer of their own
                 floor = lib.poi_presence_floor(family)
                 assert block[f"wd-basemap-{family}-icons"]["minzoom"] == floor
-                # plates, hover plates and twins carry no floor (a picked
-                # place shows its ring + icon below it)
+                # the hover plate is a tap target: it exists exactly
+                # where its icons draw (owner 2026-12-25: "I can click
+                # stuff which is not visible")
+                hover = block[f"wd-basemap-{family}-hover"]
+                assert hover["minzoom"] == floor
+                assert hover["filter"] == block[f"wd-basemap-{family}-icons"]["filter"]
+                # the selection plate and its twin carry no floor (a
+                # picked place shows its ring + icon below it)
                 for layer_id in (
-                    f"wd-basemap-{family}-hover",
                     f"wd-basemap-{family}-selected",
                     f"wd-basemap-{family}-selected-icon",
                 ):

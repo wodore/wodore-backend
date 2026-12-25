@@ -767,30 +767,32 @@ class TestImportanceGate:
     def test_gated_sample_differs_from_the_plain_document_in_the_filter_only(
         self,
     ) -> None:
+        """Only the raw layer's filter — and the hover plate's embedded
+        copy of it (its raw branch IS the raw layer's filter) — differ
+        from the plain bound document."""
         sample = json.loads(
             (
                 FIXTURES / "styles" / "poi-overlay-gated-sample--medium--full.json"
             ).read_text()
         )
         plain = _bound("health_and_emergency")
-        raw = next(
-            layer
-            for layer in plain["layers"]
-            if layer["id"] == "wd-health_and_emergency"
-        )
+
+        def by_id(document: dict[str, Any]) -> dict[str, dict[str, Any]]:
+            return {layer["id"]: layer for layer in document["layers"]}
+
+        raw = by_id(plain)["wd-health_and_emergency"]
         assert raw["filter"] == [
             "all",
             ["==", ["get", "count"], 1],
             lib.importance_gate(lib.AMENITY_OVERLAYS["health_and_emergency"].gate),
         ]
-        gated = deepcopy(sample)
-        gated_raw = next(
-            layer
-            for layer in gated["layers"]
-            if layer["id"] == "wd-health_and_emergency"
-        )
-        gated_raw["filter"] = raw["filter"]
-        assert gated == plain
+        gated_doc = deepcopy(sample)
+        gated = by_id(gated_doc)
+        gated["wd-health_and_emergency"]["filter"] = raw["filter"]
+        gated["wd-health_and_emergency-hover"]["filter"] = by_id(plain)[
+            "wd-health_and_emergency-hover"
+        ]["filter"]
+        assert gated_doc == plain
 
     def test_the_documented_example_flattens_by_z14(self) -> None:
         """``65 / 50 / 30 / 0`` with 0 from zoom 14 on: nothing is hidden
@@ -954,7 +956,9 @@ class TestPresenceTemplate:
         # the layers carry the floor: a source floor above the source's
         # maxzoom would be a spec violation (styl E013)
         assert "minzoom" not in block["sources"]["wd-basemap-health_and_emergency"]
-        # (hover plate, plate, twin carry no floor — only the icons do)
+        # (the selection plate and its twin carry no floor — the icons
+        # and, since 2026-12-25, their hover plates do: a tap target exists
+        # exactly where its icon draws)
         floors = {
             layer["id"]: layer["minzoom"]
             for layer in block["layers"]
@@ -962,7 +966,9 @@ class TestPresenceTemplate:
         }
         assert floors == {
             "wd-basemap-health_and_emergency-icons": 13,
+            "wd-basemap-health_and_emergency-hover": 13,
             "wd-basemap-health_and_emergency-minor-icons": 14,
+            "wd-basemap-health_and_emergency-minor-hover": 14,
         }
         icons = next(
             layer

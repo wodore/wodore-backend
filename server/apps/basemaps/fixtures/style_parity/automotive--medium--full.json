@@ -26,6 +26,24 @@
       "type": "circle",
       "source": "wd-automotive",
       "source-layer": "geoplaces",
+      "minzoom": 13,
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 13],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 60, 13, 60, 14, 50, 15, 0]
+            ]
+          ]
+        ]
+      ],
       "layout": {
         "visibility": "visible"
       },

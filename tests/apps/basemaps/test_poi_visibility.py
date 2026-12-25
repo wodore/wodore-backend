@@ -99,6 +99,116 @@ def _css_px(stops: list[tuple[int, float]], zoom: int) -> float:
     return round(value * lib.POI_SPRITE_GLYPH_PX, 1)
 
 
+#: Every seed document that carries hover plates (pure — no database):
+#: the five presence blocks and the twelve overlays, bound with their
+#: seeded values where they are templates.
+def _hover_documents() -> dict[str, dict[str, Any]]:
+    return {
+        "accommodations-presence": lib.accommodations_presence_style(),
+        "transport-stops-presence": lib.transport_presence_style(),
+        **{
+            f"{family}-presence": _bound(family) for family in lib.POI_PRESENCE_FAMILIES
+        },
+        "accommodations": lib.ACCOMMODATIONS_STYLE,
+        "transport-stops": lib.TRANSPORT_STYLE,
+        **{group: _bound_overlay(group) for group in GROUPS},
+    }
+
+
+HOVER_DOCUMENTS = sorted(_hover_documents())
+
+
+def _is_hover_layer(layer: dict[str, Any]) -> bool:
+    return layer["id"].endswith("-hover") or layer["id"].endswith("-hover-detail")
+
+
+def _icon_layers_of(
+    hover_id: str, by_id: dict[str, dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """The icon layer(s) a hover plate lifts, by the seed's naming:
+    a POI presence ``<prefix>[minor-]hover`` lifts
+    ``<prefix>[minor-]icons``; the transport presence's bands are their
+    own icon layers (``wd-basemap-transit-stations`` — the legacy id
+    namespace the frontend claims); an overlay's ``<x>-hover`` lifts
+    ``<x>`` — and, where the overlay has one, ``<x>-clusters`` too
+    (clusters first). The transport overlay's plates are named after its
+    selection plates (``transport-stops-hover``, ``…-hover-detail``) and
+    lift its icon bands ``transport-stops-icons(-detail)``."""
+    if hover_id.startswith("transport-stops-hover"):
+        suffix = "-detail" if hover_id.endswith("-detail") else ""
+        return [by_id[f"transport-stops-icons{suffix}"]]
+    stem = hover_id.removesuffix("-hover")
+    if stem.startswith(lib.presence_layer_prefix("transport-stops")):
+        # the transport presence predates the suffix: its icons ARE the
+        # band (``wd-basemap-transit-stations`` — a claimed id)
+        return [by_id[stem]]
+    if stem.startswith("wd-basemap-"):
+        return [by_id[f"{stem}-icons"]]
+    raw = by_id[stem]
+    clusters = by_id.get(f"{stem}-clusters")
+    return [raw] if clusters is None else [clusters, raw]
+
+
+def _matches(filt: Any, zoom: float, **props: Any) -> bool:
+    """Whether a filter admits ONE feature at a zoom — evaluated the way
+    MapLibre does, for the operators the floors and gates use
+    (``all`` / ``any``, the comparisons, ``get``, ``zoom``, ``step``,
+    ``match``, ``in``, ``!``, ``has``, ``case``); a filter using anything
+    else fails the test instead of being guessed at. The LAYER's own
+    ``minzoom`` is not part of it (MapLibre never queries a layer outside
+    its zoom range)."""
+
+    def run(node: Any) -> Any:
+        if not isinstance(node, list):
+            return node
+        op, *args = node
+        if op == "zoom":
+            return zoom
+        if op == "get":
+            return props.get(args[0])
+        if op == "all":
+            return all(run(arg) for arg in args)
+        if op == "any":
+            return any(run(arg) for arg in args)
+        if op == "!":
+            return not run(args[0])
+        if op == "has":
+            return args[0] in props
+        if op == "in":
+            needle, haystack = run(args[0]), run(args[1])
+            return isinstance(haystack, str) and needle in haystack
+        if op == "case":
+            *pairs, fallback = args
+            for condition, value in zip(pairs[::2], pairs[1::2], strict=True):
+                if run(condition):
+                    return run(value)
+            return run(fallback)
+        if op == "step":
+            value = run(args[0])
+            result = args[1]  # the output below the first stop
+            for stop_zoom, output in zip(args[2::2], args[3::2], strict=False):
+                if value >= stop_zoom:
+                    result = output
+            return result
+        if op == "match":
+            value = run(args[0])
+            labels, outputs = args[1], args[2:]
+            return run(outputs[0]) if value in labels else run(outputs[-1])
+        if op in ("==", "!=", ">", ">=", "<", "<="):
+            left, right = run(args[0]), run(args[1])
+            return {
+                "==": left == right,
+                "!=": left != right,
+                ">": left > right,
+                ">=": left >= right,
+                "<": left < right,
+                "<=": left <= right,
+            }[op]
+        raise AssertionError(f"the filter evaluator does not know {op!r}")
+
+    return bool(run(filt))
+
+
 class TestPresenceSpecs:
     """The per-family data (advisor 2026-12-24) and the bound documents."""
 
@@ -187,11 +297,19 @@ class TestPresenceSpecs:
             assert minor["minzoom"] == spec.minor.min_zoom
             assert minor["filter"] == spec.minor.filter()
             assert minor["metadata"] == {"wd:placement": spec.minor.placement}
-        # plates, hover plates and twins carry NO floor (owner 2026-12-24:
-        # a place picked below its band's floor or gate still shows its
-        # ring + icon; both are opacity-gated on feature-state)
-        for stem in ("selected", "selected-icon", "hover"):
+        # the selection plate and its twin carry NO floor (owner
+        # 2026-12-24: a place picked below its band's floor or gate still
+        # shows its ring + icon; both are opacity-gated on feature-state,
+        # and the frontend claims neither as a tap target). The HOVER
+        # plate is the exception — a tap target, it takes its icons'
+        # floor and filter (TestHoverPlates)
+        for stem in ("selected", "selected-icon"):
             assert "minzoom" not in layers[f"{prefix}{stem}"], stem
+        for suffix in ("", "minor-"):
+            assert (
+                layers[f"{prefix}{suffix}hover"]["minzoom"]
+                == layers[f"{prefix}{suffix}icons"]["minzoom"]
+            ), suffix
         # no separate label layer any more — the name rides the icon
         assert not any(layer["id"].endswith("-labels") for layer in document["layers"])
 
@@ -477,6 +595,176 @@ class TestSizes:
         assert [_css_px(large, zoom) for zoom in (12, 16, 17)] == [12.0, 13.0, 14.0]
         compact = lib._css_ladder(lib._OVERLAY_ICON_CSS["compact"])
         assert [_css_px(compact, zoom) for zoom in (14, 17)] == [18.0, 22.0]
+
+
+class TestHoverPlates:
+    """Owner 2026-12-25 (preview, Brig z12.78): "I can click stuff which
+    is not visible" — a tap on empty map opened "Brig, Weri", a bus stop
+    whose presence icons start at z16. The hover plates were built like
+    the selection plates: floor-less, ungated, opacity 0 at rest. But a
+    ``-selected`` plate or twin is never claimed as a tap target by the
+    frontend, while every ``*-hover`` is claimed beside its icon layer —
+    and ``queryRenderedFeatures`` answers with an opacity-0 circle's
+    geometry at every zoom. Hover can only happen on a rendered icon, so
+    a hover plate exists exactly where its icon does: its icon layer's
+    ``minzoom`` and ``filter`` (the zoom × importance gate and the
+    kind/mode conditions included). The selection plates and twins stay
+    floor-less and ungated (a place picked from the chooser shows its
+    ring at any zoom).
+    """
+
+    @pytest.mark.parametrize("name", HOVER_DOCUMENTS)
+    def test_every_hover_plate_exists_exactly_where_its_icons_do(
+        self, name: str
+    ) -> None:
+        """Every ``*-hover`` of every seed document: the icon layer's
+        zoom range and filter — one icon layer verbatim; an overlay's
+        two (clusters + gated raw icons) joined so the plate exists where
+        either draws and nowhere else."""
+        document = _hover_documents()[name]
+        by_id = {layer["id"]: layer for layer in document["layers"]}
+        hovers = [layer for layer in document["layers"] if _is_hover_layer(layer)]
+        assert hovers, name
+        for hover in hovers:
+            icons = _icon_layers_of(hover["id"], by_id)
+            raw = icons[-1]
+            assert hover["type"] == "circle", (name, hover["id"])
+            assert hover["source"] == raw["source"], (name, hover["id"])
+            assert hover["source-layer"] == raw["source-layer"], (name, hover["id"])
+            if len(icons) == 1:
+                # a presence band, a transport overlay band: verbatim
+                assert hover["minzoom"] == raw["minzoom"], (name, hover["id"])
+                assert hover.get("maxzoom") == raw.get("maxzoom"), (name, hover["id"])
+                assert hover["filter"] == raw["filter"], (name, hover["id"])
+                continue
+            clusters, raw = icons
+            # an overlay: from the clusters' floor (the overlay's own), a
+            # cluster OR a raw place from the raw floor through the gate
+            assert hover["minzoom"] == clusters["minzoom"], (name, hover["id"])
+            assert clusters["minzoom"] <= raw["minzoom"], (name, hover["id"])
+            assert hover["filter"] == [
+                "any",
+                clusters["filter"],
+                ["all", [">=", ["zoom"], raw["minzoom"]], raw["filter"]],
+            ], (name, hover["id"])
+
+    def test_the_owner_case_a_z16_bus_stop_has_no_plate_at_z12(self) -> None:
+        """The owner's "Brig, Weri" is a standalone bus stop: no hover
+        plate before the floor its icons draw from — the plate the tap hit
+        at z12.78 no longer exists there. Its SELECTION plate stays
+        floor-less (the picked-place contract, untouched)."""
+        layers = {
+            layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
+        }
+        stops = layers["wd-basemap-transit-stops"]
+        hover = layers["wd-basemap-transit-stops-hover"]
+        assert stops["minzoom"] == lib.TRANSPORT_PRESENCE_STOP_FLOOR == 16
+        assert hover["minzoom"] == stops["minzoom"]
+        assert hover["filter"] == stops["filter"]
+        weri = {"location_type": 0, "stop_name": "Brig, Weri"}
+        assert _matches(hover["filter"], 12.78, **weri)  # the filter alone…
+        assert hover["minzoom"] > 12.78  # …the floor keeps the layer out
+        assert "minzoom" not in layers["wd-basemap-transit-stops-selected"]
+        assert layers["wd-basemap-transit-stops-selected"]["filter"] == hover["filter"]
+
+    def test_transit_hover_plates_carry_the_mode_floors_the_plates_drop(
+        self,
+    ) -> None:
+        """The stations' icon filters band by mode (rail/metro and the
+        lifts z12, ferry z13, every other station z15) — the hover plates
+        carry those bands, the selection plates the same filter WITHOUT
+        them (a picked station shows its ring below its floor)."""
+        layers = {
+            layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
+        }
+        for band in ("stations", "stations-other"):
+            hover = layers[f"wd-basemap-transit-{band}-hover"]
+            icons = layers[f"wd-basemap-transit-{band}"]
+            plate = layers[f"wd-basemap-transit-{band}-selected"]
+            assert hover["minzoom"] == icons["minzoom"] == 12, band
+            assert hover["filter"] == icons["filter"], band
+            assert hover["filter"] != plate["filter"], band
+            assert "minzoom" not in plate, band
+        home = {
+            "location_type": 1,
+            "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
+            "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
+        }
+        other = layers["wd-basemap-transit-stations-other-hover"]["filter"]
+        bus = {**home, "route_types_basic": '"[3]"'}  # a bus-only station
+        assert not _matches(other, 14, **bus)
+        assert _matches(other, lib.TRANSPORT_PRESENCE_BUS_FLOOR, **bus)
+        # the main layer's hover lifts rail/metro only
+        rail = {**home, "route_types_basic": '"[2]"'}
+        main = layers["wd-basemap-transit-stations-hover"]["filter"]
+        assert _matches(main, 12, **rail)
+        assert not _matches(main, 16, **bus)
+        # …and nothing of a foreign feed's copy of a Swiss station
+        foreign = {**rail, "feed_onestop_id": "f-u-nl"}
+        assert not _matches(main, 16, **foreign)
+
+    @pytest.mark.parametrize("group", GROUPS)
+    def test_an_overlays_hover_plate_lifts_only_what_the_overlay_draws(
+        self, group: str
+    ) -> None:
+        """Clusters from the overlay's floor; a raw place only from the
+        raw floor AND through the zoom × importance gate. Below the raw
+        floor the tile function clusters everything and a one-place grid
+        cell is an anonymous ``count: 1`` feature NEITHER icon layer draws
+        — however important — so the raw branch is bounded by the floor,
+        not by the gate alone."""
+        spec = lib.AMENITY_OVERLAYS[group]
+        by_id = {layer["id"]: layer for layer in _bound_overlay(group)["layers"]}
+        hover = by_id[f"wd-{group}-hover"]
+        filt = hover["filter"]
+        assert hover["minzoom"] == spec.min_zoom
+        for zoom in (spec.min_zoom, spec.raw_min_zoom, spec.raw_min_zoom + 2):
+            # a cluster stands in for every member, whatever its importance
+            assert _matches(filt, zoom, count=2, importance=0, slug=""), (
+                group,
+                zoom,
+            )
+        below = spec.raw_min_zoom - 1
+        assert not _matches(filt, below, count=1, importance=100, slug=""), group
+        assert not _matches(filt, below, count=1, importance=100, slug="a-place"), group
+        for zoom, threshold in spec.gate:
+            assert _matches(filt, zoom, count=1, importance=threshold), (
+                group,
+                zoom,
+            )
+            if threshold > 0:
+                assert not _matches(filt, zoom, count=1, importance=threshold - 1), (
+                    group,
+                    zoom,
+                )
+
+    def test_presence_hover_plates_lift_only_what_the_band_draws(self) -> None:
+        """The band's gate and its kinds travel into the hover plate:
+        a restaurant one point under the bar is no hover target, nor is
+        a cluster (no place to open), nor a kind of the other band."""
+        restaurant = _bound("restaurant")["layers"][0]
+        assert restaurant["id"] == "wd-basemap-restaurant-hover"
+        assert restaurant["minzoom"] == 15
+        assert not _matches(restaurant["filter"], 15, count=1, importance=59)
+        assert _matches(restaurant["filter"], 15, count=1, importance=60)
+        assert not _matches(restaurant["filter"], 16, count=1, importance=47)
+        assert _matches(restaurant["filter"], 16, count=1, importance=48)
+        assert _matches(restaurant["filter"], 17, count=1, importance=0)
+        assert not _matches(restaurant["filter"], 17, count=3, importance=100)
+        health = _bound("health_and_emergency")["layers"][0]
+        assert health["id"] == "wd-basemap-health_and_emergency-hover"
+        hospital = {
+            "count": 1,
+            "importance": 65,
+            "category_identifier": "health_and_emergency.hospital",
+        }
+        assert _matches(health["filter"], 13, **hospital)
+        assert not _matches(
+            health["filter"],
+            13,
+            **{**hospital, "category_identifier": "health_and_emergency.pharmacy"},
+        )
+        assert not _matches(health["filter"], 13, **{**hospital, "importance": 64})
 
 
 class TestLabels:

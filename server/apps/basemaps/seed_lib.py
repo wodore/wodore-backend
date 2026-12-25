@@ -1211,7 +1211,9 @@ _CLUSTER_COUNT_PAINT: dict[str, Any] = {
 }
 
 
-def _hover_plate(selected_plate: dict[str, Any]) -> dict[str, Any]:
+def _hover_plate(
+    selected_plate: Mapping[str, Any], icons: Mapping[str, Any]
+) -> dict[str, Any]:
     """The HOVER plate of a selection plate: white disc + the neutral
     :data:`_HOVER_RING_COLOR` ring under the icon, ``feature-state``
     ``hovered`` and not ``selected`` (a selected feature shows its
@@ -1223,23 +1225,38 @@ def _hover_plate(selected_plate: dict[str, Any]) -> dict[str, Any]:
     a hover disc would cover the very icon it should lift. This one is
     not in the twin manifest and stays where the document puts it — right
     BELOW the layers of the icons it lifts — so the icon draws over it.
-    Same source, source layer, filter, zoom range and radius as the
-    plate it mirrors: no size change, and no symbol is re-placed (a
-    circle layer takes no part in symbol placement)."""
+    Same source, source layer and radius as the plate it mirrors: no size
+    change, and no symbol is re-placed (a circle layer takes no part in
+    symbol placement).
+
+    ``icons`` is the icon layer the plate lifts, and the plate's ZOOM
+    RANGE and FILTER are that layer's — NOT the selection plate's, which
+    are deliberately wider (no floor, no gate: a place picked from the
+    chooser shows its ring at any zoom, :func:`_presence_plate`). The
+    two plates are not queried alike: the frontend claims no ``-selected``
+    plate or twin as a tap target, but every ``*-hover`` beside its icon
+    layer, and MapLibre's ``queryRenderedFeatures`` answers with an
+    opacity-0 circle at every zoom (owner 2026-12-25, preview at Brig
+    z12.78: "I can click stuff which is not visible" — a tap on empty
+    map opened a bus stop whose icons start at z16). Hover can only
+    happen on a rendered icon, so the plate exists exactly where its icon
+    does: never below the floor, never below the importance gate
+    (:func:`_overlay_hover_plate` joins an overlay's two icon layers)."""
     paint = selected_plate["paint"]
     hovered_only: list[Any] = ["case", _SELECTED_STATE, 0, _HOVER_STATE, 1, 0]
     layer: dict[str, Any] = {
         "//#id": "Hover plate: white circle + NEUTRAL ring under the icon, "
         "opacity-gated on feature-state hovered (never selected) - the "
-        "icon is not recoloured, resized or moved",
+        "icon is not recoloured, resized or moved; its icon layer's zoom "
+        "range and filter (a tap target: it exists exactly where the icon draws)",
         "id": _hover_plate_id(selected_plate["id"]),
         "type": "circle",
         "source": selected_plate["source"],
         "source-layer": selected_plate["source-layer"],
     }
     for key in ("minzoom", "maxzoom", "filter"):
-        if key in selected_plate:
-            layer[key] = deepcopy(selected_plate[key])
+        if key in icons:
+            layer[key] = deepcopy(icons[key])
     layer["layout"] = {"visibility": "visible"}
     layer["paint"] = {
         "circle-blur": 0,
@@ -1252,6 +1269,36 @@ def _hover_plate(selected_plate: dict[str, Any]) -> dict[str, Any]:
         "circle-radius": deepcopy(paint["circle-radius"]),
     }
     return layer
+
+
+def _overlay_hover_plate(
+    selected_plate: Mapping[str, Any],
+    *,
+    clusters: Mapping[str, Any],
+    raw: Mapping[str, Any],
+) -> dict[str, Any]:
+    """The hover plate of an overlay with TWO icon layers — the
+    server-side clusters (``count > 1``, from the overlay floor) and the
+    gated raw icons (their own floor, the zoom × importance gate): the
+    plate exists where EITHER draws. Its floor and the cluster branch of
+    its filter come from ``clusters`` (the overlay's own floor, the lower
+    one); a raw place lifts only from the raw layer's floor AND through
+    its filter. The floor condition is not redundant: below the raw floor
+    the tile function clusters everything, and a one-place grid cell is
+    an anonymous ``count: 1`` feature that NEITHER icon layer draws yet
+    the raw filter alone would let through (the known gap in the
+    :func:`_selected_icon_twin` docstring)."""
+    hover = _hover_plate(selected_plate, clusters)
+    hover["filter"] = [
+        "any",
+        deepcopy(clusters["filter"]),
+        [
+            "all",
+            [">=", ["zoom"], deepcopy(raw["minzoom"])],
+            deepcopy(raw["filter"]),
+        ],
+    ]
+    return hover
 
 
 #: Selection ring color (transport): a FIXED accent — deliberately NOT
@@ -1666,49 +1713,50 @@ def accommodations_style() -> dict[str, Any]:
             "text-halo-color": "rgba(242, 247, 244, 0.9)",
         },
     }
+    clusters: dict[str, Any] = {
+        # Server-side clusters (count>1): the SAME per-kind icon
+        # as individuals, slightly bigger with member count (1.1×
+        # at 2 → 1.8× at ≥ 12) and carrying the count top-right
+        # (membership comes from GET /v1/geoplaces/near on click).
+        # The decluttered country view until the raw icons graduate.
+        "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, slightly bigger with member count - the decluttered country view until raw icons graduate",
+        "id": "wd-accommodations-clusters",
+        "type": "symbol",
+        "source": ACCOMMODATIONS_SOURCE_ID,
+        "source-layer": GEOPLACES_SOURCE,
+        "minzoom": 5,
+        "filter": _ACCOMMODATION_CLUSTER_FILTER,
+        "layout": {
+            "icon-image": icon_ladder,
+            "icon-size": _cluster_icon_size(
+                _AMENITY_ICON_SIZE_STOPS,
+                multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
+            ),
+            # Clusters ALWAYS draw (a cluster stands in for every
+            # member) but CLAIM their box since 2026-12-24: a passive
+            # presence icon or a minor basemap label placed after
+            # them gives way. sort-key ASCENDING → importance negated.
+            "icon-overlap": "always",
+            "icon-padding": 2,
+            "symbol-sort-key": _poi_sort_key(),
+            **deepcopy(_CLUSTER_COUNT_LAYOUT),
+        },
+        "paint": {
+            "icon-color": ["coalesce", ["get", "color"], "#718096"],
+            # Halo LADDER (absolute px, #478); white in every state
+            # (hover = plate + neutral ring on the plate layer)
+            "icon-halo-color": _HALO_DEFAULT_COLOR,
+            "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+            "icon-halo-blur": 0,
+            "icon-opacity": 0.85,
+            **deepcopy(_CLUSTER_COUNT_PAINT),
+        },
+    }
     layers: list[dict[str, Any]] = [
         # hover plate: below every icon layer, never raised (see
-        # :func:`_hover_plate`)
-        _hover_plate(plate),
-        {
-            # Server-side clusters (count>1): the SAME per-kind icon
-            # as individuals, slightly bigger with member count (1.1×
-            # at 2 → 1.8× at ≥ 12) and carrying the count top-right
-            # (membership comes from GET /v1/geoplaces/near on click).
-            # The decluttered country view until the raw icons graduate.
-            "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, slightly bigger with member count - the decluttered country view until raw icons graduate",
-            "id": "wd-accommodations-clusters",
-            "type": "symbol",
-            "source": ACCOMMODATIONS_SOURCE_ID,
-            "source-layer": GEOPLACES_SOURCE,
-            "minzoom": 5,
-            "filter": _ACCOMMODATION_CLUSTER_FILTER,
-            "layout": {
-                "icon-image": icon_ladder,
-                "icon-size": _cluster_icon_size(
-                    _AMENITY_ICON_SIZE_STOPS,
-                    multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
-                ),
-                # Clusters ALWAYS draw (a cluster stands in for every
-                # member) but CLAIM their box since 2026-12-24: a passive
-                # presence icon or a minor basemap label placed after
-                # them gives way. sort-key ASCENDING → importance negated.
-                "icon-overlap": "always",
-                "icon-padding": 2,
-                "symbol-sort-key": _poi_sort_key(),
-                **deepcopy(_CLUSTER_COUNT_LAYOUT),
-            },
-            "paint": {
-                "icon-color": ["coalesce", ["get", "color"], "#718096"],
-                # Halo LADDER (absolute px, #478); white in every state
-                # (hover = plate + neutral ring on the plate layer)
-                "icon-halo-color": _HALO_DEFAULT_COLOR,
-                "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
-                "icon-halo-blur": 0,
-                "icon-opacity": 0.85,
-                **deepcopy(_CLUSTER_COUNT_PAINT),
-            },
-        },
+        # :func:`_hover_plate`) — where a cluster or a raw icon draws
+        _overlay_hover_plate(plate, clusters=clusters, raw=icon),
+        clusters,
         # plate, twin, icon
         plate,
         _selected_icon_twin(plate=plate, icon_layer=icon),
@@ -2551,54 +2599,56 @@ def poi_overlay_template() -> dict[str, Any]:
             "text-halo-color": "rgba(242, 247, 244, 0.9)",
         },
     }
+    clusters: dict[str, Any] = {
+        # Server-side clusters (count>1): the SAME per-kind icon as
+        # individuals, slightly bigger with member count (1.1× at 2
+        # → 1.8× at ≥ 12) and carrying the count top-right (membership
+        # comes from GET /v1/geoplaces/near on click) until the raw
+        # icons graduate at cmz+2 (+1 for the z10+ style flip).
+        "id": f"{source_id}-clusters",
+        "type": "symbol",
+        "source": source_id,
+        "source-layer": GEOPLACES_SOURCE,
+        "minzoom": "{{layer.min_zoom}}",
+        "filter": cluster_filter,
+        "layout": {
+            "icon-image": _poi_icon_ladder(),
+            "icon-size": scaled_clusters,
+            # NO allow-overlap: MapLibre declutters (one cluster per
+            # category and grid cell — several kinds share a cell in
+            # a city centre, always-drawing them would stack them);
+            # sort-key is ASCENDING (lower wins) so importance is
+            # NEGATED — the most-important cluster survives
+            # collisions.
+            "symbol-sort-key": _poi_sort_key(),
+            "icon-padding": 2,
+            # Optional collision exemption (null removes the
+            # property) — the accommodations overlay's exemption,
+            # bindable per group.
+            "icon-overlap": "{{layer.icon_overlap}}",
+            "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
+            **deepcopy(_CLUSTER_COUNT_LAYOUT),
+        },
+        "paint": {
+            "icon-color": ["coalesce", ["get", "color"], "#718096"],
+            # HALO LADDER, not a constant: halo width is ABSOLUTE
+            # pixels and does NOT scale with icon-size (#478) — a
+            # constant on the small low-zoom cluster icons rendered
+            # as a solid white plate behind the glyph.
+            "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
+            "icon-halo-blur": 0,
+            # white halo in every state (hover = plate + neutral ring)
+            "icon-halo-color": _HALO_DEFAULT_COLOR,
+            "icon-opacity": 0.85,
+            **deepcopy(_CLUSTER_COUNT_PAINT),
+        },
+    }
     layers: list[dict[str, Any]] = [
         # hover plate: below every icon layer, never raised (see
-        # :func:`_hover_plate`)
-        _hover_plate(plate),
-        {
-            # Server-side clusters (count>1): the SAME per-kind icon as
-            # individuals, slightly bigger with member count (1.1× at 2
-            # → 1.8× at ≥ 12) and carrying the count top-right (membership
-            # comes from GET /v1/geoplaces/near on click) until the raw
-            # icons graduate at cmz+2 (+1 for the z10+ style flip).
-            "id": f"{source_id}-clusters",
-            "type": "symbol",
-            "source": source_id,
-            "source-layer": GEOPLACES_SOURCE,
-            "minzoom": "{{layer.min_zoom}}",
-            "filter": cluster_filter,
-            "layout": {
-                "icon-image": _poi_icon_ladder(),
-                "icon-size": scaled_clusters,
-                # NO allow-overlap: MapLibre declutters (one cluster per
-                # category and grid cell — several kinds share a cell in
-                # a city centre, always-drawing them would stack them);
-                # sort-key is ASCENDING (lower wins) so importance is
-                # NEGATED — the most-important cluster survives
-                # collisions.
-                "symbol-sort-key": _poi_sort_key(),
-                "icon-padding": 2,
-                # Optional collision exemption (null removes the
-                # property) — the accommodations overlay's exemption,
-                # bindable per group.
-                "icon-overlap": "{{layer.icon_overlap}}",
-                "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
-                **deepcopy(_CLUSTER_COUNT_LAYOUT),
-            },
-            "paint": {
-                "icon-color": ["coalesce", ["get", "color"], "#718096"],
-                # HALO LADDER, not a constant: halo width is ABSOLUTE
-                # pixels and does NOT scale with icon-size (#478) — a
-                # constant on the small low-zoom cluster icons rendered
-                # as a solid white plate behind the glyph.
-                "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
-                "icon-halo-blur": 0,
-                # white halo in every state (hover = plate + neutral ring)
-                "icon-halo-color": _HALO_DEFAULT_COLOR,
-                "icon-opacity": 0.85,
-                **deepcopy(_CLUSTER_COUNT_PAINT),
-            },
-        },
+        # :func:`_hover_plate`) — where a cluster or a gated raw icon
+        # draws (the raw branch carries the raw floor and filter tokens)
+        _overlay_hover_plate(plate, clusters=clusters, raw=raw),
+        clusters,
         # plate, twin, icon
         plate,
         _selected_icon_twin(
@@ -3225,11 +3275,12 @@ def poi_presence_template() -> dict[str, Any]:
                 **_poi_text_paint(_POI_TEXT_COLOR),
             },
         }
-        hover = _hover_plate(plate)
         # the hover plate rides its icons' tier (:func:`compose_basemap_style`
         # splits a block's layers by this key): a low-tier icon sits below
-        # the street labels, the plate must stay right below IT — the
-        # selection plate and twin are raised by the frontend anyway
+        # the street labels, the plate must stay right below IT — and it
+        # takes the icons' floor and gate (a tap target, :func:`_hover_plate`);
+        # the selection plate and twin are raised by the frontend anyway
+        hover = _hover_plate(plate, icons)
         hover["metadata"] = deepcopy(icons["metadata"])
         return [
             hover,
@@ -4307,7 +4358,7 @@ def transport_style(colors: dict[str, str] | None = None) -> dict[str, Any]:
             icon_layer=icon_layer,
             id_property=ONESTOP_ID_PROPERTY,
         )
-        return [_hover_plate(plate), plate, twin]
+        return [_hover_plate(plate, icon_layer), plate, twin]
 
     layers: list[dict[str, Any]] = []
     for layer in doc["layers"]:
@@ -4489,7 +4540,9 @@ def _presence_plate(
     not drawn"): a place picked below its band's floor or importance gate
     still shows its ring and — through the twin, which takes the plate's
     zoom range — its icon; both are opacity-gated on feature-state
-    ``selected``, so nothing draws for any other feature.
+    ``selected``, so nothing draws for any other feature. The HOVER
+    plate built from it is the exception — a tap target, it takes its
+    icon layer's floor and gate (:func:`_hover_plate`).
 
     The overlay plate's own contract (see the transport overlay's
     ``_selected_plate`` and the accommodations overlay twin): white
@@ -4803,7 +4856,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         twin = _selected_icon_twin(
             plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
         )
-        hover = _hover_plate(plate)
+        # a tap target like the icons: the band's floor and its banded,
+        # floored filter (NOT the plate's floor-less ``plate_filt``)
+        hover = _hover_plate(plate, icons)
         layers = [hover, plate, twin, icons]
         if placement is not None:
             icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
@@ -5021,7 +5076,7 @@ def accommodations_presence_style() -> dict[str, Any]:
         },
     }
     layers: list[dict[str, Any]] = [
-        _hover_plate(plate),
+        _hover_plate(plate, icons),
         plate,
         _selected_icon_twin(
             plate=plate, icon_layer=icons, id_property=SLUG_ID_PROPERTY

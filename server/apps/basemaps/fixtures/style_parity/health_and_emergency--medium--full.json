@@ -26,6 +26,24 @@
       "type": "circle",
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
+      "minzoom": 5,
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 10],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 65, 10, 65, 11, 55, 12, 45, 16, 0]
+            ]
+          ]
+        ]
+      ],
       "layout": {
         "visibility": "visible"
       },

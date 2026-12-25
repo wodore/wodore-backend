@@ -543,7 +543,13 @@ so bypassing the importance gate for a selected twin is a **frontend**
 change (mirror the filter minus the importance gate).
 **Hover** is a layer of its own — `*-hover` (`seed_lib._hover_plate`:
 white disc + neutral `#2d3748` 1.5 px ring, `feature-state hovered` and
-not `selected`, same radius/source/filter as the plate) placed BELOW the
+not `selected`, same radius/source as the plate, but the **`minzoom` and
+`filter` of the icon layer it lifts** — an overlay's hover joins its two
+icon layers, `any(clusters, raw from the raw floor through the gate)`).
+It is a tap target (the frontend claims every `*-hover` beside its icon;
+`queryRenderedFeatures` answers an opacity-0 circle at every zoom), so
+it must exist exactly where its icon does (owner 2026-12-25: a tap on
+empty map opened a z16 bus stop at z12.8). The plate is placed BELOW the
 icon layers and absent from the twin manifest, because the frontend
 raises every plate/twin to the top of the style, where a hover disc
 would cover the icon. The halo is white in every state. A presence
