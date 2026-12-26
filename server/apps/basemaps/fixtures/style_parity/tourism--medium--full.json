@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-tourism",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-tourism-selected",
         "twin": "wd-tourism-selected-icon",
         "icons": "wd-tourism",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

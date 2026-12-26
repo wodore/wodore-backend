@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-outdoor_services",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-outdoor_services-selected",
         "twin": "wd-outdoor_services-selected-icon",
         "icons": "wd-outdoor_services",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

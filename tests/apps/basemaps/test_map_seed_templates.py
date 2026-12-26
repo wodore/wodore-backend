@@ -407,13 +407,19 @@ class TestTemplateContracts:
                 "max_label_zoom": spec.max_label_zoom,
                 "raw_min_zoom": spec.raw_min_zoom,
                 "raw_filter": lib.poi_raw_filter(spec),
+                # … and the same without its zoom gate (the count filter:
+                # the gate was the raw filter's only zoom clause)
+                "raw_plate_filter": lib.ungated_filter(lib.poi_raw_filter(spec)),
                 "tile_extra_params": f"&importance_threshold={spec.graduation}",
             }
+            assert values["raw_plate_filter"] == ["==", ["get", "count"], 1]
             # the subset twin binds the regular pack id and no raw filter,
             # and keeps the old floor and the never-graduating tile URL
             subset = lib.poi_bindings(group, SUBSET)
             assert subset["icon_root"] == f"wd-{group}"
             assert "raw_filter" not in subset
+            # (no plate and no twin there — no derived filter either)
+            assert "raw_plate_filter" not in subset
             assert subset["raw_min_zoom"] == spec.subset_raw_min_zoom
             assert subset["tile_extra_params"] == lib.POI_TILE_EXTRA_PARAMS
             # copies — a caller cannot mutate the table
@@ -883,7 +889,8 @@ class TestPresenceTemplate:
         _hover, plate, _twin, icons, _mh, _minor_plate, _minor_twin, minor = block[
             "layers"
         ]
-        # the twins manifest rides the template and binds with the ids
+        # the twins manifest rides the template and binds with the ids —
+        # each entry publishes the ungated filter its twin admits
         assert block["metadata"] == {
             lib.SELECTED_TWINS_METADATA_KEY: [
                 {
@@ -891,12 +898,14 @@ class TestPresenceTemplate:
                     "twin": f"{prefix}selected-icon",
                     "icons": f"{prefix}icons",
                     "id": "slug",
+                    "filter": ["==", ["get", "count"], 1],
                 },
                 {
                     "plate": f"{prefix}minor-selected",
                     "twin": f"{prefix}minor-selected-icon",
                     "icons": f"{prefix}minor-icons",
                     "id": "slug",
+                    "filter": ["==", ["get", "count"], -1],
                 },
             ]
         }
@@ -905,9 +914,13 @@ class TestPresenceTemplate:
         )
         # icons from the row's min_zoom, names on the icon layer
         assert icons["minzoom"] == 15
-        # the plate carries no floor (a selected place keeps its disc)
+        # the plate carries no floor (a selected place keeps its disc) and
+        # its own band's filter without the gate (restaurants: the count)
         assert "minzoom" not in plate
-        assert plate["filter"] == ["<=", ["get", "count"], 1]
+        assert plate["filter"] == ["==", ["get", "count"], 1]
+        # a family without a minor band: the minor plate matches NOTHING
+        # (count is never -1) — never a selected main-band icon's cover
+        assert _minor_plate["filter"] == ["==", ["get", "count"], -1]
         assert icons["filter"] == lib.POI_PRESENCE_SPECS["restaurant"].primary.filter()
         assert "labels" not in json.dumps([x["id"] for x in block["layers"]])
         # collision-aware: the icon yields and claims, sorted by importance
@@ -1071,9 +1084,16 @@ class TestPresenceTemplate:
                     spec.minor.label_min_importance if spec.minor is not None else 0
                 ),
                 "primary_filter": spec.primary.filter(),
+                # the band's split without the gate — plate and twin
+                "primary_plate_filter": spec.primary.plate_filter(),
                 "primary_placement": spec.primary.placement,
                 "minor_filter": (
                     spec.minor.filter()
+                    if spec.minor is not None
+                    else ["==", ["get", "count"], -1]
+                ),
+                "minor_plate_filter": (
+                    spec.minor.plate_filter()
                     if spec.minor is not None
                     else ["==", ["get", "count"], -1]
                 ),

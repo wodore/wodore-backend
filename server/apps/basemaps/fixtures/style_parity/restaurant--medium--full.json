@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-restaurant",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-restaurant-selected",
         "twin": "wd-restaurant-selected-icon",
         "icons": "wd-restaurant",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

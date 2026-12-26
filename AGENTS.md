@@ -535,12 +535,22 @@ from the icon layer it mirrors (same `icon-image`/`icon-size` — the #617
 lesson — the icon's `icon-color` and halo ladder, a fixed white halo)
 and sitting right after its plate. Plates and twins carry **no zoom
 floor** (a place picked from the chooser below its band's floor or
-importance gate must still show ring + icon) and the presence plates use
-the ungated station/kind filter. The twin's own filter/opacity are
-overwritten by the frontend (`selection-twins.ts` mirrors
-`getFilter(icons)` — the gated one — and gates opacity on `selected`),
-so bypassing the importance gate for a selected twin is a **frontend**
-change (mirror the filter minus the importance gate).
+importance gate must still show ring + icon), and every plate's filter
+is its own icon layers' **without the zoom gate**
+(`seed_lib.ungated_filter`: the kind/mode split stays, the gate and the
+floors go; template-bound rows carry it as the `<band>_plate_filter` /
+`raw_plate_filter` binding, seed-bound beside the filter — keep the two
+in sync when editing one). A plate is opaque and raised ABOVE the icons:
+one that also matched the OTHER band's places blanked a selected icon
+there (advisor 2026-12-25 — the minor plates filtered on the count
+alone; a family without a minor band binds its minor plate a
+match-nothing filter). Each `wd:selected_twins` entry publishes that
+ungated filter as `filter`: the frontend prepares a twin from the icon
+layer's LIVE filter and stripped only `step` gates, so a transit twin
+kept its `zoom >= n` floors (a selected tram station lost its icon
+below z15 while its ring stayed) — take the published filter, or strip
+every clause containing `["zoom"]`. The twin's own filter/opacity are
+overwritten by the frontend (it gates opacity on `selected`).
 **Hover** is a layer of its own — `*-hover` (`seed_lib._hover_plate`:
 white disc + neutral `#2d3748` 1.5 px ring, `feature-state hovered` and
 not `selected`, same radius/source as the plate, but the **`minzoom` and
@@ -559,8 +569,9 @@ raises every plate/twin to the top of the style, where a hover disc
 would cover the icon. The halo is white in every state. A presence
 block's hover plate rides its icons' `wd:placement` tier. Overlay
 `wd:slot_layers` list it. Every document with twins lists them in
-`metadata["wd:selected_twins"]` (`{plate, twin, icons, id}` — the
-frontend's lookup table instead of guessing by suffix;
+`metadata["wd:selected_twins"]` (`{plate, twin, icons, id, filter}` — the
+frontend's lookup table instead of guessing by suffix; `filter` is the
+ungated twin filter;
 `compose_basemap_style` appends the presence blocks' entries to the
 basemaps). The manifest is derived from the twin layers (each records
 its icon layer and id property in a `//wd:selected-twin` editor comment

@@ -18,7 +18,11 @@ blocks and the composed basemaps alike:
 * every ``*-selected*`` plate has its ``<plate>-icon`` twin (an explicit
   allow-list names the ones that deliberately have none — empty);
 * the manifest lists every twin, in document order, and each entry's
-  ``plate`` / ``twin`` / ``icons`` layers exist;
+  ``plate`` / ``twin`` / ``icons`` layers exist; each entry's ``filter``
+  is the icon layer's filter without every zoom-dependent clause (what a
+  prepared twin admits — a selected place keeps its icon below its band's
+  floor or gate; the transit floors are ``zoom >= n`` clauses, which a
+  client stripping only ``step`` gates kept);
 * the twin mirrors its icon layer: same source and source-layer, same
   effective zoom range (as its plate too), the same ``icon-image`` and
   the same ``icon-size`` AT COUNT 1 (the #617 lesson — the amenity
@@ -311,12 +315,17 @@ def _check_contract(name: str, document: dict[str, Any]) -> None:
 
     for entry in manifest:
         where = (name, entry.get("twin"))
-        assert set(entry) == {"plate", "twin", "icons", "id"}, where
+        assert set(entry) == {"plate", "twin", "icons", "id", "filter"}, where
         assert entry["twin"] in by_id, where
         twin = by_id[entry["twin"]]
         assert entry["plate"] == entry["twin"].removesuffix(SUFFIX), where
         assert entry["plate"] in by_id and entry["icons"] in by_id, where
         plate, icon = by_id[entry["plate"]], by_id[entry["icons"]]
+        # the published twin filter: the icon layer's own without every
+        # zoom-dependent clause (what a prepared twin admits — a selected
+        # place keeps its icon below its band's floor or gate)
+        assert entry["filter"] == lib.ungated_filter(icon.get("filter")), where
+        assert not lib._has_zoom(entry["filter"]), where
         assert plate["type"] == "circle", where
         assert twin["type"] == "symbol" and icon["type"] == "symbol", where
         assert "icon-image" in icon["layout"], where
@@ -381,9 +390,19 @@ def _check_contract(name: str, document: dict[str, Any]) -> None:
         assert ids.index(twin["id"]) == ids.index(plate["id"]) + 1, where
 
 
-def _entry(twin_id: str) -> dict[str, str]:
+def _entry(twin_id: str, document: dict[str, Any]) -> dict[str, Any]:
+    """The manifest entry of ``twin_id`` as the document in hand must
+    carry it: the ids — and ``filter``, the ungated filter of the icon
+    layer it mirrors in THAT document (:func:`seed_lib.ungated_filter`)."""
     plate, icons, id_property = EXPECTED_TWINS[twin_id]
-    return {"plate": plate, "twin": twin_id, "icons": icons, "id": id_property}
+    by_id = {layer["id"]: layer for layer in document["layers"]}
+    return {
+        "plate": plate,
+        "twin": twin_id,
+        "icons": icons,
+        "id": id_property,
+        "filter": lib.ungated_filter(by_id[icons].get("filter")),
+    }
 
 
 # ── the sweep: every served document ───────────────────────────────────
@@ -470,14 +489,12 @@ def test_the_seed_defines_exactly_these_twins() -> None:
         ), key
         assert "{{layer." in template["metadata"][KEY][0]["twin"], key
     for subtree in AMENITY:
-        assert _bound(subtree)["metadata"][KEY] == [
-            {
-                "plate": f"wd-{subtree}-selected",
-                "twin": f"wd-{subtree}-selected-icon",
-                "icons": f"wd-{subtree}",
-                "id": "slug",
-            }
+        document = _bound(subtree)
+        assert document["metadata"][KEY] == [
+            _entry(f"wd-{subtree}-selected-icon", document)
         ], subtree
+        # … the raw layer's filter without its gate: the count filter
+        assert document["metadata"][KEY][0]["filter"] == ["==", ["get", "count"], 1]
     # the subset templates carry no twin and no manifest
     for key in ((lib.POI_OVERLAY_TEMPLATE, "subset"),):
         assert KEY not in lib.STYLE_TEMPLATES[key]["metadata"], key
@@ -510,7 +527,9 @@ def test_each_document_lists_its_own_twins() -> None:
     }
     assert set(documents) == set(expected)
     for name, document in documents.items():
-        assert document["metadata"][KEY] == [_entry(t) for t in expected[name]], name
+        assert document["metadata"][KEY] == [
+            _entry(t, document) for t in expected[name]
+        ], name
 
 
 def test_huts_twin_is_the_hut_icon_redrawn() -> None:
@@ -662,7 +681,7 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
             assert twin["filter"] == ["==", ["get", expected_id], ""], slug
         # a presence block carries the manifest and nothing else in its
         # metadata — placement is the keeper band (no slot)
-        assert block["metadata"] == {KEY: [_entry(t) for t in twin_ids]}, slug
+        assert block["metadata"] == {KEY: [_entry(t, block) for t in twin_ids]}, slug
         assert "slot" not in block, slug
     # the twin's icon is never a label layer (the names ride the icons)
     (
@@ -733,6 +752,9 @@ def test_slot_layers_list_each_twin_right_after_its_plate() -> None:
             "twin": "wd-{{layer.slug}}-selected-icon",
             "icons": "wd-{{layer.slug}}",
             "id": "slug",
+            # the published twin filter is a binding in a template (the
+            # icon layer's own filter still is one)
+            "filter": "{{layer.raw_plate_filter}}",
         }
     ]
     assert template["wd:slot_layers"][2:4] == [
@@ -780,7 +802,14 @@ def test_the_manifest_is_derived_from_the_twin_layers() -> None:
     twin = lib._selected_icon_twin(
         plate=plate, icon_layer=icon, id_property="onestop_id"
     )
-    assert twin[lib.TWIN_ANNOTATION_KEY] == {"icons": "x", "id": "onestop_id"}
+    # the annotation records the icon layer, the id property — and the
+    # ungated filter a prepared twin admits (everything, for an icon
+    # layer without a filter)
+    assert twin[lib.TWIN_ANNOTATION_KEY] == {
+        "icons": "x",
+        "id": "onestop_id",
+        "filter": True,
+    }
     assert lib.TWIN_ANNOTATION_KEY.startswith("//")
     assert lib.selected_twins_manifest([plate, twin, icon]) == [
         {
@@ -788,9 +817,29 @@ def test_the_manifest_is_derived_from_the_twin_layers() -> None:
             "twin": "x-selected-icon",
             "icons": "x",
             "id": "onestop_id",
+            "filter": True,
         }
     ]
-    assert lib.selected_twins_manifest([plate, icon]) == []
+    # an icon layer with a gate publishes the same filter without it
+    gated = {
+        **icon,
+        "filter": [
+            "all",
+            ["==", ["get", "count"], 1],
+            [">=", ["get", "importance"], ["step", ["zoom"], 60, 15, 0, 17]],
+        ],
+    }
+    twin = lib._selected_icon_twin(plate=plate, icon_layer=gated)
+    assert twin[lib.TWIN_ANNOTATION_KEY]["filter"] == ["==", ["get", "count"], 1]
+    assert lib.selected_twins_manifest([plate, twin, icon]) == [
+        {
+            "plate": "x-selected",
+            "twin": "x-selected-icon",
+            "icons": "x",
+            "id": "slug",
+            "filter": ["==", ["get", "count"], 1],
+        }
+    ]
     assert strip_style_comments(twin) == {
         key: value for key, value in twin.items() if not key.startswith("//")
     }
@@ -842,7 +891,7 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         doc = lib.compose_basemap_style(
             deepcopy(bare), [deepcopy(b) for b in blocks.values()], anchors=None
         )
-        assert doc["metadata"][KEY] == [_entry(t) for t in composed_twins], basemap
+        assert doc["metadata"][KEY] == [_entry(t, doc) for t in composed_twins], basemap
         # the basemap's own metadata survives untouched
         own = {k: v for k, v in doc["metadata"].items() if k != KEY}
         assert own == bare.get("metadata", {})
@@ -854,7 +903,7 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         "version": 8,
         "layers": [{"id": "bg", "type": "background"}],
         "metadata": {
-            KEY: [_entry("wd-huts-selected-icon")],
+            KEY: [_entry("wd-huts-selected-icon", lib.HUTS_STYLE)],
             "maptoolkit:legend": {"version": 1},
         },
     }
@@ -864,9 +913,14 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
     )
     assert out["metadata"] == {
         KEY: [
-            _entry("wd-huts-selected-icon"),
-            _entry("wd-basemap-restaurant-selected-icon"),
-            _entry("wd-basemap-restaurant-minor-selected-icon"),
+            _entry("wd-huts-selected-icon", lib.HUTS_STYLE),
+            _entry(
+                "wd-basemap-restaurant-selected-icon", blocks["restaurant-presence"]
+            ),
+            _entry(
+                "wd-basemap-restaurant-minor-selected-icon",
+                blocks["restaurant-presence"],
+            ),
         ],
         "maptoolkit:legend": {"version": 1},
     }
@@ -888,10 +942,10 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
     assert "metadata" not in out
     odd = {
         "layers": [{"id": "later"}],
-        "metadata": {KEY: [_entry("wd-huts-selected-icon"), 5]},
+        "metadata": {KEY: [_entry("wd-huts-selected-icon", lib.HUTS_STYLE), 5]},
     }
     out = lib.compose_basemap_style(deepcopy(plain), [odd])
-    assert out["metadata"] == {KEY: [_entry("wd-huts-selected-icon")]}
+    assert out["metadata"] == {KEY: [_entry("wd-huts-selected-icon", lib.HUTS_STYLE)]}
 
 
 def test_composed_basemap_twins_sit_with_their_blocks() -> None:
@@ -965,7 +1019,7 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
         response = client.get(f"/v1/map/styles/{slug}.json?profile=full")
         assert response.status_code == 200, slug
         document = response.json()
-        assert document["metadata"][KEY] == [_entry(t) for t in twins], slug
+        assert document["metadata"][KEY] == [_entry(t, document) for t in twins], slug
         assert document["metadata"]["wd:slug"] == slug  # serving metadata coexists
         assert "wd:version" in document["metadata"], slug
         assert not any(
@@ -1014,7 +1068,9 @@ def test_fixture_styles_carry_no_twins() -> None:
     gated = json.loads(
         (fixtures / "poi-overlay-gated-sample--medium--full.json").read_text()
     )
-    assert gated["metadata"][KEY] == [_entry("wd-health_and_emergency-selected-icon")]
+    assert gated["metadata"][KEY] == [
+        _entry("wd-health_and_emergency-selected-icon", gated)
+    ]
     _check_contract("gated-sample", gated)
     for path in fixtures.glob("wd-outdoor-base-*.json"):
         assert not _twins_of(json.loads(path.read_text())), path.name

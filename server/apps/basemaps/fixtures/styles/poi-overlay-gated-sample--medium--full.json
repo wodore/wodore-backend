@@ -400,6 +400,11 @@
       "type": "symbol"
     },
     {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "id": "wd-health_and_emergency-selected",
       "layout": {
         "visibility": "visible"
@@ -901,6 +906,7 @@
   "metadata": {
     "wd:selected_twins": [
       {
+        "filter": ["==", ["get", "count"], 1],
         "icons": "wd-health_and_emergency",
         "id": "slug",
         "plate": "wd-health_and_emergency-selected",

@@ -819,6 +819,295 @@ class TestHoverPlates:
             assert {f"{prefix}-clusters", prefix} <= set(filt["mapLayers"]), slug
 
 
+def _selection_plates(document: dict[str, Any]) -> list[dict[str, Any]]:
+    """The ``*-selected`` circle layers of a document (the twins end in
+    ``-icon``)."""
+    return [
+        layer
+        for layer in document["layers"]
+        if layer["type"] == "circle"
+        and "-selected" in layer["id"]
+        and not layer["id"].endswith("-icon")
+    ]
+
+
+class TestSelectionPlates:
+    """Advisor 2026-12-25 (the selection bugs): a selection plate is an
+    OPAQUE disc the frontend raises ABOVE the icons — above the other
+    band's twin included. The POI families' plates filtered on the count
+    alone, so a minor plate matched MAIN-band places too and blanked a
+    selected main-band icon (measured: centre pixels 100 % → 0 % for
+    restaurant, outdoor_services, health). A plate now carries its OWN
+    band's filter without the zoom gate (:func:`seed_lib.ungated_filter`):
+    the kind / mode split stays — never a place of another band — and the
+    gate goes: a selected place rings at any zoom. A family without a
+    minor band binds its minor plate a filter that matches nothing.
+
+    The twin publishes that ungated filter in the ``wd:selected_twins``
+    manifest: the frontend prepares a twin from the icon layer's LIVE
+    filter and stripped only ``step`` gates, so a transit twin kept its
+    ``zoom >= n`` mode floors and a selected tram station lost its icon
+    below z15 while its ring stayed.
+    """
+
+    @pytest.mark.parametrize("family", lib.POI_PRESENCE_FAMILIES)
+    def test_presence_plates_keep_to_their_band(self, family: str) -> None:
+        """Per family: the minor plate excludes the main band's kinds and
+        vice versa, evaluated on raw places of NO importance far below
+        every gate and floor (a plate rings them anyway — but only its own
+        band's); a family without a minor band has a minor plate that
+        matches nothing."""
+        spec = lib.POI_PRESENCE_SPECS[family]
+        layers = {layer["id"]: layer for layer in _bound(family)["layers"]}
+        prefix = f"wd-basemap-{family}-"
+        main, minor = layers[f"{prefix}selected"], layers[f"{prefix}minor-selected"]
+        main_icons, minor_icons = (
+            layers[f"{prefix}icons"],
+            layers[f"{prefix}minor-icons"],
+        )
+        raw = {"count": 1, "importance": 0}
+        main_kinds = spec.primary.kinds or ("any.kind",)
+        if spec.minor is None:
+            # no minor band: the minor plate matches NOTHING — not even a
+            # place of its own family (it matched every raw place and
+            # covered the selected main-band twin)
+            assert minor["filter"] == ["==", ["get", "count"], -1]
+            assert not _matches(minor["filter"], 15, **raw)
+        else:
+            for kind in spec.minor.kinds or ("some.other.kind",):
+                assert _matches(minor["filter"], 12, category_identifier=kind, **raw)
+                assert not _matches(main["filter"], 12, category_identifier=kind, **raw)
+        for kind in main_kinds:
+            assert _matches(main["filter"], 12, category_identifier=kind, **raw), kind
+            assert not _matches(minor["filter"], 12, category_identifier=kind, **raw), (
+                kind
+            )
+        # each plate is its icons' filter without the gate: no zoom
+        # clause, no floor — the icons keep theirs
+        for plate, icons in ((main, main_icons), (minor, minor_icons)):
+            assert plate["filter"] == lib.ungated_filter(icons["filter"])
+            assert not lib._has_zoom(plate["filter"])
+            assert "minzoom" not in plate
+
+    def test_transit_plates_keep_to_their_mode_set(self) -> None:
+        """``-stations-selected``, ``-stations-other-selected`` and
+        ``-stops-selected`` each match their own mode set only — at a zoom
+        where the icons' floors hide the station (a selected one rings
+        anyway)."""
+        layers = {
+            layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
+        }
+        home = {
+            "location_type": 1,
+            "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
+            "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
+        }
+        one_of = {
+            "stations": {**home, "route_types_basic": '"[2]"'},  # a rail station
+            "stations-other": {**home, "route_types_basic": '"[0]"'},  # tram
+            "stops": {"location_type": 0, "stop_name": "Brig, Weri"},
+        }
+        for band, feature in one_of.items():
+            for other in one_of:
+                plate = layers[f"wd-basemap-transit-{other}-selected"]
+                assert _matches(plate["filter"], 12, **feature) is (other == band), (
+                    band,
+                    other,
+                )
+            icons = layers[f"wd-basemap-transit-{band}"]
+            plate = layers[f"wd-basemap-transit-{band}-selected"]
+            assert plate["filter"] == lib.ungated_filter(icons["filter"])
+            assert not lib._has_zoom(plate["filter"])
+            assert "minzoom" not in plate
+            # the icons keep their floors — the stops band has none
+            assert lib._has_zoom(icons["filter"]) is (band != "stops")
+
+    @pytest.mark.parametrize("name", ("accommodations", *GROUPS))
+    def test_an_overlays_plate_covers_exactly_what_its_icon_layers_draw(
+        self, name: str
+    ) -> None:
+        """An overlay has ONE plate for its two icon layers: it matches a
+        cluster or a raw place (the raw branch without the gate — a place
+        below its floor and gate rings too) and nothing else."""
+        document = _hover_documents()[name]
+        by_id = {layer["id"]: layer for layer in document["layers"]}
+        prefix = "wd-accommodations" if name == "accommodations" else f"wd-{name}"
+        plate, clusters, raw_layer = (
+            by_id[f"{prefix}-selected"],
+            by_id[f"{prefix}-clusters"],
+            by_id[prefix],
+        )
+        assert plate["filter"] == [
+            "any",
+            clusters["filter"],
+            lib.ungated_filter(raw_layer["filter"]),
+        ]
+        assert _matches(plate["filter"], 5, count=2, importance=0)  # a cluster
+        assert _matches(plate["filter"], 5, count=1, importance=0)  # a gated place
+        assert not _matches(plate["filter"], 5, count=0)
+        assert not lib._has_zoom(plate["filter"])
+
+    def test_no_selection_filter_carries_a_zoom_clause(self) -> None:
+        """The sweep over every seed document: every ``-selected`` plate
+        filters exactly the icon layers it serves, without zoom (the
+        layers its hover twin lifts; the huts plate its one icon layer);
+        every ``-selected-icon`` twin matches nothing on its id at rest;
+        every published twin filter is its icon layer's, ungated."""
+        documents = {**_hover_documents(), "huts": lib.HUTS_STYLE}
+        checked = 0
+        for name, document in documents.items():
+            by_id = {layer["id"]: layer for layer in document["layers"]}
+            manifest = {
+                entry["plate"]: entry
+                for entry in document["metadata"].get(
+                    lib.SELECTED_TWINS_METADATA_KEY, []
+                )
+            }
+            for plate in _selection_plates(document):
+                checked += 1
+                where = (name, plate["id"])
+                hover_id = lib._hover_plate_id(plate["id"])
+                if hover_id in by_id:
+                    served = _icon_layers_of(hover_id, by_id)
+                else:
+                    # the huts overlay has no hover plate: its plate
+                    # serves its one icon layer
+                    assert name == "huts", where
+                    served = [by_id["wd-huts"]]
+                ungated = [lib.ungated_filter(layer.get("filter")) for layer in served]
+                expected = ungated[0] if len(ungated) == 1 else ["any", *ungated]
+                assert plate.get("filter", True) == expected, where
+                assert not lib._has_zoom(plate.get("filter")), where
+                twin = by_id[plate["id"] + "-icon"]
+                assert twin["filter"] == lib.matches_nothing(
+                    manifest[plate["id"]]["id"]
+                )
+                assert not lib._has_zoom(twin["filter"])
+                entry = manifest[plate["id"]]
+                assert entry["filter"] == lib.ungated_filter(
+                    by_id[entry["icons"]].get("filter")
+                ), where
+                assert not lib._has_zoom(entry["filter"]), where
+        # huts, accommodations, ten POI overlays, two transport bands,
+        # accommodations presence, three families × two bands, three
+        # transit bands
+        assert checked == 24
+
+    def test_the_transit_twins_publish_filters_without_their_floors(self) -> None:
+        """The advisor's case: a tram station's icons start at z15, so the
+        twin — prepared from the icon layer's filter minus ``step`` gates
+        — lost its icon below z15 and kept only its ring. The manifest
+        carries the ungated filter now: no zoom clause, the station in."""
+        document = lib.transport_presence_style()
+        layers = {layer["id"]: layer for layer in document["layers"]}
+        manifest = {
+            entry["twin"]: entry
+            for entry in document["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
+        }
+        home = {
+            "location_type": 1,
+            "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
+            "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
+        }
+        # (twin, the station's modes, a zoom BELOW the station's floor)
+        cases = (
+            (
+                "wd-basemap-transit-stations-other-selected-icon",
+                '"[0]"',
+                14,
+            ),  # tram: z15
+            ("wd-basemap-transit-stations-selected-icon", '"[2]"', 11),  # rail: z12
+        )
+        for twin_id, modes, below in cases:
+            entry = manifest[twin_id]
+            station = {**home, "route_types_basic": modes}
+            floored = layers[entry["icons"]]["filter"]
+            assert lib._has_zoom(floored)  # the icons keep their floors…
+            assert not _matches(floored, below, **station)  # …which hide it below
+            assert not lib._has_zoom(entry["filter"])
+            assert _matches(entry["filter"], below, **station)
+            assert entry["filter"] == layers[entry["plate"]]["filter"]
+        # the stops have no floor: published as is
+        stops = manifest["wd-basemap-transit-stops-selected-icon"]
+        assert stops["filter"] == layers["wd-basemap-transit-stops"]["filter"]
+
+    def test_ungated_filter_drops_every_zoom_dependent_clause(self) -> None:
+        """The generic helper: read as ``all`` / ``any``; every clause
+        in which ``["zoom"]`` appears is dropped as TRUE (true where the
+        layer draws everything); one clause left is unwrapped."""
+        count = ["==", ["get", "count"], 1]
+        kinds = ["match", ["get", "category_identifier"], ["a.b"], True, False]
+        gate = [
+            ">=",
+            ["get", "importance"],
+            ["step", ["zoom"], 60, 15, 60, 16, 48, 17, 0],
+        ]
+
+        def zoom_floor(zoom: int) -> list[Any]:
+            return [">=", ["zoom"], zoom]
+
+        a = ["==", ["get", "a"], 1]
+        b = ["==", ["get", "b"], 1]
+        c = ["==", ["get", "c"], 1]
+        # a step gate inside a comparison, a bare True: dropped; one
+        # clause left — unwrapped
+        assert lib.ungated_filter(["all", count, True, gate]) == count
+        assert lib.ungated_filter(["all", count, kinds, gate]) == [
+            "all",
+            count,
+            kinds,
+        ]
+        # floors inside alternatives: the alternative keeps its zoom-free
+        # clauses
+        assert lib.ungated_filter(
+            ["all", a, ["any", ["all", b, zoom_floor(12)], ["all", c, zoom_floor(13)]]]
+        ) == ["all", a, ["any", b, c]]
+        # …but a bare floor among the alternatives ("everything from z15")
+        # makes the clause TRUE where the layer draws everything — the
+        # transit floor clause, gone for good
+        assert (
+            lib.ungated_filter(
+                [
+                    "all",
+                    a,
+                    [
+                        "any",
+                        ["all", b, zoom_floor(12)],
+                        ["all", c, zoom_floor(13)],
+                        zoom_floor(15),
+                    ],
+                ]
+            )
+            == a
+        )
+        # only floors: TRUE where the layer draws everything — gone
+        assert lib.ungated_filter(["any", zoom_floor(12), zoom_floor(13)]) is True
+        assert lib.ungated_filter(["all", a, zoom_floor(12)]) == a
+        # a negated floor, a case on zoom: zoom-dependent as a whole
+        assert lib.ungated_filter(["!", zoom_floor(12)]) is True
+        assert lib.ungated_filter(["case", zoom_floor(12), a, b]) is True
+        # without zoom an equal copy (never the same object); no filter
+        # is everything
+        case = ["case", a, False, True]
+        copy = lib.ungated_filter(case)
+        assert copy == case and copy is not case
+        assert lib.ungated_filter(None) is True
+        # the real transit band: the stations and their modes stay, the
+        # floors go
+        stations = lib._transport_presence_station_filter(main=False)
+        ungated = lib.ungated_filter(stations)
+        assert not lib._has_zoom(ungated)
+        assert ungated[1:3] == stations[1:3]
+        assert ungated[-1] == [
+            "!",
+            [
+                "any",
+                *lib._route_type_conditions(2, subset=True),
+                *lib._route_type_conditions(1, subset=True),
+            ],
+        ]
+
+
 class TestLabels:
     def test_restaurants_are_never_named(self) -> None:
         """Owner 2026-12-24 (round 3): no presence names for restaurants
@@ -952,18 +1241,24 @@ class TestTransitBands:
                 "twin": "wd-basemap-transit-stations-other-selected-icon",
                 "icons": "wd-basemap-transit-stations-other",
                 "id": "onestop_id",
+                # the twin publishes the ungated filter — its plate's
+                "filter": layers["wd-basemap-transit-stations-other-selected"][
+                    "filter"
+                ],
             },
             {
                 "plate": "wd-basemap-transit-stations-selected",
                 "twin": "wd-basemap-transit-stations-selected-icon",
                 "icons": "wd-basemap-transit-stations",
                 "id": "onestop_id",
+                "filter": layers["wd-basemap-transit-stations-selected"]["filter"],
             },
             {
                 "plate": "wd-basemap-transit-stops-selected",
                 "twin": "wd-basemap-transit-stops-selected-icon",
                 "icons": "wd-basemap-transit-stops",
                 "id": "onestop_id",
+                "filter": layers["wd-basemap-transit-stops-selected"]["filter"],
             },
         ]
 
@@ -1397,7 +1692,11 @@ class TestRailAndMetroStations:
                 ["!=", ["get", "feed_onestop_id"], "f-u0-switzerland"],
             ],
         ]
-        # the selection plate shows the same stations
-        assert lib._transport_presence_not_a_foreign_twin() in (
-            lib._transport_presence_station_filter(main=True, floors=False)
-        )
+        # the selection plate shows the same stations: its filter is the
+        # band's without the zoom floors — the floors clause (a bare
+        # ``any`` of zoom bands) is the only one dropped
+        floored = lib._transport_presence_station_filter(main=True)
+        ungated = lib.ungated_filter(floored)
+        assert floored[3][0] == "any" and lib._has_zoom(floored[3])
+        assert ungated == ["all", *floored[1:3], floored[4]]
+        assert not lib._has_zoom(ungated)

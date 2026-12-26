@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-groceries",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-groceries-selected",
         "twin": "wd-groceries-selected-icon",
         "icons": "wd-groceries",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }
