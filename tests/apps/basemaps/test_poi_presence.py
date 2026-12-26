@@ -18,7 +18,7 @@ from typing import Any
 
 import pytest
 
-from tests.apps.basemaps.test_style_profiles import PRESENCE_STACK
+from tests.apps.basemaps.test_style_profiles import PRESENCE_LOW_STACK, PRESENCE_STACK
 
 from django.core.cache import cache
 from django.core.management import call_command
@@ -61,7 +61,7 @@ class TestPoiPresenceServing:
             row = MapLayer.objects.get(slug=f"{family}-presence")
             assert row.role == "presence"
             assert (row.spec, row.profile) == ("medium", "full")
-            assert row.min_zoom == lib.POI_PRESENCE_ICON_FLOOR == 12
+            assert row.min_zoom == lib.poi_presence_floor(family)
             assert row.slot is None  # the keeper-band placement, never a slot
             assert row.style is None and row.style_template == template
             assert row.style_bindings == lib.poi_presence_bindings(family)
@@ -103,7 +103,11 @@ class TestPoiPresenceServing:
                 for index, layer_id in enumerate(ids)
                 if layer_id.startswith(KEEPER_LABEL_PREFIXES)
             )
+            # the high tier at the keeper band; the low tier below the
+            # street labels, ahead of it (the full stack is pinned in
+            # test_style_profiles)
             assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+            assert set(PRESENCE_LOW_STACK) <= set(ids[: keeper - len(PRESENCE_STACK)])
             assert len(ids) == len(set(ids))
             sprites = {sprite["id"]: sprite["url"] for sprite in document["sprite"]}
             for family in FAMILIES:
@@ -123,14 +127,30 @@ class TestPoiPresenceServing:
                 assert (
                     sprites[f"wd-sdf-{family}"] == overlays[family]["sprite"][0]["url"]
                 )
-                block = [
-                    layer
+                block = {
+                    layer["id"]: layer
                     for layer in document["layers"]
                     if layer["id"].startswith(f"wd-basemap-{family}-")
-                ]
-                # plate, twin, icons from the row's floor; names from
-                # the binding
-                assert [layer["minzoom"] for layer in block] == [12, 12, 12, 15]
+                }
+                # plate, twin, icons from the row's floor (the primary
+                # band); the names ride the icon layer (text-size 0 below
+                # the label zoom), never a layer of their own
+                floor = lib.poi_presence_floor(family)
+                assert block[f"wd-basemap-{family}-icons"]["minzoom"] == floor
+                # the hover plate is a tap target: it exists exactly
+                # where its icons draw (owner 2026-12-25: "I can click
+                # stuff which is not visible")
+                hover = block[f"wd-basemap-{family}-hover"]
+                assert hover["minzoom"] == floor
+                assert hover["filter"] == block[f"wd-basemap-{family}-icons"]["filter"]
+                # the selection plate and its twin carry no floor (a
+                # picked place shows its ring + icon below it)
+                for layer_id in (
+                    f"wd-basemap-{family}-selected",
+                    f"wd-basemap-{family}-selected-icon",
+                ):
+                    assert "minzoom" not in block[layer_id], layer_id
+                assert f"wd-basemap-{family}-labels" not in block
 
     def test_template_edit_rotates_and_subset_stays_uncomposed(self) -> None:
         call_command("map_seed", verbosity=0)

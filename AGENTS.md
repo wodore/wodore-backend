@@ -532,11 +532,46 @@ the click names the place). Every plate the seed defines has one
 (huts, accommodations, the ten amenity overlays, both transport bands,
 the five presence blocks), built by `seed_lib._selected_icon_twin`
 from the icon layer it mirrors (same `icon-image`/`icon-size` — the #617
-lesson — the icon's `icon-color` and halo ladder, a fixed white halo,
-no hover recolor, the plate's zoom range) and sitting right after its
-plate. Every document with twins lists them in
-`metadata["wd:selected_twins"]` (`{plate, twin, icons, id}` — the
-frontend's lookup table instead of guessing by suffix;
+lesson — the icon's `icon-color` and halo ladder, a fixed white halo)
+and sitting right after its plate. Plates and twins carry **no zoom
+floor** (a place picked from the chooser below its band's floor or
+importance gate must still show ring + icon), and every plate's filter
+is its own icon layers' **without the zoom gate**
+(`seed_lib.ungated_filter`: the kind/mode split stays, the gate and the
+floors go; template-bound rows carry it as the `<band>_plate_filter` /
+`raw_plate_filter` binding, seed-bound beside the filter — keep the two
+in sync when editing one). A plate is opaque and raised ABOVE the icons:
+one that also matched the OTHER band's places blanked a selected icon
+there (advisor 2026-12-25 — the minor plates filtered on the count
+alone; a family without a minor band binds its minor plate a
+match-nothing filter). Each `wd:selected_twins` entry publishes that
+ungated filter as `filter`: the frontend prepares a twin from the icon
+layer's LIVE filter and stripped only `step` gates, so a transit twin
+kept its `zoom >= n` floors (a selected tram station lost its icon
+below z15 while its ring stayed) — take the published filter, or strip
+every clause containing `["zoom"]`. The twin's own filter/opacity are
+overwritten by the frontend (it gates opacity on `selected`).
+**Hover** is a layer of its own — `*-hover` (`seed_lib._hover_plate`:
+white disc + neutral `#2d3748` 1.5 px ring, `feature-state hovered` and
+not `selected`, same radius/source as the plate, but the **`minzoom` and
+`filter` of the icon layer it lifts** — an overlay's hover joins its two
+icon layers, `any(clusters, raw from the raw floor through the gate)`).
+It is a tap target (the frontend claims every `*-hover` beside its icon;
+`queryRenderedFeatures` answers an opacity-0 circle at every zoom), so
+it must exist exactly where its icon does (owner 2026-12-25: a tap on
+empty map opened a z16 bus stop at z12.8). The overlays' catalog type
+filter lists the hover id in `config.filters[].mapLayers` beside the icon
+layers: the frontend replaces every listed layer's filter, so an
+unlisted plate kept the authored one while its icons were type-filtered.
+The plate is placed BELOW the icon layers and absent from the twin
+manifest, because the frontend
+raises every plate/twin to the top of the style, where a hover disc
+would cover the icon. The halo is white in every state. A presence
+block's hover plate rides its icons' `wd:placement` tier. Overlay
+`wd:slot_layers` list it. Every document with twins lists them in
+`metadata["wd:selected_twins"]` (`{plate, twin, icons, id, filter}` — the
+frontend's lookup table instead of guessing by suffix; `filter` is the
+ungated twin filter;
 `compose_basemap_style` appends the presence blocks' entries to the
 basemaps). The manifest is derived from the twin layers (each records
 its icon layer and id property in a `//wd:selected-twin` editor comment
@@ -624,20 +659,78 @@ importance-gate shape under both CI validators.
   that inherit bound rows from the template snapshot serve the POI
   overlays without a document: run the materialize command with a current
   image or rebase. Deploy: `migrate` → `map_seed`, no `martin_sync`.
-- **Importance gating** ships as two data-only hooks, disabled:
-  `tile_extra_params` (tile-URL suffix; only the cluster parameters the
-  frontend forwards on cluster clicks — `importance_threshold`,
-  `cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`; gated
-  places stay clustered) and `raw_filter` (full profile; a zoom ×
-  importance `step` on the raw layer — enable only after the frontend
-  composes authored filters, today `setFilter` replaces them). **A′ is a
-  binding on three rows per family** — the full overlay, its subset twin
-  and the `<family>-presence` row (whose tile URL mirrors the overlay's);
-  on the overlay rows alone the presence stays ungated (design D6). A filter's
-  zoom is the floored view zoom (vector sources always reparse overzoomed
-  tiles), so stops above the source `maxzoom` are possible. New presence
-  families need two frontend edits (no-fade list `PRESENCE_FAMILIES` and
-  the selection claims) before or with the backend rows.
+- **Importance gating** is two data-only hooks: `tile_extra_params`
+  (tile-URL suffix; only the cluster parameters the frontend forwards on
+  cluster clicks — `importance_threshold`, `cluster_max_zoom`,
+  `cluster_radius_m`, `cluster_ref_zoom`; gated places stay clustered)
+  and `raw_filter` (full profile; a zoom × importance `step` on the raw
+  layer — the frontend must compose authored filters, `setFilter`
+  replaces them). Seeded **on** (`seed_lib.POI_BINDINGS`,
+  `POI_PRESENCE_SPECS`): the overlays' raw layer starts with the tile
+  function's transition zone (`raw_min_zoom = cluster_max_zoom + 1`,
+  `_raw_from_the_transition`) and the tiles carry the family's
+  graduation line as `importance_threshold` (`AmenityOverlaySpec.graduation`,
+  the gate's first value), so places at or above it are raw from there
+  and the rest stay in count > 1 clusters — the density grows
+  monotonically with zoom (a never-graduating 101 left z12–13 almost
+  empty: everything sat in 1-place 50 m cells that neither layer
+  draws). The `<family>-presence` rows mirror the overlay's tile URL and
+  carry the same ladder one zoom later (names later still); the subset
+  twins keep the old floors (`subset_raw_min_zoom`) and the 101 URL. A filter's zoom is the
+  floored view zoom (vector sources always reparse overzoomed tiles), so
+  stops above the source `maxzoom` are possible. New presence families
+  need two frontend edits (no-fade list `PRESENCE_FAMILIES` and the
+  selection claims) before or with the backend rows.
+- **Presence tiers and collision priority**: a presence block is one
+  symbol layer per band (icon + label, `text-optional`, every POI icon
+  `icon-allow-overlap: false`) — no separate label layers. MapLibre
+  places later layers first and the later layer wins a collision, so
+  `compose_basemap_style` composes `PRESENCE_SERVE_ORDER` (transit,
+  health, accommodations, outdoor, restaurant — highest priority first)
+  in reverse; callers pass blocks in serve order (`presence_serve_key`).
+  The high tier sits below the keeper-label band; blocks with
+  `wd:placement = street-labels` (bus stops, restaurants, practices,
+  bike docks) sit below the first street label and never above the high
+  tier. Within a layer the symbol sort key is
+  `-(importance × 10 + named)`. Transitland `route_types_basic` arrives
+  as `"[0,3]"` over MLT but `"[0, 3]"` over MVT: the mode conditions
+  match seven needle spellings. Icon sizes come from `ICON_SIZE_VARIANT`
+  (presence 10 → 11 → 12 px, transit bigger — rail/metro 15 → 17 px,
+  other station modes 14 → 16 px, bus stops 12 → 13 px — overlay raw
+  icons 20 → 24 → 26 px; sprite glyph = 46 px). Halo ladders are scaled
+  to those glyphs (`_PRESENCE_HALO_STOPS` 0.5 → 1 px, overlays 0.3 → 1.2):
+  the SDF halo is cut at `halo / icon-size` sprite px, so a halo tuned
+  for big glyphs merges into a white box on small ones. Presence
+  names (owner 2026-12-24/25): rail/metro from z14 for
+  route-rich stations only (interchanges and trailheads such as
+  Kandersteg: `length(route_onestop_ids) > 45`, ≥ 4 routes — the tile
+  has no terminus flag) and every rail/metro station from z16, tram/bus
+  stations and stops z17; tram, trolleybus and bus stations draw from
+  z15 (z14 only with the transport overlay),
+  hospitals/clinics z16 (other health facilities z17), accommodations
+  z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Round 4
+  (advisor, 2026-12-24): the rail/metro layer is collision-aware
+  (`icon-allow-overlap` OFF, padding 3) but rides the `top` placement
+  (`PLACEMENT_TOP`: the END of the composed layer list — placed before
+  every other symbol layer, drawn above overlays), so Bern HB still beats
+  the "Bern" label at z13 and overlay icons never sit on a station. Its
+  sort key ranks by mode, then route richness. Transitland lists foreign
+  operators' copies of Swiss stations (NS International / SNCF "Zürich
+  HB" 57 m from SBB's record): inside CH only the `f-u0-switzerland` feed
+  draws (`_transport_presence_not_a_foreign_twin`); the passthrough
+  cannot merge records, same-feed near-duplicates (comma spellings of
+  bus stops) are left to collision culling. Overlay gates fall 10
+  importance points per zoom from the graduation bar (floor 45) before
+  the family's own ladder (`_graduating_gate`): the tiles are practically
+  unclustered from `cluster_max_zoom + 2`, a flat bar there made z13
+  show fewer icons than z12. The overlay cluster layer carries the member
+  count (`text-field` on `wd-<group>-clusters`, full profile only; the
+  frontend's `-cluster-count` suffix convention is only read by the
+  Leaflet fallback). A string starting with `/` anywhere in a style is the
+  serve-time URL-resolution marker (it is prefixed with the tile host) —
+  never use `["/", …]` in an
+  expression (use `["*", x, 1/n]`). Changing a layout bumps
+  `STYLE_COMPOSITION_REVISION`.
 
 ### Hut → geoplace import (accommodation detail parity)
 

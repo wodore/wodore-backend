@@ -171,3 +171,35 @@ class ComputedGeoplacesVersionTests(TestCase):
         tiles: dict[str, Any] = versions["tiles"]
         assert "geoplaces" in tiles
         assert len(tiles["geoplaces"]) == 16
+
+    def test_version_rotates_when_a_place_leaves_the_tiles_without_a_save(
+        self,
+    ) -> None:
+        """The import deactivates stale places with ``QuerySet.update()``
+        (no ``modified`` bump, same row count): the tiles lose the place
+        and the API stops returning it, so the ``?v=`` must rotate —
+        otherwise CDN edges and the DB tile cache keep the old tiles (a
+        tile slug the API no longer knows)."""
+        from django.contrib.gis.geos import Point
+
+        from server.apps.geometries.models import GeoPlace
+
+        place = GeoPlace.objects.create(
+            name="Rotation Probe",
+            location=Point(7.44, 46.95, srid=4326),
+            country_code="CH",
+            importance=50,
+            is_active=True,
+            is_public=True,
+        )
+        before = asset_versions(force=True)["tiles"]["geoplaces"]
+        assert asset_versions(force=True)["tiles"]["geoplaces"] == before  # stable
+        GeoPlace.objects.filter(pk=place.pk).update(is_active=False)
+        after_deactivate = asset_versions(force=True)["tiles"]["geoplaces"]
+        assert after_deactivate != before
+        GeoPlace.objects.filter(pk=place.pk).update(is_active=True, is_public=False)
+        assert asset_versions(force=True)["tiles"]["geoplaces"] != before
+        GeoPlace.objects.filter(pk=place.pk).update(is_public=True)
+        # visible again: the version is a pure function of the data
+        again = asset_versions(force=True)["tiles"]["geoplaces"]
+        assert again == asset_versions(force=True)["tiles"]["geoplaces"]

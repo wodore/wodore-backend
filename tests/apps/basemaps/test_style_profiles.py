@@ -569,21 +569,25 @@ class TransportVectorContractTests(SimpleTestCase):
         ]
         # per-mode primitive sprite names in TRANSPORT_MODES priority
         # order, the root primitive as the fallback — literal names
-        # (concat is not subset-whitelisted). Flat case: four
-        # delimiter-position branches per mode (values repeat 4×)
+        # (concat is not subset-whitelisted). Flat case: seven
+        # delimiter-position needles per mode (values repeat 7×: the MVT
+        # and the MLT serialization of the property)
         expr = band["layout"]["icon-image"]
         assert expr[0] == "case"
         assert expr[2:-1:2] == [
-            TRANSPORT_PRIMITIVES[s] for s, _ in TRANSPORT_MODES for _ in range(4)
+            TRANSPORT_PRIMITIVES[s]
+            for s, _ in TRANSPORT_MODES
+            for _ in range(ROUTE_NEEDLES)
         ]
         assert expr[-1] == TRANSPORT_PRIMITIVE_FALLBACK
         # collision-active: NO allow-overlap (the loser hides instead of
         # stacking — owner 2026-11-17)
         assert "icon-allow-overlap" not in band["layout"]
-        # small: z11 0.16 → z13 0.28 (48px primitives → 7.7–13.4px)
+        # small: z11 0.14 → z13 0.22 (48px primitives → 6.7–10.6px;
+        # 0.16 → 0.28 before 2026-12-24 "icons smaller")
         size = band["layout"]["icon-size"]
-        assert size[3] == 11 and size[4] == 0.16
-        assert size[5] == 13 and size[6] == 0.28
+        assert size[3] == 11 and size[4] == 0.14
+        assert size[5] == 13 and size[6] == 0.22
 
     def test_icon_layer_contract(self) -> None:
         """Stations reveal their mono glyph a zoom early (z13); the
@@ -633,28 +637,32 @@ class TransportVectorContractTests(SimpleTestCase):
 
         icon_expr = TRANSPORT_STYLE_SUBSET["layers"][1]["layout"]["icon-image"]
         assert icon_expr[0] == "case"
-        # flat case: four delimiter-position branches per mode
+        # flat case: seven delimiter-position needles per mode
         conditions = icon_expr[1:-1:2]
         values = icon_expr[2:-1:2]
-        assert len(conditions) == len(values) == 4 * len(TRANSPORT_MODES)
+        assert len(conditions) == len(values) == ROUTE_NEEDLES * len(TRANSPORT_MODES)
         haystack = ["get", "route_types_basic"]
         for i, (slug, basic_type) in enumerate(TRANSPORT_MODES):
-            icon = values[4 * i]
+            icon = values[ROUTE_NEEDLES * i]
             assert icon == TRANSPORT_ICONS.get(slug, TRANSPORT_ICON_FALLBACK)
-            assert conditions[4 * i] == ["in", f"[{basic_type}]", haystack]
-            assert conditions[4 * i + 3] == ["in", f", {basic_type}]", haystack]
+            assert conditions[ROUTE_NEEDLES * i] == ["in", f"[{basic_type}]", haystack]
+            assert conditions[ROUTE_NEEDLES * i + ROUTE_NEEDLES - 1] == [
+                "in",
+                f",{basic_type}]",
+                haystack,
+            ]
         assert icon_expr[-1] == TRANSPORT_ICON_FALLBACK
         # the color chain keeps the full palette mapping — the tint now
         # lives on the icon bands (FULL doc: SDF icon-color paint)
         bands = {l["id"]: l for l in TRANSPORT_STYLE["layers"] if l["type"] == "symbol"}
         color_expr = bands["transport-stops-primitives"]["paint"]["icon-color"]
-        # FULL documents bind the normalized haystack in a let — the
-        # case chain lives at ["let", "rt", <normalize>, <case>]
-        assert color_expr[0] == "let"
-        assert color_expr[3][2:-1:2] == [
+        # one flat case chain, one ``any`` of the needles per mode (both
+        # profiles share the raw needles since 2026-12-24)
+        assert color_expr[0] == "case"
+        assert color_expr[2:-1:2] == [
             TRANSPORT_FALLBACK_COLORS[slug] for slug, _ in TRANSPORT_MODES
         ]
-        assert color_expr[3][-1] == TRANSPORT_FALLBACK_COLORS["other"]
+        assert color_expr[-1] == TRANSPORT_FALLBACK_COLORS["other"]
 
     def test_full_style_sdf_halo_and_selection_contract(self) -> None:
         """The FULL document carries the hut-style look (owner decision
@@ -672,20 +680,12 @@ class TransportVectorContractTests(SimpleTestCase):
         mode_colors = [TRANSPORT_FALLBACK_COLORS[s] for s, _ in TRANSPORT_MODES]
         for icon_id in ("transport-stops-icons", "transport-stops-icons-detail"):
             paint = layers[icon_id]["paint"]
-            assert paint["icon-color"][0] == "let"
-            assert paint["icon-color"][3][2:-1:2] == mode_colors
-            assert paint["icon-color"][3][-1] == TRANSPORT_FALLBACK_COLORS["other"]
-            # hover recolors ONLY the halo (mode color); rest stays white —
-            # and a SELECTED stop keeps the white halo while hovered
-            # (owner 2026-12-18: the selected gate is the first branch,
-            # hover the second; test_hover_halo_yields_to_selected)
-            halo = paint["icon-halo-color"]
-            assert halo[0] == "case"
-            assert halo[1] == ["boolean", ["feature-state", "selected"], False]
-            assert halo[2] == "#ffffff"
-            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
-            assert halo[4][3][2:-1:2] == mode_colors
-            assert halo[-1] == "#ffffff"
+            assert paint["icon-color"][0] == "case"
+            assert paint["icon-color"][2:-1:2] == mode_colors
+            assert paint["icon-color"][-1] == TRANSPORT_FALLBACK_COLORS["other"]
+            # the halo is white in every state — hover is the plate below
+            # the icon (owner 2026-12-24)
+            assert paint["icon-halo-color"] == "#ffffff"
             # crisp outline, zoom-scaled width ladder
             assert paint["icon-halo-blur"] == 0
             assert paint["icon-halo-width"][0] == "interpolate"
@@ -770,6 +770,8 @@ class TransportVectorContractTests(SimpleTestCase):
                     if ev(args[i], feature, env):
                         return ev(args[i + 1], feature, env)
                 return ev(args[-1], feature, env)
+            if op == "any":
+                return any(ev(arg, feature, env) for arg in args)
             if op == "in":
                 needle = ev(args[0], feature, env)
                 hay = ev(args[1], feature, env)
@@ -831,14 +833,22 @@ class TransportVectorContractTests(SimpleTestCase):
             "[7, 11]",
             "[12, 2]",
         ]
-        for raw in haystacks + [None]:
+        # both serializations of the property: the MVT form above and the
+        # MLT form Martin's conversion hands the client (no spaces)
+        mlt = [item.replace(", ", ",") for item in haystacks]
+        for raw in haystacks + mlt + [None]:
             feature: dict[str, object] = (
                 {} if raw is None else {"route_types_basic": raw}
             )
-            # old chain: first mode whose old_present() holds
+            # old chain: first mode whose old_present() holds (on the MVT form)
+            reference: dict[str, object] = (
+                {}
+                if raw is None
+                else {"route_types_basic": raw.replace(", ", ",").replace(",", ", ")}
+            )
             expected = "other"
             for slug, code in TRANSPORT_MODES:
-                if ev(old_present(code), feature, empty_env):
+                if ev(old_present(code), reference, empty_env):
                     expected = slug
                     break
             assert ev(full, feature, empty_env) == expected, (
@@ -878,77 +888,51 @@ class TransportVectorContractTests(SimpleTestCase):
         styled = transport_style({"rail": "#ff0000"})
         bands = {l["id"]: l for l in styled["layers"] if l["type"] == "symbol"}
         color_expr = bands["transport-stops-primitives"]["paint"]["icon-color"]
-        # FULL documents bind the normalized haystack in a let — the
-        # case chain with one branch per mode lives at index 3
-        assert color_expr[0] == "let"
-        assert color_expr[3][2] == "#ff0000"  # rail (first mode) overridden
-        assert color_expr[3][4] != "#ff0000"  # tram keeps the fallback
+        assert color_expr[0] == "case"
+        assert color_expr[2] == "#ff0000"  # rail (first mode) overridden
+        assert color_expr[4] != "#ff0000"  # tram keeps the fallback
 
-    def test_hover_halo_yields_to_selected(self) -> None:
-        """Owner 2026-12-18: "sometimes a selected icon changes line
-        width or color. This should never happen — only the ring."
-        Every hover-aware transport icon band puts the ``selected`` gate
-        FIRST in its hover-halo expression: a selected stop keeps the
-        white halo whatever ``hovered`` says — a stray hover state must
-        not recolor it, the plate + ring stay the only active signal.
-        Hover still recolors an UNSELECTED halo in the mode color — the
-        very chain ``icon-color`` paints, so a palette override reaches
-        both."""
+    def test_hover_is_a_neutral_plate_never_a_halo(self) -> None:
+        """Owner 2026-12-24: "don't use the same color for the halo as the
+        icon — this makes it 'fat'". Every transport icon band's halo is
+        white in every state; hover shows the white plate + the NEUTRAL
+        ring on a layer of its own below the icons (the selection plate
+        is raised above them), selected beats hovered (owner 2026-12-18),
+        and a palette override reaches ``icon-color`` only."""
         from server.apps.basemaps.seed_lib import transport_style
 
-        bands = [
-            layer
-            for layer in TRANSPORT_STYLE["layers"]
-            if "icon-halo-color" in layer.get("paint", {})
-        ]
-        # the five hover-aware bands and, in document order (each right
-        # after its plate), the two selection twins — which carry a halo
-        # (their icon's ladder, fixed white) but NO hover branch: a twin
-        # is the selected state and never recolors
-        assert [band["id"] for band in bands] == [
-            "transport-stops-primitives",
-            "transport-stops-icons-major",
-            "transport-stops-icons-stations",
-            "transport-stops-selected-icon",
-            "transport-stops-icons",
-            "transport-stops-selected-detail-icon",
-            "transport-stops-icons-detail",
-        ]
-        for twin in (band for band in bands if "-selected" in band["id"]):
-            assert twin["paint"]["icon-halo-color"] == "#ffffff", twin["id"]
-            assert "feature-state" not in json.dumps(twin), twin["id"]
-        bands = [band for band in bands if "-selected" not in band["id"]]
-        assert len(bands) == 5
-        for band in bands:
-            paint = band["paint"]
-            halo = paint["icon-halo-color"]
-            assert halo[:3] == [
-                "case",
-                ["boolean", ["feature-state", "selected"], False],
-                "#ffffff",
-            ], band["id"]
-            assert halo[3] == ["boolean", ["feature-state", "hovered"], False]
-            assert halo[4] == paint["icon-color"], band["id"]
-            assert halo[5:] == ["#ffffff"], band["id"]
-            evaluate = eval_paint(halo, {})
-            assert evaluate(selected=True, hovered=True) == "#ffffff", band["id"]
-            assert evaluate(selected=True, hovered=False) == "#ffffff", band["id"]
-            # the hover branch is the opaque mode chain — NOT white
-            assert evaluate(selected=False, hovered=True) == paint["icon-color"]
-            assert evaluate(selected=False, hovered=True) != "#ffffff"
-            assert evaluate(selected=False, hovered=False) == "#ffffff", band["id"]
-        # a live palette override rides the hover branch like icon-color
+        for document in (TRANSPORT_STYLE, transport_style({"rail": "#ff0000"})):
+            symbols = [
+                layer
+                for layer in document["layers"]
+                if layer["type"] == "symbol" and not layer["id"].endswith("-icon")
+            ]
+            assert len(symbols) == 5
+            for band in symbols:
+                assert band["paint"]["icon-halo-color"] == "#ffffff", band["id"]
+            ids = [layer["id"] for layer in document["layers"]]
+            for hover_id, icon_id in (
+                ("transport-stops-hover", "transport-stops-icons"),
+                ("transport-stops-hover-detail", "transport-stops-icons-detail"),
+            ):
+                hover = next(l for l in document["layers"] if l["id"] == hover_id)
+                assert ids.index(hover_id) < ids.index(icon_id)
+                paint = hover["paint"]
+                assert paint["circle-stroke-color"] == "#2d3748"
+                assert paint["circle-stroke-color"] != "#2673bf"  # not selected's
+                for key in ("circle-opacity", "circle-stroke-opacity"):
+                    opacity = eval_paint(paint[key], {})
+                    assert opacity(selected=False, hovered=True) == 1
+                    assert opacity(selected=True, hovered=True) == 0
+                    assert opacity(selected=False, hovered=False) == 0
         styled = transport_style({"rail": "#ff0000"})
         band = next(
             layer
             for layer in styled["layers"]
             if layer["id"] == "transport-stops-icons"
         )
-        hover_color = eval_paint(band["paint"]["icon-halo-color"], {})(
-            selected=False, hovered=True
-        )
-        assert hover_color[3][2] == "#ff0000"
-        assert hover_color == band["paint"]["icon-color"]
+        rail = {"route_types_basic": "[2]"}
+        assert eval_paint(band["paint"]["icon-color"], rail)() == "#ff0000"
 
     def test_style_passes_walker(self) -> None:
         """The subset twin is walker-clean — the whitelist admits
@@ -1243,18 +1227,19 @@ class TestSeedTagging:
         assert full.style is not None
         # the hut-style look: SDF pack, tinted icons, selected plates.
         # The FULL upgrade splices a selected-plate and its icon twin
-        # before each icon band; the label layers precede their bands
-        # (collision order).
+        # before each icon band, and merges the names into the icon bands
+        # (one symbol per stop: a name never outlives its icon, and a
+        # colliding name drops instead of the icon — 2026-12-24).
         assert full.style["sprite"][0]["url"].endswith("/sdf_sprite/transport")
         assert [layer["id"] for layer in full.style["layers"]] == [
             "transport-stops-primitives",
             "transport-stops-icons-major",
             "transport-stops-icons-stations",
-            "transport-stops-labels",
+            "transport-stops-hover",
             "transport-stops-selected",
             "transport-stops-selected-icon",
             "transport-stops-icons",
-            "transport-stops-labels-detail",
+            "transport-stops-hover-detail",
             "transport-stops-selected-detail",
             "transport-stops-selected-detail-icon",
             "transport-stops-icons-detail",
@@ -2180,7 +2165,9 @@ class TransportBasemapBlockTests(SimpleTestCase):
         from server.apps.basemaps.seed_lib import (
             TRANSPORT_BASEMAP_SPRITE_ID,
             TRANSPORT_STYLE,
+            _transport_presence_station_filter,
             transport_presence_style,
+            ungated_filter,
         )
 
         block = transport_presence_style()
@@ -2192,21 +2179,38 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the icon, which always draws and paints over it.
         ids = [layer["id"] for layer in block["layers"]]
         assert ids == [
+            "wd-basemap-transit-stations-other-hover",
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
+            "wd-basemap-transit-stops-hover",
+            "wd-basemap-transit-stops-selected",
+            "wd-basemap-transit-stops-selected-icon",
+            "wd-basemap-transit-stops",
         ]
-        plate, _twin, icon, label = block["layers"]
+        (
+            _other_hover,
+            _other_plate,
+            _other_twin,
+            _other,
+            _hover,
+            plate,
+            _twin,
+            icon,
+            *_stops,
+        ) = block["layers"]
         # SELECTION PLATE (owner 2026-11-27): a selected passive station
         # gets the same ring a selected overlay station gets. The overlay
         # plate's own contract and its exact paint — white circle,
         # FIXED-accent ring, BOTH opacities gated on feature-state
         # selected (an ungated stroke renders for EVERY feature: the
-        # 2026-11-07 ring storm) — and its radius ladder: same icon size
-        # (0.35 at z14), so the same ring. Same source and filter as the
-        # icon, so the feature-state the click pipeline writes to the
-        # clicked station reaches the plate.
+        # 2026-11-07 ring storm). Same source and filter as the icon, so
+        # the feature-state the click pipeline writes to the clicked
+        # station reaches the plate.
         overlay_plate = next(
             layer
             for layer in TRANSPORT_STYLE["layers"]
@@ -2214,52 +2218,51 @@ class TransportBasemapBlockTests(SimpleTestCase):
         )
         assert plate["type"] == "circle"
         assert plate["source"] == icon["source"] == "wd-basemap-transitland-stops"
-        assert plate["filter"] == icon["filter"]
-        assert plate["minzoom"] == icon["minzoom"]
+        # the plate takes the icon's stations/mode filter WITHOUT its zoom
+        # floors and carries no floor itself (a station picked below its
+        # floor shows ring + icon, owner 2026-12-24)
+        assert plate["filter"] == ungated_filter(
+            _transport_presence_station_filter(main=True)
+        )
+        assert "minzoom" not in plate
         for key in ("circle-opacity", "circle-stroke-opacity"):
             assert plate["paint"][key] == overlay_plate["paint"][key], key
             assert plate["paint"][key][2:] == [1, 0], f"{key} must be gated"
-        for key in (
-            "circle-color",
-            "circle-stroke-color",
-            "circle-stroke-width",
-            "circle-radius",
-        ):
+        for key in ("circle-color", "circle-stroke-color", "circle-stroke-width"):
             assert plate["paint"][key] == overlay_plate["paint"][key], key
-        # stations only, LATER than the overlay floor (z14 vs z11). The
-        # presence is the zoomed-in backdrop, not an early POI layer
-        # (owner 2026-11-26: station icons showed too early).
-        assert icon["minzoom"] == 14
-        assert icon["filter"] == ["==", ["get", "location_type"], 1]
-        # ICONS ALWAYS DRAW — AND CLAIM SPACE. Transitland types bus
-        # stops as stations too (46 within one z14 tile at Interlaken
-        # Ost) — collision-active icons were culled to 5 placed and the
-        # main station could lose to a bus stop (owner report).
-        # allow-overlap: icons never cull each other. NO ignore-
-        # placement (owner 2026-11-27: "icon is behind label of
-        # street"): the icon claims space, so the minor labels placed
-        # after it yield — like the interactive overlay's icons.
-        assert icon["layout"]["icon-allow-overlap"] is True
-        assert "icon-ignore-placement" not in icon["layout"]
-        # the NAME claims its space too (text placement defaults; this
-        # layer carries no icon, so an icon-* placement prop would be
-        # a no-op), still declutters other names, and rail/metro
-        # stations sort ahead of bus-stop "stations"; names one zoom
-        # LATER than the icons (owner 2026-11-26: labels too early)
-        assert label["minzoom"] == 15
-        assert "icon-ignore-placement" not in label["layout"]
-        assert label["layout"].get("text-ignore-placement", False) is False
-        # case layout: [op, cond, value, cond, value, fallback]
-        sort_key = label["layout"]["symbol-sort-key"]
+        # stations only, banded by mode from z12 (rail/metro) — LATER than
+        # the overlay floor in the busy bands (owner 2026-12-24: "main
+        # transport a bit earlier", the rest zoomed in)
+        assert icon["minzoom"] == 12
+        assert icon["filter"][:2] == ["all", ["==", ["get", "location_type"], 1]]
+        # COLLISION-AWARE since 2026-12-24 ("it should not collide"):
+        # the least important station yields, the name drops before the
+        # icon (``text-optional``), neither evicts the labels above it
+        layout = icon["layout"]
+        # …and the RAIL/METRO layer (this one) is collision-aware too (two
+        # records of one station never draw twice) but the FIRST-placed
+        # layer of the style (``top`` placement — advisor 2026-12-24: Bern
+        # HB lost its box to the "Bern" label at z13)
+        assert "icon-allow-overlap" not in layout
+        assert layout["icon-padding"] == 3
+        assert not layout.get("icon-ignore-placement", False)
+        assert icon["metadata"] == {"wd:placement": "top"}
+        other_layout = block["layers"][3]["layout"]
+        assert not other_layout.get("icon-allow-overlap", False)
+        assert layout["text-optional"] is True
+        assert "text-field" in layout  # icon + name in ONE symbol layer
+        # rail/metro sort ahead of tram, then everything else
+        sort_key = layout["symbol-sort-key"]
+        # (the mode rank minus a route-richness bonus below one rank)
+        assert sort_key[0] == "-"
+        sort_key = sort_key[1]
         assert sort_key[0] == "case"
-        assert len(sort_key) == 6
-        assert sort_key[1][0] == "any"  # rail OR metro → value 0 (first)
-        assert sort_key[2] == 0
-        assert sort_key[3][0] == "any"  # tram → value 1
-        assert sort_key[4] == 1
-        assert sort_key[5] == 2  # everything else (bus-stop "stations") last
-        # the icon layer itself carries no text (names live in `label`)
-        assert "text-field" not in icon["layout"]
+        conditions, ranks = sort_key[1:-1:2], sort_key[2:-1:2]
+        assert all(condition[0] == "any" for condition in conditions)
+        # one rank per mode, rail first (the tightest sort key wins the
+        # collision), everything else — bus "stations" — after the last
+        assert ranks == list(range(len(ranks)))
+        assert sort_key[-1] > ranks[-1]
         # the icon chain uses the BASEMAP sprite prefix, not the overlay's
         names = icon["layout"]["icon-image"][2:-1:2]
         assert names and all(
@@ -2321,21 +2324,26 @@ class TransportBasemapBlockTests(SimpleTestCase):
         )
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
-        # the five seeded families in serve (slug) order — the three POI
-        # rows are template-bound and bound here from the code-side template
+        # the five seeded families in serve order (the cross-family
+        # collision priority, highest first) — the three POI rows are
+        # template-bound and bound here from the code-side template
         assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
-            "accommodations-presence",
+            "transport-stops-presence",
             "health_and_emergency-presence",
+            "accommodations-presence",
             "outdoor_services-presence",
             "restaurant-presence",
-            "transport-stops-presence",
         ]
         poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
         assert [layer["id"] for layer in poi["layers"]] == [
+            "wd-basemap-restaurant-hover",
             "wd-basemap-restaurant-selected",
             "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-icons",
-            "wd-basemap-restaurant-labels",
+            "wd-basemap-restaurant-minor-hover",
+            "wd-basemap-restaurant-minor-selected",
+            "wd-basemap-restaurant-minor-selected-icon",
+            "wd-basemap-restaurant-minor-icons",
         ]
         fake: list[dict[str, Any]] = [
             {
@@ -2351,7 +2359,8 @@ class TransportBasemapBlockTests(SimpleTestCase):
             {"slug": "overlay", "role": "overlay", "style": {"layers": [{"id": "z"}]}},
             {"slug": "empty-presence", "role": "presence", "style": {"layers": []}},
         ]
-        # the name-less block is still a block; overlays and empty styles are not
+        # the name-less block is still a block; overlays and empty styles
+        # are not; slugs the serve order does not name sort last, by slug
         assert [slug for slug, _style in _presence_blocks(fake)] == [
             "a-presence",
             "b-presence",
@@ -2433,10 +2442,11 @@ class TransportBasemapBlockTests(SimpleTestCase):
                     name,
                     path,
                 )
-        # Five plates take the category colour: the accommodations
+        # Six plates take the category colour: the accommodations
         # overlay plate, the accommodations presence plate, and — since
         # the ten amenity overlays share ONE template — the POI overlay
-        # template's plate and the POI presence template's plate
+        # template's plate and the POI presence template's TWO plates
+        # (primary and minor band)
         # (STYLE_TEMPLATES is walked too: its values are documents). The
         # sixth condition — the huts overlay's plate — is corrected for
         # consistency only: its tile source has no ``color`` property
@@ -2444,7 +2454,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # writes ``color: null`` and that plate keeps the fixed fallback.
         # (Before the conversion the ten amenity plates counted one by
         # one: 13 in total.)
-        assert checked == 5, checked
+        assert checked == 6, checked
 
     def test_keeper_band_covers_the_liberty_basemap(self) -> None:
         """The fallback basemap (wd-outdoor-base-ofm-hill, Liberty-derived)
@@ -2499,12 +2509,23 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # inserted BEFORE the slot anchor — the freed native POI slot
         assert ids == [
             "background",
+            # the low tier of a basemap without any label layer: still
+            # below the high tier (it loses the collisions)
+            "wd-basemap-transit-stops-hover",
+            "wd-basemap-transit-stops",
+            "wd-basemap-transit-stations-other-hover",
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stops-selected",
+            "wd-basemap-transit-stops-selected-icon",
+            "road_path_oneway_symbol",
+            "later",
+            # the rail/metro stations: the END of the style (top tier)
+            "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
-            "road_path_oneway_symbol",
-            "later",
         ]
 
     def test_compose_falls_back_to_the_label_band(self) -> None:
@@ -2527,9 +2548,17 @@ class TransportBasemapBlockTests(SimpleTestCase):
         }
         out = compose_basemap_style(doc, [transport_presence_style()])
         ids = [layer["id"] for layer in out["layers"]]
-        # the whole block, plate first, starts at the label band
-        assert ids.index("wd-basemap-transit-stations-selected") == 1
-        assert ids.index("wd-basemap-transit-stations") == 3
+        # the whole block, hover plate first, starts at the label band
+        assert ids.index("wd-basemap-transit-stations-other-hover") == 1
+        assert ids.index("wd-basemap-transit-stations-other-selected") == 2
+        assert ids.index("wd-basemap-transit-stations-other") == 4
+        # the rail/metro stations ride the top tier: the end of the list
+        assert ids[-4:] == [
+            "wd-basemap-transit-stations-hover",
+            "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stations",
+        ]
 
     def test_compose_falls_back_below_the_keeper_band(self) -> None:
         """Presence rows carry no slot: the block lands directly BELOW
@@ -2579,15 +2608,25 @@ class TransportBasemapBlockTests(SimpleTestCase):
         out = compose_basemap_style(doc, [transport_presence_style()])
         assert [layer["id"] for layer in out["layers"]] == [
             "bg",
+            # the LOW tier (standalone stops) sits below the street labels
+            "wd-basemap-transit-stops-hover",
+            "wd-basemap-transit-stops",
             "road_minor_label",
             "water_area_label_rank_5",
-            "wd-basemap-transit-stations-selected",
-            "wd-basemap-transit-stations-selected-icon",
-            "wd-basemap-transit-stations",
-            "wd-basemap-transit-stations-label",
+            "wd-basemap-transit-stations-other-hover",
+            "wd-basemap-transit-stations-other-selected",
+            "wd-basemap-transit-stations-other-selected-icon",
+            "wd-basemap-transit-stations-other",
+            "wd-basemap-transit-stops-selected",
+            "wd-basemap-transit-stops-selected-icon",
             "place_peak_label_rank_3",
             "place_line_label_rank_3",
             "place_point_label_rank_1",
+            # the rail/metro stations: the END of the style (top tier)
+            "wd-basemap-transit-stations-hover",
+            "wd-basemap-transit-stations-selected",
+            "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stations",
         ]
         # the anchor helper: the FIRST keeper in style order
         assert keeper_label_index(original) == 3
@@ -2605,15 +2644,19 @@ class TransportBasemapBlockTests(SimpleTestCase):
             accommodations_presence_style,
         )
 
-        def icon_layouts(style: dict[str, Any]) -> list[dict[str, Any]]:
+        def icon_layouts(
+            style: dict[str, Any], *, twins: bool | None = None
+        ) -> list[dict[str, Any]]:
             return [
                 layer["layout"]
                 for layer in style["layers"]
-                if layer["type"] == "symbol" and "icon-image" in layer["layout"]
+                if layer["type"] == "symbol"
+                and "icon-image" in layer["layout"]
+                and (twins is None or layer["id"].endswith("-selected-icon") == twins)
             ]
 
         layers = accommodations_presence_style()["layers"]
-        plate, _twin, presence_icon = layers[0], layers[1], layers[2]
+        plate, _twin, presence_icon = layers[1], layers[2], layers[3]
         assert plate["id"] == "wd-basemap-accommodations-selected"
         # its selection plate: the accommodations overlay plate's contract
         # — category ring from feature-state color with the fixed
@@ -2630,24 +2673,30 @@ class TransportBasemapBlockTests(SimpleTestCase):
         assert plate["filter"] == presence_icon["filter"]
         for key in ("circle-opacity", "circle-stroke-opacity", "circle-stroke-color"):
             assert plate["paint"][key] == overlay_plate["paint"][key], key
-        # the ring is cut for the SMALLER presence icons (icon-size 0.22 →
-        # 0.38): ~28 px per unit of icon-size — the transport plate's
-        # ratio — instead of the overlay plate's (its stop values are
-        # scaled expressions for the overlay's large icons)
+        # the ring is cut for the SMALL presence glyph (10 → 12 px):
+        # half the glyph + 3 px, a ladder of its own instead of the
+        # overlay plate's (scaled expressions for the overlay's big icons)
         radius = plate["paint"]["circle-radius"]
         assert radius[:3] == ["interpolate", ["linear"], ["zoom"]]
-        assert radius[3:] == [10, 6.5, 13, 8.5, 16, 11, 20, 13]
-        assert [_interpolated(radius, zoom) for zoom in (10, 13, 16, 20)] == [
-            6.5,
+        assert radius[3:] == [12, 7.99, 16, 8.5, 17, 9.0]
+        assert [_interpolated(radius, zoom) for zoom in (12, 16, 17)] == [
+            7.99,
             8.5,
-            11,
-            13,
+            9.0,
         ]
-        assert presence_icon["layout"]["icon-allow-overlap"] is True
-        assert presence_icon["layout"]["icon-ignore-placement"] is True
+        # since 2026-12-24 the presence is collision-aware ("it should not
+        # collide"); only the OVERLAY's icons keep the 2026-11-23 exemption
+        assert not presence_icon["layout"].get("icon-allow-overlap", False)
+        assert not presence_icon["layout"].get("icon-ignore-placement", False)
+        # the overlay's raw icons are collision-active too; only the
+        # selected-icon twin is exempt (it is the one place that must show)
+        assert all(
+            not layout.get("icon-ignore-placement", False)
+            for layout in icon_layouts(ACCOMMODATIONS_STYLE, twins=False)
+        )
         assert all(
             layout["icon-ignore-placement"] is True
-            for layout in icon_layouts(ACCOMMODATIONS_STYLE)
+            for layout in icon_layouts(ACCOMMODATIONS_STYLE, twins=True)
         )
         # the transport overlay's icon bands up to z16 are collision-
         # active AND claim space (only the z17 detail band is exempt)
@@ -2683,20 +2732,73 @@ class TransportBasemapBlockTests(SimpleTestCase):
 #: The three POI families (restaurant, health_and_emergency,
 #: outdoor_services — openspec map-style-templates PR C) are template-bound
 #: rows composed like the hand-authored two.
+#: Needles per mode in a flat route-type ``case`` chain
+#: (``seed_lib._route_type_conditions``).
+ROUTE_NEEDLES: int = 7
+
+#: See the stacks below.
 PRESENCE_STACK: list[str] = [
+    # HIGH tier, directly below the keeper band, lowest priority first (a
+    # LATER layer is placed first and wins a collision): restaurant <
+    # outdoor services < accommodations < health facilities < transit
+    # stations — ``seed_lib.PRESENCE_SERVE_ORDER`` reversed. Only the
+    # primary bands' icon layers are here; the minor bands' icons sit in
+    # the low tier below (their plates and icon twins stay with the block).
+    "wd-basemap-restaurant-selected",
+    "wd-basemap-restaurant-selected-icon",
+    "wd-basemap-restaurant-minor-selected",
+    "wd-basemap-restaurant-minor-selected-icon",
+    "wd-basemap-outdoor_services-hover",
+    "wd-basemap-outdoor_services-selected",
+    "wd-basemap-outdoor_services-selected-icon",
+    "wd-basemap-outdoor_services-icons",
+    "wd-basemap-outdoor_services-minor-selected",
+    "wd-basemap-outdoor_services-minor-selected-icon",
+    "wd-basemap-accommodations-hover",
     "wd-basemap-accommodations-selected",
     "wd-basemap-accommodations-selected-icon",
     "wd-basemap-accommodations-icons",
-    "wd-basemap-accommodations-labels",
-    *[
-        f"wd-basemap-{family}-{suffix}"
-        for family in ("health_and_emergency", "outdoor_services", "restaurant")
-        for suffix in ("selected", "selected-icon", "icons", "labels")
-    ],
+    "wd-basemap-health_and_emergency-hover",
+    "wd-basemap-health_and_emergency-selected",
+    "wd-basemap-health_and_emergency-selected-icon",
+    "wd-basemap-health_and_emergency-icons",
+    "wd-basemap-health_and_emergency-minor-selected",
+    "wd-basemap-health_and_emergency-minor-selected-icon",
+    # the other modes' stations last of the high tier (the rail/metro
+    # stations ride the TOP tier, the end of the whole style)
+    "wd-basemap-transit-stations-other-hover",
+    "wd-basemap-transit-stations-other-selected",
+    "wd-basemap-transit-stations-other-selected-icon",
+    "wd-basemap-transit-stations-other",
+    "wd-basemap-transit-stops-selected",
+    "wd-basemap-transit-stops-selected-icon",
+]
+
+#: The TOP tier: the END of the composed style, placed before every other
+#: symbol layer (the rail/metro stations: collision-aware, yet they win
+#: against every label and draw above the overlays).
+PRESENCE_TOP_STACK: list[str] = [
+    "wd-basemap-transit-stations-hover",
     "wd-basemap-transit-stations-selected",
     "wd-basemap-transit-stations-selected-icon",
     "wd-basemap-transit-stations",
-    "wd-basemap-transit-stations-label",
+]
+
+#: The LOW tier: the icon+name layers that compose BELOW the street
+#: labels (bus stops, restaurants, practices, bike docks), lowest
+#: priority first, in one run.
+PRESENCE_LOW_STACK: list[str] = [
+    # each hover plate rides its icons' tier, right below them
+    "wd-basemap-restaurant-hover",
+    "wd-basemap-restaurant-icons",
+    "wd-basemap-restaurant-minor-hover",
+    "wd-basemap-restaurant-minor-icons",
+    "wd-basemap-outdoor_services-minor-hover",
+    "wd-basemap-outdoor_services-minor-icons",
+    "wd-basemap-health_and_emergency-minor-hover",
+    "wd-basemap-health_and_emergency-minor-icons",
+    "wd-basemap-transit-stops-hover",
+    "wd-basemap-transit-stops",
 ]
 
 
@@ -2725,18 +2827,26 @@ class TestTransportBasemapServing:
         keeper = next(
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
-        # every block lands at the band in slug order — accommodations,
-        # the three template-bound POI families, transport — no longer
-        # interleaved by the old first-text-layer fallback. Each block:
-        # selection plate, icon twin, icon(s), name (the plate sits
-        # below its icon).
+        # the HIGH tier lands at the band in reverse priority order (the
+        # last layer is placed first and wins) ...
         assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
-        # a street name is BELOW the block: it yields to a station icon
+        # ... the LOW tier below the street labels: every street name is
+        # placed first and wins, the stops and shops fill the gaps
+        low = ids.index(PRESENCE_LOW_STACK[0])
+        assert ids[low : low + len(PRESENCE_LOW_STACK)] == PRESENCE_LOW_STACK
+        for street in ("road_minor_label", "road_major_label"):
+            assert low + len(PRESENCE_LOW_STACK) <= ids.index(street)
         assert ids.index("road_minor_label") < keeper - len(PRESENCE_STACK)
-        icon = layers[keeper - 2]
+        # the rail/metro stations are the LAST layers of the style: placed
+        # before every other symbol layer (Bern HB wins against the city
+        # label at z13) — collision-aware, so two records of one station
+        # never draw twice
+        assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
+        icon = layers[-1]
         assert icon["id"] == "wd-basemap-transit-stations"
-        assert icon["layout"]["icon-allow-overlap"] is True
-        assert "icon-ignore-placement" not in icon["layout"]
+        assert "icon-allow-overlap" not in icon["layout"]
+        assert not icon["layout"].get("icon-ignore-placement", False)
+        assert icon["layout"]["icon-padding"] == 3
 
     def test_presence_rows_are_seeded_without_a_slot(self) -> None:
         """A presence block always takes the keeper-band placement. The
@@ -2750,8 +2860,8 @@ class TestTransportBasemapServing:
         call_command("map_seed", verbosity=0)
         for slug in ("transport-stops-presence", "accommodations-presence"):
             assert MapLayer.objects.get(slug=slug).slot is None, slug
-        # the row metadata follows the real floors (icons z14)
-        assert MapLayer.objects.get(slug="transport-stops-presence").min_zoom == 14
+        # the row metadata follows the real floors (rail/metro icons z12)
+        assert MapLayer.objects.get(slug="transport-stops-presence").min_zoom == 12
 
     def test_presence_ignores_a_slot_and_a_nameless_style(self) -> None:
         """Robustness: a slot — on the row, or pasted into the stored
@@ -3008,7 +3118,6 @@ class TestTransportBasemapServing:
         assert response.status_code == 200
         layers = [layer["id"] for layer in response.json()["layers"]]
         assert "wd-basemap-transit-stations" in layers
-        assert "wd-basemap-transit-stations-label" in layers
         # the native transit POIs are gone — ours replace them
         assert "poi_transit" not in layers
         # the injected sprite rides along

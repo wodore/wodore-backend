@@ -122,12 +122,12 @@ def _document(
 
 def _presence_blocks(layers: list[dict[str, Any]]) -> list[tuple[str, dict[str, Any]]]:
     """The presence entries of the seed's LAYERS table as ``(slug,
-    document)`` pairs — in the SERVE path's order (api.basemap_composition
-    orders the linked rows by slug) and keyed by slug: a style document's
-    ``name`` is optional in the style spec, so a block without one must
-    not drop out of the validated document, and the families must stack
-    exactly as production stacks them. Template-bound blocks are bound
-    from the code-side template; a block without layers is not a block."""
+    document)`` pairs in ``seed_lib.PRESENCE_SERVE_ORDER`` (the serve
+    path's cross-family priority), so the families stack exactly as
+    production stacks them. Keyed by slug: a style document's ``name``
+    is optional in the style spec, so a block without one must not drop
+    out of the validated document. Template-bound blocks are bound from
+    the code-side template; a block without layers is not a block."""
     blocks: list[tuple[str, dict[str, Any]]] = []
     for entry in layers:
         if entry.get("role") != MapLayer.Role.presence:
@@ -135,7 +135,7 @@ def _presence_blocks(layers: list[dict[str, Any]]) -> list[tuple[str, dict[str, 
         document = _document(entry, entry, entry.get("profile", MapLayer.Profile.full))
         if isinstance(document, dict) and document.get("layers"):
             blocks.append((entry["slug"], document))
-    return sorted(blocks)
+    return sorted(blocks, key=lambda block: lib.presence_serve_key(block[0]))
 
 
 class Command(BaseCommand):

@@ -2,6 +2,188 @@
   "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
   "layers": [
     {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 10],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [
+              ">=",
+              ["get", "importance"],
+              ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]
+            ]
+          ]
+        ]
+      ],
+      "id": "wd-health_and_emergency-hover",
+      "layout": {
+        "visibility": "visible"
+      },
+      "minzoom": 5,
+      "paint": {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            7.0,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          9,
+          [
+            "*",
+            8.5,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          11,
+          [
+            "*",
+            9.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          13,
+          [
+            "*",
+            11.51,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          14,
+          [
+            "*",
+            13.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          15,
+          [
+            "*",
+            15.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          17,
+          [
+            "*",
+            15.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          20,
+          [
+            "*",
+            17.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ]
+        ],
+        "circle-stroke-color": "#2d3748",
+        "circle-stroke-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-stroke-width": 1.5
+      },
+      "source": "wd-health_and_emergency",
+      "source-layer": "geoplaces",
+      "type": "circle"
+    },
+    {
       "filter": [">", ["get", "count"], 1],
       "id": "wd-health_and_emergency-clusters",
       "layout": {
@@ -20,6 +202,7 @@
             "wd-sdf-health_and_emergency:mono/amenity.health_and_emergency"
           ]
         ],
+        "icon-padding": 2,
         "icon-size": [
           "interpolate",
           ["linear"],
@@ -27,7 +210,7 @@
           7,
           [
             "*",
-            0.12,
+            0.174,
             1,
             [
               "interpolate",
@@ -44,7 +227,7 @@
           9,
           [
             "*",
-            0.22,
+            0.239,
             1,
             [
               "interpolate",
@@ -61,7 +244,7 @@
           11,
           [
             "*",
-            0.32,
+            0.304,
             1,
             [
               "interpolate",
@@ -78,7 +261,7 @@
           13,
           [
             "*",
-            0.4,
+            0.37,
             1,
             [
               "interpolate",
@@ -92,10 +275,44 @@
               1.8
             ]
           ],
-          16,
+          14,
           [
             "*",
-            0.48,
+            0.435,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          15,
+          [
+            "*",
+            0.522,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          17,
+          [
+            "*",
+            0.565,
             1,
             [
               "interpolate",
@@ -112,7 +329,7 @@
           20,
           [
             "*",
-            0.56,
+            0.609,
             1,
             [
               "interpolate",
@@ -127,44 +344,67 @@
             ]
           ]
         ],
-        "symbol-sort-key": ["-", 0, ["get", "importance"]]
+        "symbol-sort-key": [
+          "-",
+          0,
+          [
+            "+",
+            ["*", 10, ["get", "importance"]],
+            [
+              "case",
+              [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+              5,
+              0
+            ]
+          ]
+        ],
+        "text-allow-overlap": true,
+        "text-anchor": "bottom-left",
+        "text-field": ["to-string", ["get", "count"]],
+        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+        "text-ignore-placement": true,
+        "text-offset": [0.55, -0.35],
+        "text-size": 11
       },
       "minzoom": 5,
       "paint": {
         "icon-color": ["coalesce", ["get", "color"], "#718096"],
         "icon-halo-blur": 0,
-        "icon-halo-color": [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#ffffff",
-          ["boolean", ["feature-state", "hovered"], false],
-          ["coalesce", ["get", "color"], "#718096"],
-          "#ffffff"
-        ],
+        "icon-halo-color": "#ffffff",
         "icon-halo-width": [
           "interpolate",
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
+          1.2
         ],
-        "icon-opacity": 0.85
+        "icon-opacity": 0.85,
+        "text-color": "#1a202c",
+        "text-halo-color": "#ffffff",
+        "text-halo-width": 1.5
       },
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
       "type": "symbol"
     },
     {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "id": "wd-health_and_emergency-selected",
       "layout": {
         "visibility": "visible"
@@ -185,7 +425,7 @@
           7,
           [
             "*",
-            5.4,
+            7.0,
             [
               "interpolate",
               ["linear"],
@@ -201,7 +441,7 @@
           9,
           [
             "*",
-            10,
+            8.5,
             [
               "interpolate",
               ["linear"],
@@ -217,7 +457,7 @@
           11,
           [
             "*",
-            16,
+            9.99,
             [
               "interpolate",
               ["linear"],
@@ -233,7 +473,7 @@
           13,
           [
             "*",
-            21,
+            11.51,
             [
               "interpolate",
               ["linear"],
@@ -246,10 +486,42 @@
               1.8
             ]
           ],
-          16,
+          14,
           [
             "*",
-            27,
+            13.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          15,
+          [
+            "*",
+            15.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          17,
+          [
+            "*",
+            15.99,
             [
               "interpolate",
               ["linear"],
@@ -265,7 +537,7 @@
           20,
           [
             "*",
-            33,
+            17.01,
             [
               "interpolate",
               ["linear"],
@@ -333,7 +605,7 @@
           7,
           [
             "*",
-            0.12,
+            0.174,
             1,
             [
               "interpolate",
@@ -350,7 +622,7 @@
           9,
           [
             "*",
-            0.22,
+            0.239,
             1,
             [
               "interpolate",
@@ -367,7 +639,7 @@
           11,
           [
             "*",
-            0.32,
+            0.304,
             1,
             [
               "interpolate",
@@ -384,7 +656,7 @@
           13,
           [
             "*",
-            0.4,
+            0.37,
             1,
             [
               "interpolate",
@@ -398,10 +670,44 @@
               1.8
             ]
           ],
-          16,
+          14,
           [
             "*",
-            0.48,
+            0.435,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          15,
+          [
+            "*",
+            0.522,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              12,
+              1.8
+            ]
+          ],
+          17,
+          [
+            "*",
+            0.565,
             1,
             [
               "interpolate",
@@ -418,7 +724,7 @@
           20,
           [
             "*",
-            0.56,
+            0.609,
             1,
             [
               "interpolate",
@@ -443,18 +749,21 @@
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
-        ]
+          1.2
+        ],
+        "icon-opacity": ["case", ["==", ["get", "slug"], ""], 0, 1]
       },
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
@@ -487,31 +796,52 @@
             "wd-sdf-health_and_emergency:mono/amenity.health_and_emergency"
           ]
         ],
+        "icon-padding": ["interpolate", ["linear"], ["zoom"], 12, 4, 17, 2],
         "icon-size": [
           "interpolate",
           ["linear"],
           ["zoom"],
           7,
-          ["*", 0.12, 1],
+          ["*", 0.174, 1],
           9,
-          ["*", 0.22, 1],
+          ["*", 0.239, 1],
           11,
-          ["*", 0.32, 1],
+          ["*", 0.304, 1],
           13,
-          ["*", 0.4, 1],
-          16,
-          ["*", 0.48, 1],
+          ["*", 0.37, 1],
+          14,
+          ["*", 0.435, 1],
+          15,
+          ["*", 0.522, 1],
+          17,
+          ["*", 0.565, 1],
           20,
-          ["*", 0.56, 1]
+          ["*", 0.609, 1]
         ],
-        "symbol-sort-key": ["-", 0, ["get", "importance"]],
+        "symbol-sort-key": [
+          "-",
+          0,
+          [
+            "+",
+            ["*", 10, ["get", "importance"]],
+            [
+              "case",
+              [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+              5,
+              0
+            ]
+          ]
+        ],
         "text-allow-overlap": false,
         "text-anchor": "bottom",
         "text-field": ["get", "name"],
         "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+        "text-justify": "auto",
+        "text-line-height": 1.1,
+        "text-max-width": 8,
         "text-optional": true,
-        "text-overlap": "never",
-        "text-radial-offset": 0.6,
+        "text-padding": 2,
+        "text-radial-offset": 0.8,
         "text-size": [
           "interpolate",
           ["linear"],
@@ -519,41 +849,36 @@
           11,
           10,
           14,
-          12.5,
+          11.5,
           17,
-          14
+          13
         ],
         "text-variable-anchor": ["bottom", "top", "right", "left"],
         "visibility": "visible"
       },
-      "minzoom": 5,
+      "minzoom": 10,
       "paint": {
         "icon-color": ["coalesce", ["get", "color"], "#718096"],
         "icon-halo-blur": 0,
-        "icon-halo-color": [
-          "case",
-          ["boolean", ["feature-state", "selected"], false],
-          "#ffffff",
-          ["boolean", ["feature-state", "hovered"], false],
-          ["coalesce", ["get", "color"], "#718096"],
-          "#ffffff"
-        ],
+        "icon-halo-color": "#ffffff",
         "icon-halo-width": [
           "interpolate",
           ["linear"],
           ["zoom"],
           7,
-          0.35,
+          0.3,
           9,
-          0.5,
+          0.4,
           11,
-          0.7,
+          0.5,
           13,
-          0.9,
+          0.7,
+          14,
+          0.8,
           16,
-          1.2,
+          1.0,
           20,
-          1.5
+          1.2
         ],
         "icon-opacity": [
           "interpolate",
@@ -571,16 +896,7 @@
         "text-color": "#224E3B",
         "text-halo-color": "rgba(242, 247, 244, 0.9)",
         "text-halo-width": 1.2,
-        "text-opacity": ["step", ["zoom"], 0, 11, 1],
-        "text-translate": [
-          "interpolate",
-          ["linear"],
-          ["zoom"],
-          7,
-          ["literal", [0, -5]],
-          20,
-          ["literal", [0, -24]]
-        ]
+        "text-opacity": ["step", ["zoom"], 0, 11, 1]
       },
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
@@ -590,6 +906,7 @@
   "metadata": {
     "wd:selected_twins": [
       {
+        "filter": ["==", ["get", "count"], 1],
         "icons": "wd-health_and_emergency",
         "id": "slug",
         "plate": "wd-health_and_emergency-selected",
@@ -597,6 +914,7 @@
       }
     ],
     "wd:slot_layers": [
+      "wd-health_and_emergency-hover",
       "wd-health_and_emergency-clusters",
       "wd-health_and_emergency-selected",
       "wd-health_and_emergency-selected-icon",
@@ -611,7 +929,7 @@
       "minzoom": 5,
       "promoteId": "slug",
       "tiles": [
-        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=health_and_emergency&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=7&cache_ttl_days=1"
+        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=health_and_emergency&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation&max_label_zoom=11&cluster_max_zoom=9&cache_ttl_days=1&importance_threshold=65"
       ],
       "type": "vector"
     }
