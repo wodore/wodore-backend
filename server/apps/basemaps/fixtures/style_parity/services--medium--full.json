@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-services",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-services-selected",
         "twin": "wd-services-selected-icon",
         "icons": "wd-services",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

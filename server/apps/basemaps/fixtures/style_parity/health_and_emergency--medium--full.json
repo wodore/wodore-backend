@@ -416,6 +416,11 @@
       "type": "circle",
       "source": "wd-health_and_emergency",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -915,7 +920,8 @@
         "plate": "wd-health_and_emergency-selected",
         "twin": "wd-health_and_emergency-selected-icon",
         "icons": "wd-health_and_emergency",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

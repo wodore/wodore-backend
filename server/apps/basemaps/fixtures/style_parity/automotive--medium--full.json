@@ -413,6 +413,11 @@
       "type": "circle",
       "source": "wd-automotive",
       "source-layer": "geoplaces",
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
       "layout": {
         "visibility": "visible"
       },
@@ -906,7 +911,8 @@
         "plate": "wd-automotive-selected",
         "twin": "wd-automotive-selected-icon",
         "icons": "wd-automotive",
-        "id": "slug"
+        "id": "slug",
+        "filter": ["==", ["get", "count"], 1]
       }
     ]
   }

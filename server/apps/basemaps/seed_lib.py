@@ -366,10 +366,11 @@ SLUG_ID_PROPERTY = "slug"
 ONESTOP_ID_PROPERTY = "onestop_id"
 
 #: Editor-comment key through which a twin records the icon layer it
-#: mirrors and the id property it filters on — ``//``-prefixed, so it is
-#: copied, never scanned, and stripped on every serve/dump/validate path
-#: (like ``//#id``); :func:`selected_twins_manifest` derives the manifest
-#: from it, so the manifest can never drift from the layers.
+#: mirrors, the id property it filters on and the filter a prepared twin
+#: admits — ``//``-prefixed, so it is copied, never scanned, and stripped
+#: on every serve/dump/validate path (like ``//#id``);
+#: :func:`selected_twins_manifest` derives the manifest from it, so the
+#: manifest can never drift from the layers.
 TWIN_ANNOTATION_KEY = "//wd:selected-twin"
 
 
@@ -386,12 +387,67 @@ def matches_nothing(id_property: str) -> list[Any]:
     return ["==", ["get", id_property], ""]
 
 
+def _has_zoom(node: Any) -> bool:
+    """Whether ``["zoom"]`` appears anywhere in ``node``."""
+    if isinstance(node, list):
+        return node == ["zoom"] or any(_has_zoom(child) for child in node)
+    return False
+
+
+def _ungate(node: Any) -> Any:
+    if not isinstance(node, list) or not _has_zoom(node):
+        return deepcopy(node)
+    op = node[0]
+    if op in ("all", "any"):
+        clauses = [_ungate(child) for child in node[1:]]
+        if op == "any":
+            if any(clause is True for clause in clauses):
+                return True
+            clauses = [clause for clause in clauses if clause is not False]
+        else:
+            clauses = [clause for clause in clauses if clause is not True]
+        if not clauses:
+            return True
+        if len(clauses) == 1:
+            return clauses[0]
+        return [op, *clauses]
+    # any other clause in which zoom appears — a comparison on a zoom
+    # step (the importance gate), a bare zoom floor, a case on zoom, a
+    # negation of one of those: TRUE where the layer draws everything
+    return True
+
+
+def ungated_filter(filt: Any) -> Any:
+    """``filt`` with every zoom-dependent clause removed — what a selection
+    PLATE and a prepared icon TWIN admit: a selected place shows its ring
+    and its icon at any zoom (a place picked from the chooser below its
+    band's floor or importance gate), so only the band's own split stays
+    — the raw-place count, the kinds, the transit modes. What remains
+    admits every place the layer can ever draw, and never a place of
+    another band.
+
+    ``filt`` is read as a filter over ``all`` / ``any``; every clause in
+    which ``["zoom"]`` appears anywhere is zoom-dependent and is dropped
+    as TRUE — true where the layer draws everything: the importance gate
+    ``importance >= step(zoom, …)``, a mode floor ``zoom >= n``, a ``case``
+    on zoom, the negation of any of them. ``all`` loses its TRUE clauses
+    (and is TRUE when none is left); ``any`` with a TRUE clause is TRUE;
+    a single remaining clause is unwrapped. A filter without zoom comes
+    back as an equal copy; ``None`` (a layer without a filter) is
+    everything.
+    """
+    if filt is None:
+        return True
+    return _ungate(filt)
+
+
 def _selected_icon_twin(
     *,
     plate: Mapping[str, Any],
     icon_layer: Mapping[str, Any],
     id_property: str = SLUG_ID_PROPERTY,
     icon_size: list[Any] | None = None,
+    twin_filter: Any = None,
 ) -> dict[str, Any]:
     """``<plate id>-icon``: the redraw of ``icon_layer`` on its selection
     plate — the twin the frontend raises with the plate.
@@ -415,7 +471,17 @@ def _selected_icon_twin(
 
     The layer documents itself in a ``//`` comment (:data:`TWIN_ANNOTATION_KEY`):
     the manifest is derived from the finished layer list
-    (:func:`selected_twins_manifest`).
+    (:func:`selected_twins_manifest`). The comment also records the
+    filter a PREPARED twin admits — ``twin_filter``, by default the icon
+    layer's own through :func:`ungated_filter` (its band's split without
+    the zoom gate; a template passes the binding token that carries it:
+    the icon layer's filter is still a token there). The frontend
+    prepares a twin by REPLACING its filter with the icon layer's live
+    one minus the gate; a twin that kept the icon layer's zoom clauses
+    lost its icon below the floor while its ring stayed (a selected tram
+    station at z14, owner 2026-12-25) — the manifest publishes the
+    ungated filter so nothing has to be derived (transit floors are
+    ``zoom >= n`` clauses, not the ``step`` gates a client strips).
     """
     layout = icon_layer["layout"]
     paint = icon_layer["paint"]
@@ -425,7 +491,13 @@ def _selected_icon_twin(
             "declutter-proof — matches nothing until the frontend sets the "
             f"filter to the selected place's {id_property} on click"
         ),
-        TWIN_ANNOTATION_KEY: {"icons": icon_layer["id"], "id": id_property},
+        TWIN_ANNOTATION_KEY: {
+            "icons": icon_layer["id"],
+            "id": id_property,
+            "filter": deepcopy(twin_filter)
+            if twin_filter is not None
+            else ungated_filter(icon_layer.get("filter")),
+        },
         "id": f"{plate['id']}{SELECTED_ICON_SUFFIX}",
         "type": "symbol",
         "source": icon_layer["source"],
@@ -460,7 +532,7 @@ def _selected_icon_twin(
 
 def selected_twins_manifest(
     layers: Iterable[Mapping[str, Any]],
-) -> list[dict[str, str]]:
+) -> list[dict[str, Any]]:
     """The ``wd:selected_twins`` entries of a layer list, in document
     order — one per twin layer, read off the twin's own annotation
     (:data:`TWIN_ANNOTATION_KEY`), never a hand-kept table:
@@ -470,11 +542,14 @@ def selected_twins_manifest(
     * ``twin`` — the twin layer's id,
     * ``icons`` — the icon layer it redraws,
     * ``id`` — the feature property the frontend sets the twin's filter
-      to (``slug`` / ``onestop_id``).
+      to (``slug`` / ``onestop_id``),
+    * ``filter`` — what a prepared twin admits: the icon layer's filter
+      without its zoom-dependent clauses (:func:`ungated_filter`) — the
+      frontend may take it from here instead of deriving it.
 
     A document without twins yields ``[]``.
     """
-    entries: list[dict[str, str]] = []
+    entries: list[dict[str, Any]] = []
     for layer in layers:
         annotation = layer.get(TWIN_ANNOTATION_KEY)
         if not isinstance(annotation, dict):
@@ -486,6 +561,7 @@ def selected_twins_manifest(
                 "twin": twin_id,
                 "icons": str(annotation["icons"]),
                 "id": str(annotation["id"]),
+                "filter": deepcopy(annotation.get("filter", True)),
             }
         )
     return entries
@@ -1622,6 +1698,13 @@ def accommodations_style() -> dict[str, Any]:
         "type": "circle",
         "source": ACCOMMODATIONS_SOURCE_ID,
         "source-layer": GEOPLACES_SOURCE,
+        # the plate serves BOTH icon layers — a cluster or a raw place —
+        # and nothing else (the two filters have no zoom gate to drop)
+        "filter": [
+            "any",
+            deepcopy(_ACCOMMODATION_CLUSTER_FILTER),
+            deepcopy(_ACCOMMODATION_COUNT_FILTER),
+        ],
         "layout": {"visibility": "visible"},
         "paint": {
             "circle-blur": 0,
@@ -2500,6 +2583,14 @@ def poi_overlay_template() -> dict[str, Any]:
         "type": "circle",
         "source": source_id,
         "source-layer": GEOPLACES_SOURCE,
+        # the plate serves BOTH icon layers — a cluster or a raw place —
+        # and nothing else: its raw branch is the raw layer's filter
+        # WITHOUT the zoom gate (a selected place rings at any zoom)
+        "filter": [
+            "any",
+            deepcopy(cluster_filter),
+            "{{layer.raw_plate_filter}}",
+        ],
         "layout": {"visibility": "visible"},
         "paint": {
             "circle-blur": 0,
@@ -2661,6 +2752,9 @@ def poi_overlay_template() -> dict[str, Any]:
             # test_selected_icon_twin_matches_its_icon_size) — not changed
             # here
             icon_size=scaled_clusters,
+            # the twin publishes the ungated raw filter (the raw layer's
+            # own is a token here)
+            twin_filter="{{layer.raw_plate_filter}}",
         ),
         raw,
     ]
@@ -2881,6 +2975,9 @@ POI_BINDINGS: dict[str, dict[str, Any]] = {
         "max_label_zoom": spec.max_label_zoom,
         "raw_min_zoom": spec.raw_min_zoom,
         "raw_filter": poi_raw_filter(spec),
+        # … and the same without its zoom gate: the selection plate's raw
+        # branch and the icon twin admit it
+        "raw_plate_filter": ungated_filter(poi_raw_filter(spec)),
         "tile_extra_params": f"&importance_threshold={spec.graduation}",
     }
     for spec in AMENITY_OVERLAYS.values()
@@ -2914,7 +3011,9 @@ def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
         values["tile_extra_params"] = POI_TILE_EXTRA_PARAMS
         # the subset template's raw filter is static (no ``all`` /
         # ``>=`` in the whitelist) — its schema declares no ``raw_filter``
+        # and no derived ``raw_plate_filter`` (it has no plate and no twin)
         values.pop("raw_filter")
+        values.pop("raw_plate_filter")
     return values
 
 
@@ -2975,6 +3074,15 @@ class PresenceBand:
 
     def filter(self) -> list[Any]:
         return gated_filter(self.gate, _kind_condition(self.kinds, self.exclude_kinds))
+
+    def plate_filter(self) -> list[Any]:
+        """The band's filter without its zoom gate (:func:`ungated_filter`)
+        — what the band's selection plate and its icon twin admit. The
+        band's kind split stays: the plate is opaque and is raised above
+        the icons, so a plate matching the OTHER band's places covered a
+        selected icon there (advisor 2026-12-25 — centre pixels 100 % →
+        0 %); the gate goes: a selected place rings at any zoom."""
+        return ungated_filter(self.filter())
 
     def early_label_zoom(self) -> int:
         """The early names' zoom — a band without early kinds binds one
@@ -3141,8 +3249,12 @@ def poi_presence_bindings(family: str) -> dict[str, Any]:
             minor.early_label_filter() if minor is not None else list(MATCHES_NOTHING)
         ),
         primary_filter=spec.primary.filter(),
+        primary_plate_filter=spec.primary.plate_filter(),
         primary_placement=spec.primary.placement,
         minor_filter=minor.filter() if minor is not None else list(MATCHES_NOTHING),
+        minor_plate_filter=(
+            minor.plate_filter() if minor is not None else list(MATCHES_NOTHING)
+        ),
         minor_placement=minor.placement
         if minor is not None
         else PLACEMENT_STREET_LABELS,
@@ -3231,14 +3343,22 @@ def poi_presence_template() -> dict[str, Any]:
         """One band — plate, twin, icons, in document order (the twin is
         DERIVED from the icon layer, :func:`_selected_icon_twin`, and sits
         right after its plate). ``key`` names the band's bindings:
-        ``{{layer.<key>filter}}`` and ``{{layer.<key>placement}}``."""
+        ``{{layer.<key>filter}}`` (icons and hover plate — the gate
+        included), ``{{layer.<key>plate_filter}}`` (selection plate and
+        twin — the same split without the gate) and
+        ``{{layer.<key>placement}}``."""
         placement_token = "{{layer." + key + "placement}}"
         filter_token = "{{layer." + key + "filter}}"
+        plate_filter_token = "{{layer." + key + "plate_filter}}"
         plate = _presence_plate(
             layer_id=f"{namespace}{suffix}selected",
             source=source,
             source_layer=GEOPLACES_SOURCE,
-            filt=["<=", ["get", "count"], 1],
+            # the band's split WITHOUT the gate (never the bare count
+            # filter): the plate is opaque and raised above the icons —
+            # matching the other band's places too it covered a selected
+            # icon there (advisor 2026-12-25)
+            filt=plate_filter_token,
             ring=ring,
             radius=_presence_plate_radius(),
         )
@@ -3285,7 +3405,11 @@ def poi_presence_template() -> dict[str, Any]:
         return [
             hover,
             plate,
-            _selected_icon_twin(plate=plate, icon_layer=icons),
+            # the twin publishes the same ungated filter (the icon layer's
+            # is a token here — the derived one could not be computed)
+            _selected_icon_twin(
+                plate=plate, icon_layer=icons, twin_filter=plate_filter_token
+            ),
             icons,
         ]
 
@@ -3389,6 +3513,34 @@ _BAND_FILTER_DESCRIPTION = (
     '["step", ["zoom"], <zoom>, <min importance>, …]] (floored view '
     "zoom). A band without a gate binds the count filter alone."
 )
+#: ``<band>_plate_filter`` (POI presence) and ``raw_plate_filter`` (POI
+#: overlays): what a selection plate and a prepared icon twin admit — the
+#: icon filter without its zoom gate (:func:`ungated_filter`). Two facts
+#: to state: the band split must stay (an opaque plate raised above the
+#: icons that also matched the other band's places covered a selected
+#: icon there) and the gate must not (a selected place rings at any
+#: zoom).
+_PLATE_FILTER_DESCRIPTION = (
+    "Filter of this band's selection plate and icon twin: the band's icon "
+    "filter (the ``_filter`` key of the same band) WITHOUT its "
+    "zoom-dependent clauses — the raw-place count and the band's kinds "
+    "stay, the zoom × importance gate goes. The plate is an opaque disc "
+    "raised above the icons: matching the OTHER band's places it covered "
+    "a selected icon there, so keep the band's kind split; and a selected "
+    "place must ring at any zoom, so keep every zoom clause out. The seed "
+    'binds the icon filter minus its gate, e.g. ["all", ["==", '
+    '["get", "count"], 1], ["match", ["get", "category_identifier"], '
+    '["health_and_emergency.hospital", …], True, False]].'
+)
+_RAW_PLATE_FILTER_DESCRIPTION = (
+    "Filter of the selection plate's raw branch and of the icon twin: "
+    "raw_filter WITHOUT its zoom-dependent clauses — raw places only "
+    "(count == 1), no importance gate: a selected place rings and keeps "
+    "its icon at any zoom, whatever its importance. Edit it together with "
+    "raw_filter (the same count and kind clauses, the gate removed); the "
+    "seed binds the plain count filter. Clusters (count > 1) are the "
+    "plate's other branch and need no binding."
+)
 _PLACEMENT_DESCRIPTION = (
     "Where the basemap composes this band (MapLibre places the LAST "
     "layer of a style first and the first-placed symbol wins a "
@@ -3457,6 +3609,11 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "json",
             "default": deepcopy(POI_RAW_COUNT_FILTER),
             "description": _RAW_FILTER_DESCRIPTION,
+        },
+        "raw_plate_filter": {
+            "type": "json",
+            "default": deepcopy(POI_RAW_COUNT_FILTER),
+            "description": _RAW_PLATE_FILTER_DESCRIPTION,
         },
         "raw_min_zoom": {
             "type": "integer",
@@ -3613,6 +3770,11 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "default": deepcopy(POI_RAW_COUNT_FILTER),
             "description": _BAND_FILTER_DESCRIPTION,
         },
+        "primary_plate_filter": {
+            "type": "json",
+            "default": deepcopy(POI_RAW_COUNT_FILTER),
+            "description": _PLATE_FILTER_DESCRIPTION,
+        },
         "primary_placement": {
             "type": "string",
             "default": PLACEMENT_KEEPER_BAND,
@@ -3625,6 +3787,16 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
                 "Filter of the MINOR band's icon layer — a family without a "
                 "minor band binds a filter that matches nothing. "
                 + _BAND_FILTER_DESCRIPTION
+            ),
+        },
+        "minor_plate_filter": {
+            "type": "json",
+            "default": deepcopy(MATCHES_NOTHING),
+            "description": (
+                "Filter of the MINOR band's selection plate and icon twin — a "
+                "family without a minor band binds a filter that matches "
+                "nothing (the template always carries the plate). "
+                + _PLATE_FILTER_DESCRIPTION
             ),
         },
         "minor_placement": {
@@ -4529,7 +4701,7 @@ def _presence_plate(
     layer_id: str,
     source: str,
     source_layer: str,
-    filt: list[Any],
+    filt: Any,
     ring: Any,
     radius: tuple[Any, ...],
 ) -> dict[str, Any]:
@@ -4543,6 +4715,16 @@ def _presence_plate(
     ``selected``, so nothing draws for any other feature. The HOVER
     plate built from it is the exception — a tap target, it takes its
     icon layer's floor and gate (:func:`_hover_plate`).
+
+    ``filt`` is the plate's OWN band without the zoom gate —
+    :func:`ungated_filter` of its icon layer's filter (in a template the
+    binding token that carries it): the band's kinds stay, because the
+    plate is an opaque disc the frontend raises ABOVE the icons — one
+    that also matched the other band's places covered a selected icon
+    there (advisor 2026-12-25; the minor plate filtered on the count
+    alone). A family without a minor band binds its minor plate a filter
+    that matches nothing. Never a zoom clause: the place rings at any
+    zoom.
 
     The overlay plate's own contract (see the transport overlay's
     ``_selected_plate`` and the accommodations overlay twin): white
@@ -4636,16 +4818,15 @@ def _transport_presence_not_a_foreign_twin() -> list[Any]:
     ]
 
 
-def _transport_presence_station_filter(
-    *, main: bool | None = None, floors: bool = True
-) -> list[Any]:
+def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]:
     """Stations (``location_type`` 1) banded by their most defining mode:
     a station shows from the LOWEST floor of the basic route types it
     carries (:data:`TRANSPORT_PRESENCE_MODE_FLOORS`); a station of a mode
     the table does not name (or without route types) takes the last
     band's floor + 1. Several ``["zoom"]`` comparisons and no zoom-based
     ``step``/``interpolate`` — the style spec admits any number of the
-    former in a filter."""
+    former in a filter. The band's selection plate takes the same filter
+    through :func:`ungated_filter`: the mode set stays, the floors go."""
     bands: dict[int, list[Any]] = {}
     for zoom, basic_type in TRANSPORT_PRESENCE_MODE_FLOORS:
         bands.setdefault(zoom, []).extend(
@@ -4659,9 +4840,8 @@ def _transport_presence_station_filter(
     conditions: list[Any] = [
         ["==", ["get", "location_type"], 1],
         _transport_presence_not_a_foreign_twin(),
+        ["any", *choices],
     ]
-    if floors:
-        conditions.append(["any", *choices])
     if main is not None:
         rail_or_metro: list[Any] = [
             "any",
@@ -4818,7 +4998,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         suffix: str,
         minzoom: int,
         filt: list[Any],
-        plate_filt: list[Any],
         placement: str | None,
         text_layout: dict[str, Any],
         icon_size: list[Any],
@@ -4827,12 +5006,15 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     ) -> list[dict[str, Any]]:
         """plate, twin, icons+names — the twin is DERIVED from the icon
         layer (:func:`_selected_icon_twin`: the same ladder, no text) and
-        sits right after its plate."""
+        sits right after its plate. The plate takes the band's filter
+        without its zoom floors (:func:`ungated_filter`): the mode set
+        stays — a plate of one band never matches a station of the other
+        — a selected station rings at any zoom."""
         plate: dict[str, Any] = _presence_plate(
             layer_id=f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}-selected",
             source="wd-basemap-transitland-stops",
             source_layer="stops",
-            filt=plate_filt,
+            filt=ungated_filter(filt),
             ring=_TRANSPORT_SELECTED_RING,
             radius=radius,
         )
@@ -4857,7 +5039,7 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
         )
         # a tap target like the icons: the band's floor and its banded,
-        # floored filter (NOT the plate's floor-less ``plate_filt``)
+        # floored filter (NOT the plate's ungated one)
         hover = _hover_plate(plate, icons)
         layers = [hover, plate, twin, icons]
         if placement is not None:
@@ -4881,7 +5063,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stations",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(main=True),
-        plate_filt=_transport_presence_station_filter(main=True, floors=False),
         placement=PLACEMENT_TOP,  # placed before every other symbol layer
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
@@ -4910,7 +5091,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stations-other",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
         filt=_transport_presence_station_filter(main=False),
-        plate_filt=_transport_presence_station_filter(main=False, floors=False),
         placement=None,
         icon_size=_size_ladder(_TRANSIT_OTHER_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_OTHER_ICON_SIZE_STOPS),
@@ -4924,7 +5104,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         "stops",
         minzoom=TRANSPORT_PRESENCE_STOP_FLOOR,
         filt=_transport_presence_stops_filter(),
-        plate_filt=_transport_presence_stops_filter(),
         placement=PLACEMENT_STREET_LABELS,
         icon_size=_size_ladder(_TRANSIT_STOPS_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_STOPS_ICON_SIZE_STOPS),
@@ -5003,6 +5182,10 @@ def accommodations_presence_style() -> dict[str, Any]:
     ``wd:selected_twins`` manifest.
     """
     prefix = presence_layer_prefix("accommodations")
+    # the one band's filter — raw places, no gate (every accommodation is
+    # importance 80): the icons' and, as the plate's own (:func:`ungated_filter`,
+    # nothing to drop here), the selection plate's
+    band_filter: list[Any] = ["<=", ["get", "count"], 1]
     # plate, twin, icon: the twin is DERIVED from the icon layer
     # (:func:`_selected_icon_twin` — the same ladder, so the two cannot
     # drift apart) and sits right after its plate; the icon always
@@ -5011,8 +5194,7 @@ def accommodations_presence_style() -> dict[str, Any]:
         layer_id=f"{prefix}selected",
         source="wd-basemap-accommodations",
         source_layer="geoplaces",
-        # the icons layer's own unclustered filter
-        filt=["<=", ["get", "count"], 1],
+        filt=ungated_filter(band_filter),
         # the overlay plate's ring: the icon's category color
         # (feature-state color), the fixed fallback
         ring=[
@@ -5033,7 +5215,7 @@ def accommodations_presence_style() -> dict[str, Any]:
         "source": "wd-basemap-accommodations",
         "source-layer": "geoplaces",
         "minzoom": ACCOMMODATIONS_PRESENCE_FLOOR,
-        "filter": ["<=", ["get", "count"], 1],
+        "filter": band_filter,
         "layout": {
             # mono only at every zoom (owner: "always with mono
             # icon") — the SDF sheet tints with icon-color

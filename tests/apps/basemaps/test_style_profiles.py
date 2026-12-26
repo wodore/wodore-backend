@@ -2167,6 +2167,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             TRANSPORT_STYLE,
             _transport_presence_station_filter,
             transport_presence_style,
+            ungated_filter,
         )
 
         block = transport_presence_style()
@@ -2220,8 +2221,8 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the plate takes the icon's stations/mode filter WITHOUT its zoom
         # floors and carries no floor itself (a station picked below its
         # floor shows ring + icon, owner 2026-12-24)
-        assert plate["filter"] == _transport_presence_station_filter(
-            main=True, floors=False
+        assert plate["filter"] == ungated_filter(
+            _transport_presence_station_filter(main=True)
         )
         assert "minzoom" not in plate
         for key in ("circle-opacity", "circle-stroke-opacity"):
