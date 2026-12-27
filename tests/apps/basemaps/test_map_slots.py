@@ -94,6 +94,15 @@ MTK_ANCHORS: dict[str, dict[str, str]] = {
     "ways": {"before": "place_peak_label_rank_3"},
 }
 
+#: The wodore vector basemaps that compose the passive presence (plus the
+#: MTK upstream reference, which shares their anchors): the overlay
+#: placement rule below is pinned on their inline documents.
+VILLAGE_BAND_BASEMAPS = (
+    "wd-outdoor-base-mtk-hill",
+    "wd-outdoor-base-mtk",
+    "mtk-outdoor",
+)
+
 #: One anchor per slot of every vector basemap. The upstream reference
 #: numbers buildings (``building_num_label``) below the contour labels —
 #: routes go under those numbers there too.
@@ -273,6 +282,63 @@ class TestSeedDefinitions:
             parent for parent in LAYERS if parent["role"] == MapLayer.Role.presence
         ]
         assert presences and all("slot" not in parent for parent in presences)
+
+    @pytest.mark.parametrize("slug", VILLAGE_BAND_BASEMAPS)
+    def test_the_places_anchor_sits_above_the_village_labels(self, slug: str) -> None:
+        """Owner 2026-12-27 (the groceries "empty band" at Eyholz z12): an
+        overlay the user turned on must not be culled by a village or
+        hamlet name — cities (ranks 1–2) and every peak label still win
+        (the 2026-11-23 rule), the passive presence still yields to the
+        villages. The client resolves the ``places`` anchor no higher than
+        the FIRST keeper layer in style order (``resolveOverlayAnchor``
+        caps at the keeper band), so the anchor ID cannot lift an overlay
+        above village labels that are listed below that keeper — the
+        AUTHORED documents must list every keeper above them: the anchor
+        IS the first keeper and lies above every village label; the
+        presence cap (``presence_cap_index``) is the first village label;
+        nothing but the village labels sits between the two."""
+        row = next(r for r in _basemap_rows() if r[1]["slug"] == slug)
+        layers = _inline_layers(row)
+        ids = _ids(layers)
+        anchor = (_anchors(row) or {})["places"]["before"]
+        keeper = lib.keeper_label_index(layers)
+        cap = lib.presence_cap_index(layers)
+        assert keeper is not None and cap is not None, slug
+        assert ids[keeper] == anchor, slug
+        villages = [
+            index
+            for index, layer_id in enumerate(ids)
+            if layer_id.startswith(lib.VILLAGE_LABEL_PREFIXES)
+        ]
+        keepers = [
+            index
+            for index, layer_id in enumerate(ids)
+            if layer_id.startswith(lib.KEEPER_LABEL_PREFIXES)
+        ]
+        assert villages and keepers, slug
+        assert max(villages) < min(keepers), slug  # every keeper above every village
+        assert cap == min(villages), slug
+        assert ids[cap:keeper] == [ids[index] for index in villages], slug
+
+    def test_the_fallback_keeps_its_villages_above_the_overlays(self) -> None:
+        """The OpenFreeMap fallback is not rank-split (its ``village``
+        class has no cut): its anchor ``peak-rank1`` is the first keeper
+        in style order and lies BELOW every village label — overlays and
+        presence both stay under the villages there, as before (advisor
+        2026-12-27: the displacement rule is an MTK-data decision)."""
+        row = next(
+            r for r in _basemap_rows() if r[1]["slug"] == "wd-outdoor-base-ofm-hill"
+        )
+        layers = _inline_layers(row)
+        ids = _ids(layers)
+        anchor = (_anchors(row) or {})["places"]["before"]
+        keeper = lib.keeper_label_index(layers)
+        assert keeper is not None and ids[keeper] == anchor == "peak-rank1"
+        assert not any(
+            layer_id.startswith(lib.VILLAGE_LABEL_PREFIXES) for layer_id in ids
+        )
+        assert keeper < ids.index("label_village")
+        assert lib.presence_cap_index(layers) == keeper
 
     def test_every_vector_basemap_anchors_every_slot_in_its_own_style(self) -> None:
         """One anchor per slot on every vector basemap, each naming a

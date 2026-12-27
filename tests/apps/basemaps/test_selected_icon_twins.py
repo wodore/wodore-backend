@@ -137,6 +137,12 @@ EXPECTED_TWINS: dict[str, tuple[str, str, str]] = {
         "wd-basemap-transit-stations-other",
         "onestop_id",
     ),
+    # the plain rail/metro halts (their own band since 2026-12-27)
+    "wd-basemap-transit-stations-halts-selected-icon": (
+        "wd-basemap-transit-stations-halts-selected",
+        "wd-basemap-transit-stations-halts",
+        "onestop_id",
+    ),
 }
 
 #: Selection plates deliberately WITHOUT an icon twin. Empty: every plate
@@ -461,7 +467,7 @@ def test_the_seed_defines_exactly_these_twins() -> None:
             found[entry["twin"]] = (entry["plate"], entry["icons"], entry["id"])
     assert found == EXPECTED_TWINS
     assert len(EXPECTED_TWINS) == (
-        1 + 1 + len(AMENITY) + 2 + 1 + 2 * len(PRESENCE_FAMILIES) + 3
+        1 + 1 + len(AMENITY) + 2 + 1 + 2 * len(PRESENCE_FAMILIES) + 4
     )
     # the manifest is the finished layer list read back: every inline
     # document derives it from its own (annotated) twins ...
@@ -513,6 +519,7 @@ def test_each_document_lists_its_own_twins() -> None:
         "transport-stops-presence": [
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-selected-icon",
+            "wd-basemap-transit-stations-halts-selected-icon",
             "wd-basemap-transit-stops-selected-icon",
         ],
         "accommodations-presence": ["wd-basemap-accommodations-selected-icon"],
@@ -690,6 +697,10 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
         transport_plate,
         transport_twin,
         transport_icons,
+        _h0,
+        _h1,
+        _h2,
+        _h3,
         _s0,
         _s1,
         _s2,
@@ -874,12 +885,20 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
     ]
     # composed LOWEST priority first (the composer reverses the caller's
-    # order): the manifest follows the composition
+    # order): the manifest follows the composition — in DOCUMENT order,
+    # so the plain halts' twin (its band sits above the village labels,
+    # under the keepers) follows the high tiers' twins, the stops' last
     composed_twins = [
         entry["twin"]
         for slug in reversed(list(blocks))
         for entry in blocks[slug]["metadata"][KEY]
     ]
+    halts_twin = "wd-basemap-transit-stations-halts-selected-icon"
+    composed_twins.remove(halts_twin)
+    composed_twins.insert(
+        composed_twins.index("wd-basemap-transit-stops-selected-icon") + 1,
+        halts_twin,
+    )
     # the lowest-priority block (automotive, its main band first) leads
     assert composed_twins[0] == "wd-basemap-automotive-selected-icon"
     assert composed_twins[1] == "wd-basemap-automotive-minor-selected-icon"
@@ -887,7 +906,8 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         "wd-basemap-restaurant-selected-icon",
         "wd-basemap-restaurant-minor-selected-icon",
     ]
-    assert composed_twins[-1] == "wd-basemap-transit-stops-selected-icon"
+    assert composed_twins[-2] == "wd-basemap-transit-stops-selected-icon"
+    assert composed_twins[-1] == "wd-basemap-transit-stations-halts-selected-icon"
     # the rail/metro twin rides the TOP tier: the manifest lists it last,
     # where the composed document does
     top_twin = "wd-basemap-transit-stations-selected-icon"
@@ -962,6 +982,7 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     icon+name layers of the street-label placement) as one run below the
     street labels, and nothing outside those runs moves."""
     from tests.apps.basemaps.test_style_profiles import (
+        PRESENCE_HALTS_STACK,
         PRESENCE_LOW_STACK,
         PRESENCE_STACK,
         PRESENCE_TOP_STACK,
@@ -976,7 +997,10 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
     ids = [layer["id"] for layer in composed["layers"]]
     stack = [layer_id for layer_id in ids if layer_id.startswith("wd-basemap-")]
     assert len(stack) == (
-        len(PRESENCE_STACK) + len(PRESENCE_LOW_STACK) + len(PRESENCE_TOP_STACK)
+        len(PRESENCE_STACK)
+        + len(PRESENCE_LOW_STACK)
+        + len(PRESENCE_HALTS_STACK)
+        + len(PRESENCE_TOP_STACK)
     )
     # every twin right after its plate
     for layer_id in stack:
@@ -985,13 +1009,23 @@ def test_composed_basemap_twins_sit_with_their_blocks() -> None:
             assert ids.index(layer_id) == ids.index(plate) + 1, layer_id
     # nothing but the presence moved
     assert [i for i in ids if not i.startswith("wd-basemap-")] == bare_ids
-    # the high tier: one contiguous run, directly below the keeper band
-    keeper = next(
-        i
-        for i, layer_id in enumerate(ids)
-        if layer_id.startswith(lib.KEEPER_LABEL_PREFIXES)
-    )
+    # the high tier: one contiguous run, directly below the village
+    # labels (the presence cap — owner 2026-12-27: the overlays' band,
+    # the first keeper, starts right above them)
+    keeper = lib.presence_cap_index(composed["layers"])
+    assert keeper is not None
     assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+    # the rank-≥15 labels, then the plain halts' run (just below the
+    # overlays' slot), then the first keeper — nothing else in between
+    after = keeper
+    assert ids[after : after + 2] == [
+        "place_point_label_rank_3_ge15",
+        "place_line_label_rank_3",
+    ]
+    assert ids[after + 2 : after + 2 + len(PRESENCE_HALTS_STACK)] == (
+        PRESENCE_HALTS_STACK
+    )
+    assert ids[after + 2 + len(PRESENCE_HALTS_STACK)] == "place_peak_label_rank_3"
     # the low tier: one contiguous run below the street labels
     low = ids.index(PRESENCE_LOW_STACK[0])
     assert ids[low : low + len(PRESENCE_LOW_STACK)] == PRESENCE_LOW_STACK
@@ -1059,8 +1093,11 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
             "wd-basemap-health_and_emergency-minor-selected-icon",
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stops-selected-icon",
-            # the rail/metro stations ride the top tier: last in the
-            # document, so last in the manifest
+            # the plain halts sit just below the overlays' slot: after
+            # every high-tier twin, before the top
+            "wd-basemap-transit-stations-halts-selected-icon",
+            # the route-rich rail/metro stations ride the top tier: last
+            # in the document, so last in the manifest
             "wd-basemap-transit-stations-selected-icon",
         ], basemap
         # the serving metadata rides next to the composed manifest

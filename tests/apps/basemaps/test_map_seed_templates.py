@@ -1131,12 +1131,17 @@ class TestPresenceTemplate:
             assert values["primary_filter"] == ["==", ["get", "count"], -1], family
             assert values["primary_plate_filter"] == ["==", ["get", "count"], -1]
             assert values["primary_placement"] == lib.PLACEMENT_KEEPER_BAND
-            assert values["minor_min_zoom"] == overlay.raw_min_zoom + 1, family
+            assert (
+                values["minor_min_zoom"]
+                == overlay.raw_min_zoom + lib.POI_LOW_TIER_PRESENCE_SHIFT[family]
+            ), family
             # the band filter: the count, the (empty) kind condition, the gate
             spec = lib.POI_PRESENCE_SPECS[family]
             assert spec.minor is not None
             assert spec.minor.gate == lib._one_zoom_later(
-                overlay.gate, lib.PRESENCE_ALL_RAW_CAP
+                overlay.gate,
+                lib.PRESENCE_ALL_RAW_CAP,
+                lib.POI_LOW_TIER_PRESENCE_SHIFT[family],
             )
             assert values["minor_filter"] == spec.minor.filter()
             assert values["minor_placement"] == lib.PLACEMENT_STREET_LABELS
@@ -1165,6 +1170,7 @@ class TestPresenceTemplate:
         priority), the high tier directly below the keeper-label band, the
         low tier below the street labels."""
         from server.apps.basemaps.seed_lib import (
+            PLACEMENT_BELOW_OVERLAYS,
             PLACEMENT_STREET_LABELS,
             PLACEMENT_TOP,
             accommodations_presence_style,
@@ -1212,21 +1218,38 @@ class TestPresenceTemplate:
         high = [
             layer["id"]
             for layer in every
-            if layer_placement(layer) not in (PLACEMENT_STREET_LABELS, PLACEMENT_TOP)
+            if layer_placement(layer)
+            not in (
+                PLACEMENT_STREET_LABELS,
+                PLACEMENT_BELOW_OVERLAYS,
+                PLACEMENT_TOP,
+            )
         ]
-        # the rail/metro stations ride the TOP tier: the end of the list
+        # the plain rail/metro halts ride just below the overlays' slot:
+        # before the first keeper, after every high tier
+        halts = [
+            layer["id"]
+            for layer in every
+            if layer_placement(layer) == PLACEMENT_BELOW_OVERLAYS
+        ]
+        assert len(halts) == 4
+        # the route-rich rail/metro stations ride the TOP tier: the end
         top = [
             layer["id"] for layer in every if layer_placement(layer) == PLACEMENT_TOP
         ]
         assert len(top) == 4
         assert ids[-len(top) :] == top
         ids = ids[: -len(top)]
-        assert len(ids) == 1 + len(high) + len(low) + 2
+        assert len(ids) == 1 + len(high) + len(low) + len(halts) + 2
         # the low tier sits below the street label (placed after it),
-        # the high tier below the keeper band, the keepers before everything
+        # the high tier below the keeper band, the halts right under it,
+        # the keepers before everything
         assert ids[: len(low)] == low
         assert ids[len(low)] == "road_minor_label"
         assert ids[1 + len(low) : 1 + len(low) + len(high)] == high
+        assert ids[
+            1 + len(low) + len(high) : 1 + len(low) + len(high) + len(halts)
+        ] == (halts)
         assert ids[-2:] == ["place_peak_label_rank_3", "place_point_label_rank_1"]
         # collision priority: LATER in the list wins — transit stations
         # over hospitals over accommodations over the outdoor services
@@ -1243,11 +1266,14 @@ class TestPresenceTemplate:
             for slug in sorted(blocks, key=lib.presence_serve_key, reverse=True)
             for entry in blocks[slug]["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
         ]
+        # (in DOCUMENT order: the halts' twin after every high-tier twin,
+        # the top tier's twin last)
         assert out["metadata"][lib.SELECTED_TWINS_METADATA_KEY] == sorted(
             composed,
-            key=lambda entry: (
-                entry["twin"] == "wd-basemap-transit-stations-selected-icon"
-            ),
+            key=lambda entry: {
+                "wd-basemap-transit-stations-halts-selected-icon": 1,
+                "wd-basemap-transit-stations-selected-icon": 2,
+            }.get(entry["twin"], 0),
         )
         # the seven low-tier families first (the overlays' catalog order
         # reversed, each with both bands' twins), then tier A
@@ -1348,10 +1374,18 @@ class TestDump:
         # the low tier leads), the keeper last
         assert ids[0] == "wd-basemap-automotive-minor-hover"
         assert ids[1] == "wd-basemap-automotive-minor-icons"
-        # the rail/metro stations (top tier) close the style
+        # the route-rich rail/metro stations (top tier) close the style;
+        # the plain halts sit right under the keeper here (no rank-≥15
+        # labels in this document — their slot is the overlays')
         assert ids[-1] == "wd-basemap-transit-stations"
         assert ids[-5] == "place_peak_label_rank_3"
-        assert ids[-6] == "wd-basemap-transit-stops-selected-icon"
+        assert ids[-9:-5] == [
+            "wd-basemap-transit-stations-halts-hover",
+            "wd-basemap-transit-stations-halts-selected",
+            "wd-basemap-transit-stations-halts-selected-icon",
+            "wd-basemap-transit-stations-halts",
+        ]
+        assert ids[-10] == "wd-basemap-transit-stops-selected-icon"
 
     def test_file_names_unchanged_and_the_gated_sample_untouched(
         self, tmp_path: Path

@@ -1540,15 +1540,49 @@ _POI_TEXT_COLOR: list[Any] = [
 ]
 
 
+#: The label anchor policy, the same everywhere (owner 2026-12-27): a
+#: MapLibre anchor names the side of the TEXT that touches the icon —
+#: ``left`` puts the name RIGHT of the icon, ``right`` LEFT of it,
+#: ``bottom`` ABOVE, ``top`` BELOW. The name goes right of the icon
+#: first, then left, then it DROPS (``text-optional`` keeps the icon);
+#: never above or below (the owner's taste call, flagged in the PR:
+#: below the icon is equally conventional — Mapy does it). The radial
+#: offset: presence 0.8 em, the rail/metro stations 1.0, the overlays a
+#: zoom ladder (:data:`OVERLAY_LABEL_OFFSET`).
+LABEL_ANCHORS: list[Any] = ["left", "right"]
+PRESENCE_LABEL_OFFSET: float = 0.8
+RAIL_LABEL_OFFSET: float = 1.0
+#: The overlays' name field: EMPTY below z14 (advisor 2026-12-27) — the
+#: overlay slot sits above the village labels, and a symbol's name
+#: collides as surely as its icon; an empty text-field places no text box
+#: (``text-opacity: 0`` would). The tile function trims names at its own
+#: ``max_label_zoom`` anyway.
+OVERLAY_NAME_ZOOM: int = 14
+_OVERLAY_NAME_FIELD: list[Any] = ["step", ["zoom"], "", 14, ["get", "name"]]
+OVERLAY_LABEL_OFFSET: list[Any] = [
+    "interpolate",
+    ["linear"],
+    ["zoom"],
+    12,
+    1.0,
+    14,
+    1.1,
+    15,
+    1.25,
+]
+
+
 def _poi_text_layout(
-    text_size: list[Any], font: list[Any] | None = None
+    text_size: list[Any],
+    font: list[Any] | None = None,
+    offset: Any = PRESENCE_LABEL_OFFSET,
 ) -> dict[str, Any]:
     return {
         "text-field": ["coalesce", ["get", "name"], ""],
         "text-font": deepcopy(font if font is not None else _POI_TEXT_FONT),
         "text-size": text_size,
-        "text-variable-anchor": ["right", "left", "top", "bottom"],
-        "text-radial-offset": 0.8,
+        "text-variable-anchor": deepcopy(LABEL_ANCHORS),
+        "text-radial-offset": deepcopy(offset),
         "text-justify": "auto",
         "text-optional": True,
         "text-padding": 2,
@@ -1648,8 +1682,9 @@ def accommodations_style() -> dict[str, Any]:
       (category, grid cell);
     * z8–z9 transition: high-importance places already raw (icons) while
       the rest still clusters;
-    * z10+: raw icons + labels for every place (names from z11 via
-      ``max_label_zoom``), icon ladder primitive → mono like the huts.
+    * z10+: raw icons + labels for every place (names from z14 —
+      ``_OVERLAY_NAME_FIELD``, advisor 2026-12-27), icon ladder
+      primitive → mono like the huts.
     """
     # One glyph at every zoom — the mono shape, SDF-tinted with the
     # category color; no primitive band (owner decision 2026-12-07).
@@ -1720,21 +1755,18 @@ def accommodations_style() -> dict[str, Any]:
             # Icon + name in ONE symbol: a name that would collide is
             # dropped (text-optional), never the icon, and a name never
             # appears without its icon (the orphan labels of a separate
-            # label layer — owner report 2026-12-24). Names are ''
-            # server-side below z11 (max_label_zoom) so nothing renders
-            # there.
-            "text-field": ["get", "name"],
-            "text-size": _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
-            "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-            "text-anchor": "bottom",
-            "text-justify": "auto",
-            "text-allow-overlap": False,
-            "text-optional": True,
-            "text-variable-anchor": ["bottom", "top", "right", "left"],
-            "text-radial-offset": 0.8,
-            "text-padding": 2,
-            "text-max-width": 8,
-            "text-line-height": 1.1,
+            # label layer — owner report 2026-12-24). The name is EMPTY
+            # below z14 (advisor 2026-12-27): the overlay sits above the
+            # village labels now, and one symbol's name would evict them
+            # at z12–13 as surely as its icon — ``text-opacity: 0`` still
+            # collides, an empty text-field places no box. The label
+            # anchor policy is the shared one (:func:`_poi_text_layout`).
+            **_poi_text_layout(
+                _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
+                ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+                offset=OVERLAY_LABEL_OFFSET,
+            ),
+            "text-field": _OVERLAY_NAME_FIELD,
             # COLLISION-AWARE since 2026-12-24 (owner: "it should not
             # collide — hide by importance"; supersedes the 2026-11-23
             # always-visible exemption): the icon yields to what was
@@ -1796,11 +1828,12 @@ def accommodations_style() -> dict[str, Any]:
                 _AMENITY_ICON_SIZE_STOPS,
                 multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
             ),
-            # Clusters ALWAYS draw (a cluster stands in for every
-            # member) but CLAIM their box since 2026-12-24: a passive
-            # presence icon or a minor basemap label placed after
-            # them gives way. sort-key ASCENDING → importance negated.
-            "icon-overlap": "always",
+            # Clusters collide like every other family's since
+            # 2026-12-27 (advisor: ``icon-overlap: always`` without
+            # ``icon-ignore-placement`` made them claim space from z5 in
+            # the overlay slot — a cluster could evict a rank-≥15 label
+            # it never needed to): the least important cluster yields,
+            # sort-key ASCENDING → importance negated.
             "icon-padding": 2,
             "symbol-sort-key": _poi_sort_key(),
         },
@@ -2608,21 +2641,18 @@ def poi_overlay_template() -> dict[str, Any]:
         "layout": {
             # Icon + name in ONE symbol: a colliding name is dropped
             # (text-optional), never the icon, and a name never appears
-            # without its icon. Names are '' server-side below
-            # max_label_zoom so nothing renders there.
-            "text-field": ["get", "name"],
-            "text-size": _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
-            "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-            "text-anchor": "bottom",
-            "text-justify": "auto",
-            "text-allow-overlap": False,
-            "text-optional": True,
-            # labels relocate instead of dropping when crowded
-            "text-variable-anchor": ["bottom", "top", "right", "left"],
-            "text-radial-offset": 0.8,
-            "text-padding": 2,
-            "text-max-width": 8,
-            "text-line-height": 1.1,
+            # without its icon. The name is EMPTY below z14 (advisor
+            # 2026-12-27: the overlay sits above the village labels — one
+            # symbol's name would evict them as surely as its icon; an
+            # empty text-field places no box, ``text-opacity: 0`` still
+            # would). The label anchor policy is the shared one
+            # (:func:`_poi_text_layout`).
+            **_poi_text_layout(
+                _size_ladder(_AMENITY_TEXT_SIZE_STOPS),
+                ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+                offset=OVERLAY_LABEL_OFFSET,
+            ),
+            "text-field": _OVERLAY_NAME_FIELD,
             # NO allow-overlap: collision-aware decluttering; sort-key
             # ASCENDING → the most important (named) places win
             "symbol-sort-key": _poi_sort_key(),
@@ -3017,6 +3047,23 @@ PRESENCE_PLACEMENTS: tuple[str, ...] = (PLACEMENT_KEEPER_BAND, PLACEMENT_STREET_
 #: ``icon-allow-overlap``); not a binding choice, so not in
 #: :data:`PRESENCE_PLACEMENTS`.
 PLACEMENT_TOP = "top"
+#: Just BELOW the interactive overlays' slot — between the labels an
+#: active overlay may displace (place ranks ≥ 15, streets, minor water)
+#: and the keepers (every peak, place rank ≤ 14): a band here yields to
+#: an overlay icon and to every keeper, and displaces a rank-≥15 village
+#: name (advisor 2026-12-27). The plain rail/metro halts ride it — the
+#: route-rich stations stay on the ``top``; reversible by moving them
+#: back. Not a binding choice.
+PLACEMENT_BELOW_OVERLAYS = "below-overlays"
+
+#: Every placement the composer reads off a layer's ``metadata`` (the
+#: two bindable ones plus the two fixed tiers).
+_COMPOSED_PLACEMENTS: tuple[str, ...] = (
+    PLACEMENT_KEEPER_BAND,
+    PLACEMENT_STREET_LABELS,
+    PLACEMENT_BELOW_OVERLAYS,
+    PLACEMENT_TOP,
+)
 
 #: Layer metadata key carrying a band's placement (the composer reads it;
 #: a layer without it takes the keeper band).
@@ -3137,12 +3184,13 @@ NO_LABEL_ZOOM: int = 23
 #: * the seven low-tier families (groceries, shopping, tourism, services,
 #:   finance, utilities, automotive) — by RULE (:func:`low_tier_presence`,
 #:   owner decision 2026-12-27: "Most or even all should have a presence
-#:   layer. No conflicts."): the overlay's band one zoom later, all raw at
-#:   z16 at the latest, NO names, BELOW the street labels, carried by the
-#:   MINOR band — the main band is empty, so nothing of these families
-#:   competes with transit, health or accommodations. E.g. groceries
-#:   z13 ≥ 60, z14 ≥ 50, z15 ≥ 45, z16 all; utilities/automotive z14 ≥ 60,
-#:   z15 ≥ 50, z16 all.
+#:   layer. No conflicts."): the overlay's band one or two zooms later
+#:   (:data:`POI_LOW_TIER_PRESENCE_SHIFT`), all raw at z16 at the latest,
+#:   NO names, BELOW the street labels, carried by the MINOR band — the
+#:   main band is empty, so nothing of these families competes with
+#:   transit, health or accommodations. E.g. groceries/shopping/services/
+#:   finance z14 ≥ 60, z15 ≥ 50, z16 all; tourism z12 ≥ 70 … z16 all;
+#:   utilities/automotive z14 ≥ 60, z15 ≥ 50, z16 all.
 
 #: A filter that matches no feature — the minor band of a family without
 #: one and the main band of a low-tier family (the template always
@@ -3171,21 +3219,38 @@ POI_LOW_TIER_FAMILIES: tuple[str, ...] = (
     "automotive",
 )
 
+#: How many zooms later than its overlay each low-tier presence starts
+#: (advisor 2026-12-27, density: Bern z15 read ~43 icons of a target ≈ 35
+#: per phone viewport). One zoom for tourism and the two z13 overlays;
+#: TWO for groceries, shopping, services and finance — they start at z14
+#: with the overlay's graduation bar (60 at z14, 50 at z15, all at z16)
+#: instead of z13.
+POI_LOW_TIER_PRESENCE_SHIFT: dict[str, int] = {
+    "groceries": 2,
+    "shopping": 2,
+    "services": 2,
+    "finance": 2,
+    "tourism": 1,
+    "utilities": 1,
+    "automotive": 1,
+}
+
 
 def _one_zoom_later(
-    gate: tuple[tuple[int, int], ...], cap: int
+    gate: tuple[tuple[int, int], ...], cap: int, shift: int = 1
 ) -> tuple[tuple[int, int], ...]:
-    """An overlay ladder shifted one zoom later, nothing beyond ``cap``
-    (a stop that would pass it takes ``cap``; an earlier stop landing on
-    the same zoom gives way to it)."""
-    shifted: dict[int, int] = {min(zoom + 1, cap): bar for zoom, bar in gate}
+    """An overlay ladder shifted ``shift`` zooms later, nothing beyond
+    ``cap`` (a stop that would pass it takes ``cap``; an earlier stop
+    landing on the same zoom gives way to it)."""
+    shifted: dict[int, int] = {min(zoom + shift, cap): bar for zoom, bar in gate}
     return tuple(sorted(shifted.items()))
 
 
 def low_tier_presence(spec: AmenityOverlaySpec) -> PresenceSpec:
     """The presence of a low-tier family (owner decision 2026-12-27):
-    the overlay's band one zoom later — the overlay shows one zoom
-    earlier than its presence, as for tier A — everything raw at
+    the overlay's band one or two zooms later
+    (:data:`POI_LOW_TIER_PRESENCE_SHIFT` — the overlay shows earlier than
+    its presence, as for tier A), everything raw at
     :data:`PRESENCE_ALL_RAW_CAP` at the latest, never named, in the MINOR
     band under the street labels. The main band is empty
     (``match_nothing``, never reached): the template carries both bands
@@ -3193,6 +3258,7 @@ def low_tier_presence(spec: AmenityOverlaySpec) -> PresenceSpec:
     the ones the grammar defines while nothing of it competes with
     transit, health or accommodations. The tiles are the overlay's
     (:func:`poi_presence_bindings` copies its tile-URL bindings)."""
+    shift = POI_LOW_TIER_PRESENCE_SHIFT[spec.subtree]
     return PresenceSpec(
         primary=PresenceBand(
             min_zoom=NEVER_ZOOM,
@@ -3202,10 +3268,10 @@ def low_tier_presence(spec: AmenityOverlaySpec) -> PresenceSpec:
             match_nothing=True,
         ),
         minor=PresenceBand(
-            min_zoom=spec.raw_min_zoom + 1,
+            min_zoom=spec.raw_min_zoom + shift,
             label_min_zoom=NO_LABEL_ZOOM,
             placement=PLACEMENT_STREET_LABELS,
-            gate=_one_zoom_later(spec.gate, PRESENCE_ALL_RAW_CAP),
+            gate=_one_zoom_later(spec.gate, PRESENCE_ALL_RAW_CAP, shift),
         ),
     )
 
@@ -3228,7 +3294,9 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
             min_zoom=15,
             label_min_zoom=17,
             placement=PLACEMENT_STREET_LABELS,
-            gate=((15, 60), (16, 45), (17, 0)),
+            # practices & pharmacies: the z15 bar a little higher since
+            # 2026-12-27 (advisor, Bern z15 density)
+            gate=((15, 65), (16, 45), (17, 0)),
             exclude_kinds=tuple(_health_kind(kind) for kind in HEALTH_FACILITY_KINDS),
         ),
     ),
@@ -4846,8 +4914,26 @@ TRANSPORT_PRESENCE_STATION_FLOOR: int = 12
 TRANSPORT_PRESENCE_BUS_FLOOR: int = 15
 #: Standalone stops (bus stops): owner 2026-12-24 — "only show early when
 #: active": z16 as presence (names z17); the interactive transport
-#: overlay keeps them from z14.
+#: overlay keeps them from z14. Single-route bus/tram "stations"
+#: (Transitland stop areas typed ``location_type`` 1) join them at z16
+#: (advisor 2026-12-27): z15 means REAL, multi-route stations only.
 TRANSPORT_PRESENCE_STOP_FLOOR: int = 16
+
+#: Two routes or more: the station's serialized ``route_onestop_ids`` is
+#: longer than this (~13–14 chars per route: one route 13–17 chars, two
+#: 27+, measured on the Bern z12 tile — single-route bus "stations" 14–17,
+#: Bärenplatz 258, Bahnhof 908).
+TRANSPORT_PRESENCE_MULTI_ROUTE_IDS_LENGTH: int = 20
+
+
+def _transport_presence_multi_route() -> list[Any]:
+    """A REAL station: served by two routes or more (the route-count proxy
+    of :func:`_transport_presence_route_rich`, at its lowest bar)."""
+    return [
+        ">",
+        ["length", ["coalesce", ["get", "route_onestop_ids"], ""]],
+        TRANSPORT_PRESENCE_MULTI_ROUTE_IDS_LENGTH,
+    ]
 
 
 #: The feed that owns the Swiss stations in Transitland's tiles.
@@ -4893,7 +4979,20 @@ def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]
     choices: list[Any] = [
         ["all", ["any", *bands[zoom]], [">=", ["zoom"], zoom]] for zoom in zooms
     ]
-    choices.append([">=", ["zoom"], TRANSPORT_PRESENCE_BUS_FLOOR])
+    # the catch-all band — every station of a mode the table does not
+    # name (tram, trolleybus, bus): REAL stations, served by two routes or
+    # more, from z15; Transitland types plain bus stop areas as
+    # ``location_type`` 1 too, and those single-route "stations" wait for
+    # the stops' floor (advisor 2026-12-27: ~6 of them drew at z15 in the
+    # Bern phone viewport beside the bus stops that only start at z16)
+    choices.append(
+        [
+            "all",
+            _transport_presence_multi_route(),
+            [">=", ["zoom"], TRANSPORT_PRESENCE_BUS_FLOOR],
+        ]
+    )
+    choices.append([">=", ["zoom"], TRANSPORT_PRESENCE_STOP_FLOOR])
     conditions: list[Any] = [
         ["==", ["get", "location_type"], 1],
         _transport_presence_not_a_foreign_twin(),
@@ -4940,6 +5039,18 @@ def _transport_presence_route_rich() -> list[Any]:
 
 #: Half a rank over the longest route list the key looks at (1500 chars).
 TRANSPORT_PRESENCE_RICHNESS_WEIGHT = 0.5 / 1500
+
+
+def _transport_presence_rail_filter(*, rich: bool) -> list[Any]:
+    """The rail/metro stations — the main filter — split by route
+    richness (advisor 2026-12-27): ``rich`` keeps the interchanges and
+    trailheads (:func:`_transport_presence_route_rich`), which ride the
+    ``top`` tier; otherwise the plain halts, which compose just below
+    the overlays' slot (an Eyholz-type halt culled a groceries cluster
+    from 8 px away)."""
+    filt = _transport_presence_station_filter(main=True)
+    clause = _transport_presence_route_rich()
+    return [*filt, clause if rich else ["!", clause]]
 
 
 def _transport_presence_sort_key() -> list[Any]:
@@ -5103,43 +5214,64 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             icons["metadata"] = {PRESENCE_PLACEMENT_KEY: placement}
             # the hover plate rides its icons' tier (see the template band)
             hover["metadata"] = deepcopy(icons["metadata"])
-            if placement == PLACEMENT_TOP:
-                # the whole band rides the top tier: plate and twin stay
+            if placement in (PLACEMENT_TOP, PLACEMENT_BELOW_OVERLAYS):
+                # the whole band rides the tier: plate and twin stay
                 # right under / over their icons
                 plate["metadata"] = deepcopy(icons["metadata"])
                 twin["metadata"] = deepcopy(icons["metadata"])
         return layers
 
-    # rail/metro stations are the FIRST-placed symbol layer of the whole
-    # style (``top`` placement: the end of the layer list — advisor
-    # 2026-12-24: Bern HB lost its box to the "Bern" city label at z13)
-    # but collision-aware like every other band: ``icon-allow-overlap``
-    # drew duplicate station records twice (Zürich HB) and let overlay
-    # icons sit on stations. The other modes yield to them.
+    # the ROUTE-RICH rail/metro stations are the FIRST-placed symbol
+    # layer of the whole style (``top`` placement: the end of the layer
+    # list — advisor 2026-12-24: Bern HB lost its box to the "Bern" city
+    # label at z13) but collision-aware like every other band:
+    # ``icon-allow-overlap`` drew duplicate station records twice (Zürich
+    # HB) and let overlay icons sit on stations. The other modes yield to
+    # them. Names from z14 (Bern HB, Interlaken Ost, the Kandersteg
+    # trailhead), one weight heavier (12 → 13 px).
     stations = band(
         "stations",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
-        filt=_transport_presence_station_filter(main=True),
+        filt=_transport_presence_rail_filter(rich=True),
         placement=PLACEMENT_TOP,  # placed before every other symbol layer
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         extra_layout={"icon-padding": 3},
         text_layout={
             **_poi_text_layout(
-                # names from z14 for the route-rich stations (Bern HB,
-                # Interlaken Ost, the Kandersteg trailhead — never the
-                # small halts), every rail/metro station from z16; one
-                # weight heavier (12 → 13 px)
                 [
                     "step",
                     ["zoom"],
                     0,
                     TRANSPORT_PRESENCE_ROUTE_RICH_NAME_ZOOM,
-                    ["case", _transport_presence_route_rich(), 12, 0],
+                    12,
                     TRANSPORT_PRESENCE_STATION_NAME_ZOOM,
                     13,
                 ],
                 ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
+                offset=1.0,
+            ),
+            "text-field": ["coalesce", ["get", "stop_name"], ""],
+        },
+    )
+    # the PLAIN rail/metro halts (not route-rich) compose just below the
+    # overlays' slot (advisor 2026-12-27: an active overlay icon may
+    # displace a halt — the Eyholz halt culled the Coop+Landi cluster
+    # from 8 px away — and so may every keeper); names from z16.
+    # Reversible: move them back to ``top`` (the owner's call is pending).
+    halts = band(
+        "stations-halts",
+        minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
+        filt=_transport_presence_rail_filter(rich=False),
+        placement=PLACEMENT_BELOW_OVERLAYS,
+        icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
+        radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
+        extra_layout={"icon-padding": 3},
+        text_layout={
+            **_poi_text_layout(
+                ["step", ["zoom"], 0, TRANSPORT_PRESENCE_STATION_NAME_ZOOM, 13],
+                ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
+                offset=1.0,
             ),
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
@@ -5169,9 +5301,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
     )
-    # later layer = placed first = wins a collision: the rail/metro layer
-    # last of the high tier
-    layers: list[dict[str, Any]] = [*other_stations, *stations, *stops]
+    # later layer = placed first = wins a collision: the rail/metro layers
+    # last of the block (their tiers are the composer's business)
+    layers: list[dict[str, Any]] = [*other_stations, *stations, *halts, *stops]
     return {
         # A PRESENCE-layer style document (role=presence row, one per
         # family, composed into the basemaps linked to it): spec-legal
@@ -5365,13 +5497,13 @@ def accommodations_presence_style() -> dict[str, Any]:
 #
 # The Liberty-derived fallback basemap names its peaks differently —
 # peak-rank* — and Liberty lists its layers the other way round, the
-# peak labels FIRST (under everything). Its fixture moves the four peak
-# layers up next to the city labels: immediately before label_village in
-# the layer list, so they draw UNDER the village, town and city labels
-# and over everything below. The band knows the Liberty peak ids, and
-# "before the first keeper layer" means the same thing there as in the
-# MTK basemaps (owner 2026-11-28: presence drew under every label on the
-# fallback).
+# peak labels FIRST (under everything). Its fixture lists the four peak
+# layers directly after label_village, so they draw OVER the village
+# labels and under the town and city labels (owner 2026-12-27, see the
+# village band below; until then they sat under the village labels and
+# the presence drew under every label — owner 2026-11-28). The band
+# knows the Liberty peak ids, and "before the first keeper layer" means
+# the same thing there as in the MTK basemaps.
 #
 # Only the peaks. ``label_city`` is NOT added: it would also match the
 # VISIBLE world-satellite-hybrid basemap (label_city at index 33) —
@@ -5387,6 +5519,30 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
     "peak-rank",
 )
 
+#: The labels an ACTIVE overlay may displace and the PASSIVE presence
+#: yields to — the basemap's village and hamlet names of Maptoolkit DATA
+#: rank ≥ 15 (Brigerbad, Glis, Unterseen, hamlets; advisor 2026-12-27,
+#: on the groceries "empty band" at Eyholz z12: an overlay the user
+#: turned on must not be culled by them). The wodore MTK basemaps split
+#: ``place_point_label_rank_3`` (data ranks 14–17) at 14/15 into
+#: ``…_ge15`` (this band) and ``…_le14`` (Kandersteg, Naters, Frutigen,
+#: Adelboden, Wilderswil, Lauterbrunnen, Wengen, Eyholz — a keeper that
+#: keeps the ``place_point_label_rank_3`` prefix); ``place_line_label_rank_3``
+#: belongs to the ≥ 15 group. Ranks 14 and under, every peak and the
+#: route-rich rail/metro stations win against an overlay icon (the
+#: 2026-11-23 rule); the passive presence yields exactly as before,
+#: being basemap content. The authored documents list every keeper above
+#: this group, so the overlay anchor (the FIRST keeper in style order,
+#: the frontend's ``resolveOverlayAnchor`` cap — ``place_peak_label_rank_3``
+#: in MTK) sits above the villages and the presence cap
+# (:func:`presence_cap_index`) below them. The OpenFreeMap fallback is
+#: not split (its ``village`` class has no rank cut): there overlays
+# stay below every village label, as before.
+VILLAGE_LABEL_PREFIXES: tuple[str, ...] = (
+    "place_point_label_rank_3_ge15",
+    "place_line_label_rank_3",
+)
+
 
 #: Bump on EVERY change to how a basemap is composed from its rows —
 #: compose_basemap_style, the keeper band above, a presence style's
@@ -5395,7 +5551,7 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
 #: rotates ``?v=`` even when no row's data changed (otherwise an
 #: immutable URL could serve the previous stacking for up to a year).
 #: Same pattern as the tile sources' ``revision`` (tile_assets.py).
-STYLE_COMPOSITION_REVISION = 7  # 7: every POI family has a presence (seven low-tier blocks composed); 6: top tier (rail/metro stations placed first); 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
+STYLE_COMPOSITION_REVISION = 8  # 8: overlays above the village labels, the presence below them (the village band); 7: every POI family has a presence (seven low-tier blocks composed); 6: top tier (rail/metro stations placed first); 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
 
 #: Serve order of the presence blocks — the cross-family collision
 #: priority (advisor 2026-12-24: MapLibre places the LAST layer of a
@@ -5426,16 +5582,33 @@ def presence_serve_key(slug: str) -> tuple[int, str]:
 
 
 def keeper_label_index(layers: list[dict[str, Any]]) -> int | None:
-    """Index of the FIRST keeper-label layer in a style's layer list.
-
-    The bottom of the band a POI block must stay below — ``None`` when
-    the style has no keeper labels (raster/external basemaps).
-    """
+    """Index of the FIRST keeper-label layer in a style's layer list —
+    the bottom of the band interactive overlays stay below (the
+    ``places`` anchor, the frontend's cap) — ``None`` when the style has
+    no keeper labels (raster/external basemaps)."""
     return next(
         (
             index
             for index, layer in enumerate(layers)
             if str(layer.get("id", "")).startswith(KEEPER_LABEL_PREFIXES)
+        ),
+        None,
+    )
+
+
+def presence_cap_index(layers: list[dict[str, Any]]) -> int | None:
+    """Index of the first KEEPER **or village** label layer in a style's
+    layer list — the bottom of the label stack the PASSIVE presence's
+    high tier stays below (one group lower than the interactive
+    overlays: a village or hamlet name wins against a presence icon and
+    loses against an overlay icon, owner 2026-12-27). ``None`` when the
+    style has neither (raster/external basemaps)."""
+    prefixes = (*KEEPER_LABEL_PREFIXES, *VILLAGE_LABEL_PREFIXES)
+    return next(
+        (
+            index
+            for index, layer in enumerate(layers)
+            if str(layer.get("id", "")).startswith(prefixes)
         ),
         None,
     )
@@ -5472,12 +5645,12 @@ def _is_basemap_label(layer: Mapping[str, Any]) -> bool:
 
 def street_label_index(layers: list[dict[str, Any]]) -> int | None:
     """Where a LOW-tier presence band goes: the index of the FIRST street
-    label layer below the keeper band — the band lands right above it in
+    label layer below the presence cap — the band lands right above it in
     the list, i.e. below every street name. No street labels: before the
-    first text-bearing symbol layer below the keeper band (every label
+    first text-bearing symbol layer below the presence cap (every label
     wins); no such layer either: ``None`` (:func:`compose_basemap_style`
-    then takes the keeper band, or appends)."""
-    limit = keeper_label_index(layers)
+    then takes the cap, or appends)."""
+    limit = presence_cap_index(layers)
     if limit is None:
         limit = len(layers)
     for index, layer in enumerate(layers[:limit]):
@@ -5492,12 +5665,12 @@ def street_label_index(layers: list[dict[str, Any]]) -> int | None:
 
 def layer_placement(layer: Mapping[str, Any]) -> str:
     """The presence band a layer belongs to: ``PLACEMENT_KEEPER_BAND``
-    unless the layer's ``metadata`` names ``PLACEMENT_STREET_LABELS`` or
-    ``PLACEMENT_TOP``."""
+    unless the layer's ``metadata`` names ``PLACEMENT_STREET_LABELS``,
+    ``PLACEMENT_BELOW_OVERLAYS`` or ``PLACEMENT_TOP``."""
     metadata = layer.get("metadata")
     if isinstance(metadata, dict):
         placement = metadata.get(PRESENCE_PLACEMENT_KEY)
-        if placement in (PLACEMENT_STREET_LABELS, PLACEMENT_TOP):
+        if placement in _COMPOSED_PLACEMENTS:
             return str(placement)
     return PLACEMENT_KEEPER_BAND
 
@@ -5518,18 +5691,20 @@ def compose_basemap_style(
       ``anchors[block["slot"]]["before"]``, the SAME insertion-point
       system the frontend uses for overlays (one mechanism, no
       per-basemap name lists in the block). No anchor for the slot (the
-      presence rows carry none): directly BELOW the keeper-label band
-      (``KEEPER_LABEL_PREFIXES``) — where the frontend places interactive
-      overlays, so a passive presence reads like its overlay (owner
-      2026-11-27: a station icon hid behind a street name). The band
-      starts at the FIRST keeper layer in style order — in the MTK
-      basemaps ``place_peak_label_rank_3``: everything above that index
-      (place and peak labels from rank 3 up, there also the water labels
-      from rank 3 up) is placed before the icons and stays on top;
+      presence rows carry none): directly BELOW the label stack from the
+      village labels up (:func:`presence_cap_index` — keepers and
+      ``VILLAGE_LABEL_PREFIXES``): a village or hamlet name wins against
+      a passive icon, and so does every city and peak — while the
+      INTERACTIVE overlays sit one group higher, before the first keeper
+      (the ``places`` anchor), above the village labels (owner
+      2026-12-27). In the MTK basemaps the cap is
+      ``place_line_label_rank_3``: everything above it — the rank-3
+      place labels, all peak labels from rank 3 up, place and water
+      labels of ranks 1–2 — is placed before the icons and stays on top;
       everything in between moves below them — roads, paths, parks,
-      contour labels, place and water ranks 4–5. No keeper labels
-      (external basemap): before the first symbol layer carrying a
-      ``text-field`` (the label band — POIs belong there); no symbols
+      contour labels, place and water ranks 3–5. No keeper or village
+      labels (external basemap): before the first symbol layer carrying
+      a ``text-field`` (the label band — POIs belong there); no symbols
       at all: append.
     * a presence block's layers whose ``metadata`` names the
       ``street-labels`` placement (:data:`PRESENCE_PLACEMENT_KEY` — the
@@ -5537,10 +5712,16 @@ def compose_basemap_style(
       street labels instead (:func:`street_label_index`): placed after
       every street name, they yield to them and fill the gaps. The high
       tier keeps its block order;
+    * a layer whose ``metadata`` names the ``below-overlays`` placement
+      (:data:`PLACEMENT_BELOW_OVERLAYS`: the plain rail/metro halts) goes
+      just below the overlays' slot — before the FIRST keeper layer in
+      style order, i.e. above the labels an active overlay may displace
+      (place ranks ≥ 15) and under every keeper; without keepers, right
+      above the high tiers just placed;
     * a layer whose ``metadata`` names the ``top`` placement
-      (:data:`PLACEMENT_TOP`: the rail/metro stations) goes to the very
-      END of the layer list — placed before every other symbol layer
-      (the basemap's place labels too) and drawn above the overlays;
+      (:data:`PLACEMENT_TOP`: the route-rich rail/metro stations) goes to
+      the very END of the layer list — placed before every other symbol
+      layer (the basemap's place labels too) and drawn above the overlays;
     * the blocks' ``wd:selected_twins`` manifests
       (:data:`SELECTED_TWINS_METADATA_KEY`) append to the basemap's own,
       in block order — the composed document lists every selection twin
@@ -5595,6 +5776,11 @@ def compose_basemap_style(
         high = [
             layer for layer in layers if layer_placement(layer) == PLACEMENT_KEEPER_BAND
         ]
+        below_overlays = [
+            layer
+            for layer in layers
+            if layer_placement(layer) == PLACEMENT_BELOW_OVERLAYS
+        ]
         index: int | None = None
         slot = block.get("slot")
         if slot and isinstance(anchors, dict):
@@ -5604,10 +5790,10 @@ def compose_basemap_style(
                 if slot_anchor["before"] in ids:
                     index = ids.index(slot_anchor["before"])
         if index is None:
-            # keeper band first, then the label band (see docstring)
-            keeper = keeper_label_index(doc["layers"])
-            if keeper is not None:
-                index = keeper
+            # below the village labels first, then the label band (see docstring)
+            cap = presence_cap_index(doc["layers"])
+            if cap is not None:
+                index = cap
         if index is None:
             # label-band fallback: first symbol layer with a text field
             for i, layer in enumerate(doc["layers"]):
@@ -5619,6 +5805,15 @@ def compose_basemap_style(
             doc["layers"].extend(deepcopy(high))
         else:
             doc["layers"][index:index] = deepcopy(high)
+        if below_overlays:
+            # just below the overlays' slot: before the first keeper in
+            # style order (the slot's bottom — the village labels an
+            # overlay may displace lie under it); later blocks land above
+            # earlier ones, as everywhere in the composer
+            slot = keeper_label_index(doc["layers"])
+            if slot is None:
+                slot = len(doc["layers"]) if index is None else index + len(high)
+            doc["layers"][slot:slot] = deepcopy(below_overlays)
         twins = document_twins(block)
         if twins:
             _append_selected_twins(doc, twins)

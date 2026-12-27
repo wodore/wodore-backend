@@ -18,7 +18,11 @@ from typing import Any
 
 import pytest
 
-from tests.apps.basemaps.test_style_profiles import PRESENCE_LOW_STACK, PRESENCE_STACK
+from tests.apps.basemaps.test_style_profiles import (
+    PRESENCE_HALTS_STACK,
+    PRESENCE_LOW_STACK,
+    PRESENCE_STACK,
+)
 
 from django.core.cache import cache
 from django.core.management import call_command
@@ -27,7 +31,6 @@ from django.test import Client
 from server.apps.basemaps import binding
 from server.apps.basemaps import seed_lib as lib
 from server.apps.basemaps.models import MapLayer, MapStyleTemplate
-from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
 
 FAMILIES = lib.POI_PRESENCE_FAMILIES
 WODORE_BASEMAPS = (
@@ -98,16 +101,20 @@ class TestPoiPresenceServing:
         for basemap in WODORE_BASEMAPS:
             document = _served(basemap)
             ids = [layer["id"] for layer in document["layers"]]
-            keeper = next(
-                index
-                for index, layer_id in enumerate(ids)
-                if layer_id.startswith(KEEPER_LABEL_PREFIXES)
-            )
-            # the high tier at the keeper band; the low tier below the
-            # street labels, ahead of it (the full stack is pinned in
+            # the HIGH tier ends at the presence cap: below the rank-≥15
+            # labels on MTK, below the keepers on the (unsplit) fallback —
+            # where the plain halts sit right under the keeper band
+            # (advisor 2026-12-27; the full stack is pinned in
             # test_style_profiles)
-            assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
-            assert set(PRESENCE_LOW_STACK) <= set(ids[: keeper - len(PRESENCE_STACK)])
+            if "place_point_label_rank_3_ge15" in ids:
+                cap = ids.index("place_point_label_rank_3_ge15")
+            else:
+                cap = ids.index(PRESENCE_HALTS_STACK[0])
+                assert ids[cap : cap + len(PRESENCE_HALTS_STACK)] == (
+                    PRESENCE_HALTS_STACK
+                )
+            assert ids[cap - len(PRESENCE_STACK) : cap] == PRESENCE_STACK
+            assert set(PRESENCE_LOW_STACK) <= set(ids[: cap - len(PRESENCE_STACK)])
             assert len(ids) == len(set(ids))
             sprites = {sprite["id"]: sprite["url"] for sprite in document["sprite"]}
             for family in FAMILIES:

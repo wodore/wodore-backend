@@ -406,17 +406,19 @@ class AmenityStyleContractTests(SimpleTestCase):
                 assert selected(selected=False, hovered=True) == 0, (name, key)
                 assert selected(selected=True, hovered=True) == 1, (name, key)
 
-    def test_accommodations_icons_are_collision_aware_clusters_always_draw(
+    def test_accommodations_icons_and_clusters_are_collision_aware(
         self,
     ) -> None:
         """Supersedes the 2026-11-23 "always draw and never claim"
         exemption (owner 2026-12-24: "it should not collide — hide by
         importance"): the raw icons yield to what was placed before them
-        and claim their box; the clusters always draw (a cluster stands
-        in for every member) and claim too — a passive presence icon or
-        a minor basemap label placed after them gives way. The plate
-        sits ABOVE the label band through the slot anchor, so the
-        city/peak keepers are placed before the overlay and survive."""
+        and claim their box. The clusters collide like every other
+        family's since 2026-12-27 (advisor: ``icon-overlap: always``
+        without ``icon-ignore-placement`` made them claim space from z5
+        in the overlay slot, above the village labels — a cluster could
+        evict a rank-≥15 name it never needed to). The plates sit ABOVE
+        the label band through the slot anchor, so the city/peak keepers
+        are placed before the overlay and survive."""
         style = lib.ACCOMMODATIONS_STYLE
         by_id = {layer["id"]: layer for layer in style["layers"]}
         raw = by_id["wd-accommodations"]["layout"]
@@ -425,8 +427,10 @@ class AmenityStyleContractTests(SimpleTestCase):
         assert raw["symbol-sort-key"] == lib._poi_sort_key()
         assert raw["icon-padding"] == lib._OVERLAY_ICON_PADDING
         clusters = by_id["wd-accommodations-clusters"]["layout"]
-        assert clusters["icon-overlap"] == "always"
+        assert "icon-overlap" not in clusters
+        assert "icon-allow-overlap" not in clusters
         assert "icon-ignore-placement" not in clusters
+        assert clusters["symbol-sort-key"] == lib._poi_sort_key()
 
     def test_subset_sprites_are_regular_packs(self) -> None:
         """Leaflet rasterizes sprite sheets as plain images — SDF packs

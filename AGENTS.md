@@ -598,9 +598,54 @@ slot's anchor, so lines and icons never share an insertion point (owner
 `ways` and the toggle order decided).
 
 - `places` anchors are the keeper-label band bottom
-  (`seed_lib.KEEPER_LABEL_PREFIXES`) on the wodore basemaps — where the
-  passive presence is composed too; `routes` anchors sit above the road
+  (`seed_lib.KEEPER_LABEL_PREFIXES`) on the wodore basemaps — the FIRST
+  keeper layer in style order (`place_peak_label_rank_3` on MTK,
+  `peak-rank1` on the OFM fallback); the client's `resolveOverlayAnchor`
+  never places an overlay above it. `routes` anchors sit above the road
   network (routes run ON roads) and under every label.
+- **Overlay vs village labels (advisor 2026-12-27, refined rule):** an
+  ACTIVE overlay icon may displace place labels of Maptoolkit DATA rank
+  ≥ 15, street names, minor water and the passive presence; it yields to
+  place rank ≤ 14, every peak and the route-rich rail/metro stations.
+  The wodore MTK basemaps split `place_point_label_rank_3` (data ranks
+  14–17) at 14/15 — `…_ge15` (+ `place_line_label_rank_3`) below the
+  overlay slot, `…_le14` above it, a keeper by prefix (Kandersteg,
+  Naters, Eyholz …); both halves keep the `place_point_label_rank_3`
+  prefix so every band detection keeps working, and their `text-padding`
+  steps 9 → 4 px from z12. Stack bottom → top: low presence · street +
+  rank 4–5 labels · high presence · rank ≥ 15 labels · **overlay slot** ·
+  keepers (peaks, rank ≤ 14) · route-rich stations (`top`); the plain
+  rail halts (`below-overlays`) sit right UNDER the slot, between the
+  ≥ 15 labels and the keepers. `seed_lib.VILLAGE_LABEL_PREFIXES`
+  is the presence cap (`presence_cap_index`); the passive presence stays
+  below the ≥ 15 labels exactly as before. The OFM fallback is not split
+  (no rank cut in its `village` class): overlays stay below its village
+  labels. Consequence to know: an icon under a KEEPER village label's
+  box still loses (Eyholz z12.45: Aldi 13 px from the "Eyholz" dot —
+  draws from z13).
+- Overlay NAMES only from z14 (`_OVERLAY_NAME_FIELD`: an empty
+  `text-field` places no box; `text-opacity: 0` still collides) — the
+  ten POI overlays + accommodations; huts keep theirs. The overlays'
+  clusters collide like their raw icons (the accommodations exemption
+  `icon-overlap: always` is gone).
+- **Label anchor policy (owner 2026-12-27), the same everywhere:** a
+  MapLibre anchor names the side of the TEXT touching the icon (`left`
+  puts the name RIGHT of the icon, `bottom` ABOVE it). Names go right
+  first, then left, then DROP (`text-variable-anchor ["left", "right"]`,
+  `text-optional`); `text-radial-offset` presence 0.8 em, rail/metro
+  1.0, overlays z12 1.0 → z14 1.1 → z15+ 1.25; `text-padding` 2,
+  `text-max-width` 8, `text-justify auto`, no `text-anchor`. Taste call
+  flagged in the PR: below-the-icon is equally conventional (Mapy).
+- **Transit bands (advisor 2026-12-27):** the rail/metro stations split
+  by route richness — route-rich (`route_onestop_ids` > 45 chars) ride
+  `top`, the plain halts `below-overlays` (reversible). z15 means REAL
+  stations only (`route_onestop_ids` > 20 chars = two routes or more);
+  single-route bus "stations" join the stops at z16.
+- **Density (advisor 2026-12-27, Bern z15 target ≈ 35/viewport):**
+  groceries/shopping/services/finance presence from z14 (60 / 50 / 0 at
+  z14–16), tourism z12 (70 …), utilities/automotive z14; minor-health
+  bar 65 at z15. Measured Bern z15 presence-only after: 47 (restaurants
+  14, transit 12, outdoor 9 — not in the advisor's levers).
 - Raster basemaps carry NO anchors (overlays stack on top in slot order).
   An anchor naming a layer the style lacks is dropped by the client —
   that slot lands on top.
@@ -838,12 +883,8 @@ accommodations. Never type a low-tier band — change the rule.
   the category icon scaled 1.1× at count 2 → 1.4× at ≥ 8
   (`_CLUSTER_COUNT_SCALE`; the frontend's `-cluster-count` suffix
   convention is only read by the Leaflet fallback). Overlay raw icons and
-  clusters are collision-aware and sit BELOW the basemap's rank-3 place
-  labels and the transit `top` tier: at z12 around Eyholz the village
-  labels ("Brigerbad", "Riiti") and the rail halt's icon cull every
-  groceries symbol (the owner's "empty band" 2026-12-27 — the gate and
-  the tiles admit the Aldi icon and a 2-cluster there; hiding those
-  layers in the app makes them appear). A string starting with `/`
+  clusters are collision-aware in the overlay slot (see "Slots and
+  anchors" for the village-label rule). A string starting with `/`
   anywhere in a style is the
   serve-time URL-resolution marker (it is prefixed with the tile host) —
   never use `["/", …]` in an

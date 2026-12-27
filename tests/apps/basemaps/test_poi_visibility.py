@@ -38,6 +38,7 @@ from typing import Any
 import pytest
 
 from tests.apps.basemaps.test_style_profiles import (
+    PRESENCE_HALTS_STACK,
     PRESENCE_LOW_STACK,
     PRESENCE_STACK,
     PRESENCE_TOP_STACK,
@@ -177,6 +178,12 @@ def _matches(filt: Any, zoom: float, **props: Any) -> bool:
         if op == "in":
             needle, haystack = run(args[0]), run(args[1])
             return isinstance(haystack, str) and needle in haystack
+        if op == "length":
+            return len(run(args[0]))
+        if op == "coalesce":
+            return next(
+                (value for arg in args if (value := run(arg)) is not None), None
+            )
         if op == "case":
             *pairs, fallback = args
             for condition, value in zip(pairs[::2], pairs[1::2], strict=True):
@@ -289,24 +296,39 @@ class TestPresenceSpecs:
             "utilities",
             "automotive",
         )
-        # family: (presence icon floor, presence gate)
+        # family: (presence icon floor, presence gate) — groceries,
+        # shopping, services and finance start at z14 with the overlay's
+        # graduation bar (advisor 2026-12-27, Bern z15 density), tourism
+        # and the two z13 overlays one zoom after their overlay
         expected = {
-            "groceries": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
-            "shopping": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "groceries": (14, ((14, 60), (15, 50), (16, 0))),
+            "shopping": (14, ((14, 60), (15, 50), (16, 0))),
             "tourism": (12, ((12, 70), (13, 60), (14, 50), (16, 0))),
-            "services": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
-            "finance": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "services": (14, ((14, 60), (15, 50), (16, 0))),
+            "finance": (14, ((14, 60), (15, 50), (16, 0))),
             "utilities": (14, ((14, 60), (15, 50), (16, 0))),
             "automotive": (14, ((14, 60), (15, 50), (16, 0))),
+        }
+        assert lib.POI_LOW_TIER_PRESENCE_SHIFT == {
+            "groceries": 2,
+            "shopping": 2,
+            "tourism": 1,
+            "services": 2,
+            "finance": 2,
+            "utilities": 1,
+            "automotive": 1,
         }
         for family, (floor, gate) in expected.items():
             spec = lib.POI_PRESENCE_SPECS[family]
             overlay = lib.AMENITY_OVERLAYS[family]
+            shift = lib.POI_LOW_TIER_PRESENCE_SHIFT[family]
             assert spec.minor is not None, family
-            # the overlay's raw floor one zoom later, its ladder one zoom later
-            assert spec.minor.min_zoom == overlay.raw_min_zoom + 1 == floor, family
+            # the overlay's raw floor one or two zooms later, its ladder too
+            assert spec.minor.min_zoom == overlay.raw_min_zoom + shift == floor, family
             assert spec.minor.gate == gate, family
-            assert gate == lib._one_zoom_later(overlay.gate, lib.PRESENCE_ALL_RAW_CAP)
+            assert gate == lib._one_zoom_later(
+                overlay.gate, lib.PRESENCE_ALL_RAW_CAP, shift
+            )
             # all raw no later than the cap
             assert gate[-1][1] == 0 and gate[-1][0] <= lib.PRESENCE_ALL_RAW_CAP
             assert spec.minor.placement == lib.PLACEMENT_STREET_LABELS
@@ -476,11 +498,21 @@ class TestCollision:
                 # no layer forces its icon (rail/metro included: two
                 # records of one station must not both draw)
                 assert "icon-allow-overlap" not in layout, layer_id
-                if layer_id == "wd-basemap-transit-stations":
-                    # the first-placed layer of the style (``top``
-                    # placement) claims a slightly wider box
+                if layer_id in (
+                    "wd-basemap-transit-stations",
+                    "wd-basemap-transit-stations-halts",
+                ):
+                    # the rail/metro layers claim a slightly wider box; the
+                    # route-rich ones ride the ``top`` tier, the plain
+                    # halts the one just below the overlays' slot
                     assert layout["icon-padding"] == 3
-                    assert icons["metadata"] == {"wd:placement": lib.PLACEMENT_TOP}
+                    assert icons["metadata"] == {
+                        "wd:placement": (
+                            lib.PLACEMENT_TOP
+                            if layer_id == "wd-basemap-transit-stations"
+                            else lib.PLACEMENT_BELOW_OVERLAYS
+                        )
+                    }
                     continue
                 assert layout["icon-padding"] == lib._PRESENCE_ICON_PADDING, layer_id
 
@@ -757,7 +789,7 @@ class TestHoverPlates:
         layers = {
             layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
         }
-        for band in ("stations", "stations-other"):
+        for band in ("stations", "stations-halts", "stations-other"):
             hover = layers[f"wd-basemap-transit-{band}-hover"]
             icons = layers[f"wd-basemap-transit-{band}"]
             plate = layers[f"wd-basemap-transit-{band}-selected"]
@@ -771,17 +803,33 @@ class TestHoverPlates:
             "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
         }
         other = layers["wd-basemap-transit-stations-other-hover"]["filter"]
-        bus = {**home, "route_types_basic": '"[3]"'}  # a bus-only station
-        assert not _matches(other, 14, **bus)
-        assert _matches(other, lib.TRANSPORT_PRESENCE_BUS_FLOOR, **bus)
-        # the main layer's hover lifts rail/metro only
-        rail = {**home, "route_types_basic": '"[2]"'}
-        main = layers["wd-basemap-transit-stations-hover"]["filter"]
-        assert _matches(main, 12, **rail)
-        assert not _matches(main, 16, **bus)
+        # z15 means REAL bus stations (two routes or more); a single-route
+        # bus "station" waits for z16 (advisor 2026-12-27)
+        real_bus = {**home, "route_types_basic": '"[3]"', "route_onestop_ids": "r" * 40}
+        minor_bus = {
+            **home,
+            "route_types_basic": '"[3]"',
+            "route_onestop_ids": "r" * 14,
+        }
+        assert not _matches(other, 14, **real_bus)
+        assert _matches(other, lib.TRANSPORT_PRESENCE_BUS_FLOOR, **real_bus)
+        assert not _matches(other, 15, **minor_bus)
+        assert _matches(other, 16, **minor_bus)
+        # the main layer's hover lifts the ROUTE-RICH rail/metro stations
+        # only; the plain halts have their own hover in their own tier
+        rail = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 60}
+        halt = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 14}
+        main = layers["wd-basemap-transit-stations-hover"]
+        halts = layers["wd-basemap-transit-stations-halts-hover"]
+        assert _matches(main["filter"], 12, **rail)
+        assert not _matches(main["filter"], 16, **halt)
+        assert not _matches(main["filter"], 16, **real_bus)
+        assert _matches(halts["filter"], 12, **halt)
+        assert not _matches(halts["filter"], 16, **rail)
+        assert halts["metadata"] == {"wd:placement": lib.PLACEMENT_BELOW_OVERLAYS}
         # …and nothing of a foreign feed's copy of a Swiss station
         foreign = {**rail, "feed_onestop_id": "f-u-nl"}
-        assert not _matches(main, 16, **foreign)
+        assert not _matches(main["filter"], 16, **foreign)
 
     @pytest.mark.parametrize("group", GROUPS)
     def test_an_overlays_hover_plate_lifts_only_what_the_overlay_draws(
@@ -990,9 +1038,20 @@ class TestSelectionPlates:
             "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
             "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
         }
+        rich = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 60}
         one_of = {
-            "stations": {**home, "route_types_basic": '"[2]"'},  # a rail station
-            "stations-other": {**home, "route_types_basic": '"[0]"'},  # tram
+            "stations": rich,  # a route-rich rail station (top tier)
+            # a plain rail halt (its own band, below the overlays)
+            "stations-halts": {
+                **home,
+                "route_types_basic": '"[2]"',
+                "route_onestop_ids": "r" * 14,
+            },
+            "stations-other": {
+                **home,
+                "route_types_basic": '"[0]"',
+                "route_onestop_ids": "r" * 40,
+            },
             "stops": {"location_type": 0, "stop_name": "Brig, Weri"},
         }
         for band, feature in one_of.items():
@@ -1077,9 +1136,9 @@ class TestSelectionPlates:
                 ), where
                 assert not lib._has_zoom(entry["filter"]), where
         # huts, accommodations, ten POI overlays, two transport bands,
-        # accommodations presence, ten families × two bands, three
-        # transit bands
-        assert checked == 38
+        # accommodations presence, ten families × two bands, four
+        # transit bands (1 + 1 + 10 + 2 + 1 + 20 + 4)
+        assert checked == 39
 
     def test_the_transit_twins_publish_filters_without_their_floors(self) -> None:
         """The advisor's case: a tram station's icons start at z15, so the
@@ -1097,18 +1156,15 @@ class TestSelectionPlates:
             "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
             "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
         }
-        # (twin, the station's modes, a zoom BELOW the station's floor)
+        # (twin, the station's modes, its route list, a zoom BELOW the floor)
         cases = (
-            (
-                "wd-basemap-transit-stations-other-selected-icon",
-                '"[0]"',
-                14,
-            ),  # tram: z15
-            ("wd-basemap-transit-stations-selected-icon", '"[2]"', 11),  # rail: z12
+            ("wd-basemap-transit-stations-other-selected-icon", '"[0]"', "r" * 40, 14),
+            ("wd-basemap-transit-stations-selected-icon", '"[2]"', "r" * 60, 11),
+            ("wd-basemap-transit-stations-halts-selected-icon", '"[2]"', "r" * 14, 11),
         )
-        for twin_id, modes, below in cases:
+        for twin_id, modes, routes, below in cases:
             entry = manifest[twin_id]
-            station = {**home, "route_types_basic": modes}
+            station = {**home, "route_types_basic": modes, "route_onestop_ids": routes}
             floored = layers[entry["icons"]]["filter"]
             assert lib._has_zoom(floored)  # the icons keep their floors…
             assert not _matches(floored, below, **station)  # …which hide it below
@@ -1215,8 +1271,11 @@ class TestLabels:
             icons = _icons(_bound(family))[f"wd-basemap-{family}-icons"]
             layout = icons["layout"]
             assert layout["text-optional"] is True
-            assert layout["text-variable-anchor"] == ["right", "left", "top", "bottom"]
+            # the shared anchor policy (owner 2026-12-27): right of the
+            # icon first, then left, then the name drops
+            assert layout["text-variable-anchor"] == ["left", "right"]
             assert layout["text-radial-offset"] == 0.8
+            assert "text-anchor" not in layout
             assert layout["text-justify"] == "auto"
             assert layout["text-padding"] == 2
             assert layout["text-max-width"] == 8
@@ -1263,26 +1322,29 @@ class TestLabels:
         layers = _icons(lib.transport_presence_style())
         rail = layers["wd-basemap-transit-stations"]["layout"]
         # route-rich stations (interchanges, trailheads like Kandersteg:
-        # route_onestop_ids longer than 45 chars, ≥ 4 routes) from z14,
-        # every rail/metro station from z16
+        # route_onestop_ids longer than 45 chars, ≥ 4 routes) — the top
+        # layer since 2026-12-27 — from z14; the plain halts, their own
+        # layer below the overlays, from z16
         assert lib.TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH == 45
-        assert rail["text-size"] == [
-            "step",
-            ["zoom"],
-            0,
-            14,
-            ["case", lib._transport_presence_route_rich(), 12, 0],
-            16,
-            13,
-        ]
-        assert rail["text-font"] == [
-            "literal",
-            ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-        ]
+        assert rail["text-size"] == ["step", ["zoom"], 0, 14, 12, 16, 13]
+        halts = layers["wd-basemap-transit-stations-halts"]["layout"]
+        assert halts["text-size"] == ["step", ["zoom"], 0, 16, 13]
+        assert (
+            rail["text-font"]
+            == halts["text-font"]
+            == [
+                "literal",
+                ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+            ]
+        )
         other = layers["wd-basemap-transit-stations-other"]["layout"]
         assert other["text-size"] == ["step", ["zoom"], 0, 17, 11, 18, 12]
-        for layout in (rail, other):
+        for layout in (rail, halts, other):
             assert layout["text-field"] == ["coalesce", ["get", "stop_name"], ""]
+            # the shared anchor policy; rail/metro sit a little further out
+            assert layout["text-variable-anchor"] == ["left", "right"]
+        assert rail["text-radial-offset"] == halts["text-radial-offset"] == 1.0
+        assert other["text-radial-offset"] == 0.8
 
 
 class TestTransitBands:
@@ -1299,13 +1361,22 @@ class TestTransitBands:
             lib._transport_presence_not_a_foreign_twin(),
         ]
         bands = flt[3][1:]
-        # z12: rail/metro + the lifts; z13: ferry; then everything — tram,
-        # trolleybus and bus stations share the z15 catch-all band (owner
-        # 2026-12-25: Zürich z14 drew ~30 tram stops per screen)
-        assert [band[-1] for band in bands[:-1]] == [
+        # z12: rail/metro + the lifts; z13: ferry; then the catch-all band
+        # (advisor 2026-12-27): REAL stations — two routes or more — from
+        # z15, every station (single-route bus "stations" included) from
+        # z16, the stops' floor
+        assert [band[-1] for band in bands[:2]] == [
             [">=", ["zoom"], z] for z in (12, 13)
         ]
-        assert bands[-1] == [">=", ["zoom"], 15]
+        assert bands[2] == [
+            "all",
+            lib._transport_presence_multi_route(),
+            [">=", ["zoom"], 15],
+        ]
+        assert bands[3] == [">=", ["zoom"], 16]
+        assert bands[2][1][2] == lib.TRANSPORT_PRESENCE_MULTI_ROUTE_IDS_LENGTH == 20
+        # the main layer keeps rail/metro AND the route-rich stations only
+        assert flt[4][0] == "any" and flt[5] == lib._transport_presence_route_rich()
         tram = {0, 11}
         assert not tram & {basic for _zoom, basic in lib.TRANSPORT_PRESENCE_MODE_FLOORS}
 
@@ -1340,6 +1411,15 @@ class TestTransitBands:
                 "icons": "wd-basemap-transit-stations",
                 "id": "onestop_id",
                 "filter": layers["wd-basemap-transit-stations-selected"]["filter"],
+            },
+            {
+                "plate": "wd-basemap-transit-stations-halts-selected",
+                "twin": "wd-basemap-transit-stations-halts-selected-icon",
+                "icons": "wd-basemap-transit-stations-halts",
+                "id": "onestop_id",
+                "filter": layers["wd-basemap-transit-stations-halts-selected"][
+                    "filter"
+                ],
             },
             {
                 "plate": "wd-basemap-transit-stops-selected",
@@ -1439,7 +1519,25 @@ class TestOverlays:
             assert layout["icon-padding"] == lib._OVERLAY_ICON_PADDING
             assert layout["symbol-sort-key"] == lib._poi_sort_key()
             assert layout["text-optional"] is True
-            assert layout["text-radial-offset"] == 0.8
+            # names only from z14 (the overlay sits above the village
+            # labels: a symbol's name would evict them — an empty
+            # text-field places no box), the shared anchor policy with
+            # the overlays' offset ladder
+            assert layout["text-field"] == ["step", ["zoom"], "", 14, ["get", "name"]]
+            assert layout["text-variable-anchor"] == ["left", "right"]
+            assert layout["text-radial-offset"] == [
+                "interpolate",
+                ["linear"],
+                ["zoom"],
+                12,
+                1.0,
+                14,
+                1.1,
+                15,
+                1.25,
+            ]
+            assert "text-anchor" not in layout
+            assert layout["text-padding"] == 2 and layout["text-max-width"] == 8
             assert "text-translate" not in raw["paint"]
             # clusters: collision-aware (no exemption bound), sorted
             layer_ids = [layer["id"] for layer in document["layers"]]
@@ -1494,8 +1592,27 @@ class TestComposition:
     ) -> None:
         out = lib.compose_basemap_style(self._basemap(), self._blocks())
         ids = [layer["id"] for layer in out["layers"]]
-        keeper = ids.index("place_peak_label_rank_3")
-        assert ids[keeper - len(self.HIGH_TIER) : keeper] == self.HIGH_TIER
+        # the HIGH tier ends at the presence cap — the rank ≥ 15 place
+        # labels (advisor 2026-12-27: a hamlet name wins against a passive
+        # icon, loses against an active overlay icon) — then those labels,
+        # the overlay slot, the plain rail halts (just below the slot) and
+        # the first keeper (the overlay anchor) — place rank ≤ 14 and the
+        # peaks sit above it
+        cap = ids.index("place_point_label_rank_3_ge15")
+        assert ids[cap - len(self.HIGH_TIER) : cap] == self.HIGH_TIER
+        after = ids[cap:]
+        assert after[:2] == [
+            "place_point_label_rank_3_ge15",
+            "place_line_label_rank_3",
+        ]
+        assert after[2 : 2 + len(PRESENCE_HALTS_STACK)] == PRESENCE_HALTS_STACK
+        assert after[2 + len(PRESENCE_HALTS_STACK)] == "place_peak_label_rank_3"
+        assert ids.index("place_peak_label_rank_3") == lib.keeper_label_index(
+            out["layers"]
+        )
+        assert ids.index("place_point_label_rank_3_le14") > ids.index(
+            "place_peak_label_rank_3"
+        )
         # the LOW tier sits BELOW the first street label in style order
         # (road_path_label): placed after every street name, it yields
         street = ids.index("road_path_label")
@@ -1546,10 +1663,11 @@ class TestComposition:
             *self.LOW_TIER,
             "highway-name-path",
         ]
-        # no street labels: before the first text layer below the keeper band
+        # no street labels: before the first text layer below the presence
+        # cap (a village label is the cap itself — above the high tier)
         custom = [
             {"id": "a", "type": "fill"},
-            {"id": "label_village", "type": "symbol", "layout": {"text-field": "x"}},
+            {"id": "label_other", "type": "symbol", "layout": {"text-field": "x"}},
             {
                 "id": "place_peak_label_rank_3",
                 "type": "symbol",
@@ -1558,6 +1676,37 @@ class TestComposition:
             {"id": "city", "type": "symbol", "layout": {"text-field": "x"}},
         ]
         assert lib.street_label_index(custom) == 1
+        # the village labels are the cap: nothing of the high or low tier
+        # goes above them, and the interactive overlays' band (the first
+        # keeper) starts right after them
+        village_cap = [
+            {"id": "a", "type": "fill"},
+            {
+                "id": "place_point_label_rank_3_ge15",
+                "type": "symbol",
+                "layout": {"text-field": "x"},
+            },
+            {
+                "id": "place_peak_label_rank_3",
+                "type": "symbol",
+                "layout": {"visibility": "visible"},
+            },
+            {
+                "id": "place_point_label_rank_3_le14",
+                "type": "symbol",
+                "layout": {"text-field": "x"},
+            },
+        ]
+        assert lib.presence_cap_index(village_cap) == 1
+        assert lib.keeper_label_index(village_cap) == 2
+        assert lib.street_label_index(village_cap) is None
+        # the ≤ 14 split is a keeper by prefix (it keeps the rank_3 prefix
+        # without the ≥ 15 suffix): the frontend's and our band detection
+        # read the first keeper, ``place_peak_label_rank_3``, either way
+        assert not "place_point_label_rank_3_le14".startswith(
+            lib.VILLAGE_LABEL_PREFIXES
+        )
+        assert "place_point_label_rank_3_le14".startswith("place_point_label_rank_3")
         # no label at all below the keeper band: the low tier joins the
         # keeper band (below the high tier) instead of vanishing
         bare = [
@@ -1575,10 +1724,13 @@ class TestComposition:
         assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
         assert ids[-len(PRESENCE_TOP_STACK) - 1] == "place_peak_label_rank_3"
         # the low tier right under the high tier — never after it (a later
-        # layer is placed first and would outrank the high tier)
+        # layer is placed first and would outrank the high tier); without
+        # rank-≥15 labels the plain halts sit right under the keeper, above
+        # every high tier (their slot is the overlays', right below it)
         assert ids[1 : -len(PRESENCE_TOP_STACK) - 1] == [
             *self.LOW_TIER,
             *self.HIGH_TIER,
+            *PRESENCE_HALTS_STACK,
         ]
 
     def test_serve_order_is_explicit(self) -> None:
@@ -1601,8 +1753,9 @@ class TestComposition:
         )
 
     def test_composition_revision_bumped(self) -> None:
-        # 7: every POI family composes a presence block (owner 2026-12-27)
-        assert lib.STYLE_COMPOSITION_REVISION == 7
+        # 8: overlays above the village labels, the presence below them
+        # (owner 2026-12-27); 7: every POI family composes a presence block
+        assert lib.STYLE_COMPOSITION_REVISION == 8
 
 
 class TestAccommodationsPresence:

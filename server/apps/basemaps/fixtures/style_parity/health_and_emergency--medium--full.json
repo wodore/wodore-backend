@@ -779,7 +779,8 @@
         ]
       ],
       "layout": {
-        "text-field": ["get", "name"],
+        "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
         "text-size": [
           "interpolate",
           ["linear"],
@@ -791,13 +792,20 @@
           17,
           13
         ],
-        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-        "text-anchor": "bottom",
+        "text-variable-anchor": ["left", "right"],
+        "text-radial-offset": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          1.0,
+          14,
+          1.1,
+          15,
+          1.25
+        ],
         "text-justify": "auto",
-        "text-allow-overlap": false,
         "text-optional": true,
-        "text-variable-anchor": ["bottom", "top", "right", "left"],
-        "text-radial-offset": 0.8,
         "text-padding": 2,
         "text-max-width": 8,
         "text-line-height": 1.1,

@@ -2165,7 +2165,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         from server.apps.basemaps.seed_lib import (
             TRANSPORT_BASEMAP_SPRITE_ID,
             TRANSPORT_STYLE,
-            _transport_presence_station_filter,
+            _transport_presence_rail_filter,
             transport_presence_style,
             ungated_filter,
         )
@@ -2187,6 +2187,11 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
+            # the plain rail/metro halts — their own band since 2026-12-27
+            "wd-basemap-transit-stations-halts-hover",
+            "wd-basemap-transit-stations-halts-selected",
+            "wd-basemap-transit-stations-halts-selected-icon",
+            "wd-basemap-transit-stations-halts",
             "wd-basemap-transit-stops-hover",
             "wd-basemap-transit-stops-selected",
             "wd-basemap-transit-stops-selected-icon",
@@ -2201,7 +2206,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             plate,
             _twin,
             icon,
-            *_stops,
+            *_rest,
         ) = block["layers"]
         # SELECTION PLATE (owner 2026-11-27): a selected passive station
         # gets the same ring a selected overlay station gets. The overlay
@@ -2221,9 +2226,10 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the plate takes the icon's stations/mode filter WITHOUT its zoom
         # floors and carries no floor itself (a station picked below its
         # floor shows ring + icon, owner 2026-12-24)
-        assert plate["filter"] == ungated_filter(
-            _transport_presence_station_filter(main=True)
-        )
+        # (the top layer keeps the ROUTE-RICH stations since 2026-12-27;
+        # the plain halts are their own band)
+        assert icon["filter"] == _transport_presence_rail_filter(rich=True)
+        assert plate["filter"] == ungated_filter(icon["filter"])
         assert "minzoom" not in plate
         for key in ("circle-opacity", "circle-stroke-opacity"):
             assert plate["paint"][key] == overlay_plate["paint"][key], key
@@ -2481,7 +2487,9 @@ class TransportBasemapBlockTests(SimpleTestCase):
         village = ids.index("label_village")
         # the peak block sits immediately BEFORE the village labels in the
         # list (so it draws under them) and right after the village dots
-        # (drawn over them) — the first keeper layer in style order
+        # (drawn over them) — the first keeper layer in style order. The
+        # fallback is not rank-split (its ``village`` class has no cut):
+        # overlays stay below every village label there, as before.
         assert ids[village - 4 : village] == peaks
         assert ids[village - 5] == "village-dot"
         assert ids.index("label_city") > village
@@ -2521,9 +2529,15 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "wd-basemap-transit-stations-other",
             "wd-basemap-transit-stops-selected",
             "wd-basemap-transit-stops-selected-icon",
+            # no keeper here: the plain halts sit right above the high tier
+            # (their slot, the overlays', is the keeper band's bottom)
+            "wd-basemap-transit-stations-halts-hover",
+            "wd-basemap-transit-stations-halts-selected",
+            "wd-basemap-transit-stations-halts-selected-icon",
+            "wd-basemap-transit-stations-halts",
             "road_path_oneway_symbol",
             "later",
-            # the rail/metro stations: the END of the style (top tier)
+            # the route-rich rail/metro stations: the END of the style (top tier)
             "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
@@ -2570,6 +2584,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         from server.apps.basemaps.seed_lib import (
             compose_basemap_style,
             keeper_label_index,
+            presence_cap_index,
             transport_presence_style,
         )
 
@@ -2587,13 +2602,20 @@ class TransportBasemapBlockTests(SimpleTestCase):
                     "type": "symbol",
                     "layout": {"text-field": "x"},
                 },
+                # the MTK order since 2026-12-27: the rank-≥15 place
+                # labels, then the keepers above them
                 {
-                    "id": "place_peak_label_rank_3",
+                    "id": "place_point_label_rank_3_ge15",
                     "type": "symbol",
                     "layout": {"text-field": "x"},
                 },
                 {
                     "id": "place_line_label_rank_3",
+                    "type": "symbol",
+                    "layout": {"text-field": "x"},
+                },
+                {
+                    "id": "place_peak_label_rank_3",
                     "type": "symbol",
                     "layout": {"text-field": "x"},
                 },
@@ -2615,23 +2637,33 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "wd-basemap-transit-stops",
             "road_minor_label",
             "water_area_label_rank_5",
+            # the HIGH tier: below the rank-≥15 labels (the presence cap)
             "wd-basemap-transit-stations-other-hover",
             "wd-basemap-transit-stations-other-selected",
             "wd-basemap-transit-stations-other-selected-icon",
             "wd-basemap-transit-stations-other",
             "wd-basemap-transit-stops-selected",
             "wd-basemap-transit-stops-selected-icon",
-            "place_peak_label_rank_3",
+            "place_point_label_rank_3_ge15",
             "place_line_label_rank_3",
+            # [the interactive overlays' slot] — then the plain halts,
+            # just below it, above every keeper
+            "wd-basemap-transit-stations-halts-hover",
+            "wd-basemap-transit-stations-halts-selected",
+            "wd-basemap-transit-stations-halts-selected-icon",
+            "wd-basemap-transit-stations-halts",
+            "place_peak_label_rank_3",
             "place_point_label_rank_1",
-            # the rail/metro stations: the END of the style (top tier)
+            # the route-rich rail/metro stations: the END of the style (top tier)
             "wd-basemap-transit-stations-hover",
             "wd-basemap-transit-stations-selected",
             "wd-basemap-transit-stations-selected-icon",
             "wd-basemap-transit-stations",
         ]
-        # the anchor helper: the FIRST keeper in style order
-        assert keeper_label_index(original) == 3
+        # the anchor helpers: the FIRST keeper in style order (the
+        # overlays' slot), the first village label (the presence cap)
+        assert keeper_label_index(original) == 5
+        assert presence_cap_index(original) == 3
         assert keeper_label_index([{"id": "bg"}]) is None
 
     def test_each_presence_mirrors_its_own_overlay(self) -> None:
@@ -2805,13 +2837,23 @@ PRESENCE_STACK: list[str] = [
 ]
 
 #: The TOP tier: the END of the composed style, placed before every other
-#: symbol layer (the rail/metro stations: collision-aware, yet they win
-#: against every label and draw above the overlays).
+#: symbol layer (the route-rich rail/metro stations: collision-aware, yet
+#: they win against every label and draw above the overlays).
 PRESENCE_TOP_STACK: list[str] = [
     "wd-basemap-transit-stations-hover",
     "wd-basemap-transit-stations-selected",
     "wd-basemap-transit-stations-selected-icon",
     "wd-basemap-transit-stations",
+]
+
+#: Just BELOW the overlays' slot (advisor 2026-12-27): the plain rail/metro
+#: halts, between the labels an active overlay may displace (place rank ≥
+#: 15) and the keepers — they yield to an overlay icon and to every keeper.
+PRESENCE_HALTS_STACK: list[str] = [
+    "wd-basemap-transit-stations-halts-hover",
+    "wd-basemap-transit-stations-halts-selected",
+    "wd-basemap-transit-stations-halts-selected-icon",
+    "wd-basemap-transit-stations-halts",
 ]
 
 #: The LOW tier: the icon+name layers that compose BELOW the street
@@ -2846,10 +2888,12 @@ class TestTransportBasemapServing:
     def test_presence_sits_directly_below_the_keeper_band(self) -> None:
         """The passive presence reads like its interactive overlay (owner
         2026-11-27: "icon is behind label of street … are they not on
-        the same layer?"): composed directly BELOW the keeper band, so
-        the minor labels (roads, water, parks, lesser places) are placed
-        after the icons and yield to them, while the major city/peak
-        labels stay on top."""
+        the same layer?"): composed below the label stack from the
+        rank-≥15 place labels up (advisor 2026-12-27), so the minor labels
+        (roads, water, parks, lesser places) are placed after the icons
+        and yield to them, while the village names from rank ≥ 15, every
+        peak and the cities stay on top — and the interactive overlays
+        sit between the two groups."""
         from django.core.management import call_command
 
         from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
@@ -2862,16 +2906,27 @@ class TestTransportBasemapServing:
         keeper = next(
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
-        # the HIGH tier lands at the band in reverse priority order (the
+        cap = ids.index("place_point_label_rank_3_ge15")
+        # the HIGH tier lands at the cap in reverse priority order (the
         # last layer is placed first and wins) ...
-        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+        assert ids[cap - len(PRESENCE_STACK) : cap] == PRESENCE_STACK
+        # ... the overlays' slot [here: the frontend inserts them before
+        # the first keeper], the plain halts right under it, the keepers
+        assert ids[cap : cap + 2] == [
+            "place_point_label_rank_3_ge15",
+            "place_line_label_rank_3",
+        ]
+        assert ids[cap + 2 : cap + 2 + len(PRESENCE_HALTS_STACK)] == (
+            PRESENCE_HALTS_STACK
+        )
+        assert ids[cap + 2 + len(PRESENCE_HALTS_STACK)] == ids[keeper]
         # ... the LOW tier below the street labels: every street name is
         # placed first and wins, the stops and shops fill the gaps
         low = ids.index(PRESENCE_LOW_STACK[0])
         assert ids[low : low + len(PRESENCE_LOW_STACK)] == PRESENCE_LOW_STACK
         for street in ("road_minor_label", "road_major_label"):
             assert low + len(PRESENCE_LOW_STACK) <= ids.index(street)
-        assert ids.index("road_minor_label") < keeper - len(PRESENCE_STACK)
+        assert ids.index("road_minor_label") < cap - len(PRESENCE_STACK)
         # the rail/metro stations are the LAST layers of the style: placed
         # before every other symbol layer (Bern HB wins against the city
         # label at z13) — collision-aware, so two records of one station
@@ -2907,7 +2962,6 @@ class TestTransportBasemapServing:
         from django.test.client import Client
 
         from server.apps.basemaps.models import MapLayer, MapSlot
-        from server.apps.basemaps.seed_lib import KEEPER_LABEL_PREFIXES
 
         call_command("map_seed", verbosity=0)
         transport = MapLayer.objects.get(slug="transport-stops-presence")
@@ -2931,12 +2985,10 @@ class TestTransportBasemapServing:
         response = Client().get("/v1/map/styles/wd-outdoor-base-mtk-hill.json")
         assert response.status_code == 200
         ids = [layer["id"] for layer in response.json()["layers"]]
-        keeper = next(
-            i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
-        )
         # the slot moved nothing: every block still sits directly below
-        # the band, in seed (slug) order
-        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+        # the rank-≥15 labels, in seed (slug) order
+        cap = ids.index("place_point_label_rank_3_ge15")
+        assert ids[cap - len(PRESENCE_STACK) : cap] == PRESENCE_STACK
 
     def test_admin_preview_replaces_the_family_presence(self) -> None:
         """The admin live preview strips the previewed overlay's PASSIVE
@@ -3098,7 +3150,11 @@ class TestTransportBasemapServing:
             i for i, x in enumerate(ids) if x.startswith(KEEPER_LABEL_PREFIXES)
         )
         assert ids[keeper] == "peak-rank1"
-        assert ids[keeper - len(PRESENCE_STACK) : keeper] == PRESENCE_STACK
+        # the plain halts sit right under the keeper band here (the
+        # fallback has no rank-≥15 labels), every high tier under them
+        halts_end = keeper - len(PRESENCE_HALTS_STACK)
+        assert ids[halts_end:keeper] == PRESENCE_HALTS_STACK
+        assert ids[halts_end - len(PRESENCE_STACK) : halts_end] == PRESENCE_STACK
         above = set(ids[keeper + 1 :])
         for minor in (
             "highway-name-major",
@@ -3106,7 +3162,7 @@ class TestTransportBasemapServing:
             "water_name_point_label",
             "contour-labels",
         ):
-            assert ids.index(minor) < keeper - len(PRESENCE_STACK), (
+            assert ids.index(minor) < halts_end - len(PRESENCE_STACK), (
                 minor,
                 ids.index(minor),
             )
