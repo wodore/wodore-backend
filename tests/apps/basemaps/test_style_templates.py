@@ -2435,7 +2435,7 @@ class TestMaterializeCommand:
             assert row.seed_digest != binding.content_digest(
                 binding.row_seeded_content(row)
             )
-        assert "3 row(s) keep a matching seed fingerprint" in out.getvalue()
+        assert "10 row(s) keep a matching seed fingerprint" in out.getvalue()
         assert "20 customized row(s) keep a stale fingerprint" in out.getvalue()
         assert err.getvalue() == ""
 

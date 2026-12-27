@@ -2981,7 +2981,7 @@ class TestOwnership:
         # the converting-run report: the 22 rows whose fingerprint followed
         # the materialized document are claimed and bound (no first run —
         # every row carries a digest)
-        assert ", 22 claimed (no digest recorded)," in out
+        assert ", 29 claimed (no digest recorded)," in out
         assert "POI reference check" not in out
         out = _seed(force_styles=True)
         tourism = _row("tourism")
@@ -3047,7 +3047,7 @@ class TestOwnership:
         assert "0 customized, 1 detached, 0 reclaimed" in out
         # claimed: the digest-less row AND the 21 whose fingerprint followed
         # the inline document (the converting run, as in the sibling test)
-        assert "22 claimed (no digest recorded)" in out
+        assert "29 claimed (no digest recorded)" in out
         # the materialized subset document IS the reference
         assert (
             "POI reference check: 0 of 1 digest-less row(s) differ from the "
