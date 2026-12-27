@@ -2731,7 +2731,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
 #: vector basemaps: five blocks in slug order, four layers each (the
 #: selection plate, its icon twin, the icon the plate sits below; the
 #: labels claim their space).
-#: The three POI families (restaurant, health_and_emergency,
+#: The ten POI families (restaurant, health_and_emergency,
 #: outdoor_services — openspec map-style-templates PR C) are template-bound
 #: rows composed like the hand-authored two.
 #: Needles per mode in a flat route-type ``case`` chain

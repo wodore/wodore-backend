@@ -2423,7 +2423,7 @@ class TestMaterializeCommand:
         presence = MapLayer.objects.filter(role=MapLayer.Role.presence).exclude(
             slug__in=("transport-stops-presence", "accommodations-presence")
         )
-        assert presence.count() == 3
+        assert presence.count() == 10  # tier A + the seven low-tier rows
         for row in presence:
             assert not row.is_bound and row.seed_state() == "seeded", row.slug
             assert row.seed_digest == binding.content_digest(
@@ -2586,7 +2586,7 @@ class TestMigrationBothWays:
             _migrate_to(MIGRATION_0018)
         # Nothing moved: the schema and every row are as before.
         assert _NEW_CONSTRAINTS <= _maplayer_constraints()
-        # 20 POI rows + 3 presence rows; poi-overlay ×2, poi-presence, and
+        # 20 POI rows + 10 presence rows; poi-overlay ×2, poi-presence, and
         # the two test templates
         assert MapLayer.objects.filter(style_template__isnull=False).count() == 30
         assert MapStyleTemplate.objects.count() == 5

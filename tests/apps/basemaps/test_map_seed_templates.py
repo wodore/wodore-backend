@@ -2947,8 +2947,8 @@ class TestOwnership:
         stale_digest = _row("tourism").seed_digest
         out = io.StringIO()
         call_command("map_templates_materialize", stdout=out)
-        assert "23 of 23 template-bound row(s) materialized" in out.getvalue()
-        assert "22 row(s) keep a matching seed fingerprint" in out.getvalue()
+        assert "30 of 30 template-bound row(s) materialized" in out.getvalue()
+        assert "29 row(s) keep a matching seed fingerprint" in out.getvalue()
         assert "1 customized row(s) keep a stale fingerprint" in out.getvalue()
         assert not MapLayer.objects.filter(style_template__isnull=False).exists()
         for group in GROUPS:
@@ -3016,9 +3016,9 @@ class TestOwnership:
         out = io.StringIO()
         call_command("map_templates_materialize", stdout=out)
         report = out.getvalue()
-        assert "23 of 23 template-bound row(s) materialized" in report
+        assert "30 of 30 template-bound row(s) materialized" in report
         assert (
-            "21 row(s) keep a matching seed fingerprint — the next seed run binds "
+            "28 row(s) keep a matching seed fingerprint — the next seed run binds "
             "them again." in report
         )
         assert (
