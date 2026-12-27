@@ -260,7 +260,8 @@ class TestPresenceSpecs:
         # docks from z16 (below, unnamed)
         # no presence names (z18 at the earliest)
         assert (outdoor.primary.min_zoom, outdoor.primary.label_min_zoom) == (14, 18)
-        assert outdoor.primary.gate == ((14, 75), (15, 70), (16, 0))
+        # advisor 2026-12-27 (Bern z15 density): the z15 bar 70 → 75
+        assert outdoor.primary.gate == ((14, 75), (15, 75), (16, 0))
         assert outdoor.primary.exclude_kinds == (lib.BIKE_RENTAL_KIND,)
         assert outdoor.minor is not None
         assert (outdoor.minor.min_zoom, outdoor.minor.gate, outdoor.minor.kinds) == (
@@ -275,7 +276,8 @@ class TestPresenceSpecs:
             15,
             lib.NO_LABEL_ZOOM,
         )
-        assert restaurant.primary.gate == ((15, 60), (16, 48), (17, 0))
+        # advisor 2026-12-27 (Bern z15 density): 60/48 → 65/50
+        assert restaurant.primary.gate == ((15, 65), (16, 50), (17, 0))
 
     def test_low_tier_families_follow_the_overlay_band_rule(self) -> None:
         """Owner decision 2026-12-27: "Most or even all should have a
@@ -451,7 +453,7 @@ class TestPresenceSpecs:
             [
                 ">=",
                 ["get", "importance"],
-                ["step", ["zoom"], 60, 15, 60, 16, 48, 17, 0],
+                ["step", ["zoom"], 65, 15, 65, 16, 50, 17, 0],
             ],
         ]
         docks = _icons(_bound("outdoor_services"))[
@@ -873,10 +875,10 @@ class TestHoverPlates:
         restaurant = _bound("restaurant")["layers"][0]
         assert restaurant["id"] == "wd-basemap-restaurant-hover"
         assert restaurant["minzoom"] == 15
-        assert not _matches(restaurant["filter"], 15, count=1, importance=59)
-        assert _matches(restaurant["filter"], 15, count=1, importance=60)
-        assert not _matches(restaurant["filter"], 16, count=1, importance=47)
-        assert _matches(restaurant["filter"], 16, count=1, importance=48)
+        assert not _matches(restaurant["filter"], 15, count=1, importance=64)
+        assert _matches(restaurant["filter"], 15, count=1, importance=65)
+        assert not _matches(restaurant["filter"], 16, count=1, importance=49)
+        assert _matches(restaurant["filter"], 16, count=1, importance=50)
         assert _matches(restaurant["filter"], 17, count=1, importance=0)
         assert not _matches(restaurant["filter"], 17, count=3, importance=100)
         health = _bound("health_and_emergency")["layers"][0]
@@ -1516,7 +1518,24 @@ class TestOverlays:
                 lib.importance_gate(spec.gate),
             ]
             layout = raw["layout"]
-            assert layout["icon-padding"] == lib._OVERLAY_ICON_PADDING
+            # 3 px at z12–13 (advisor 2026-12-27), the former ladder from z14
+            assert (
+                layout["icon-padding"]
+                == lib._OVERLAY_ICON_PADDING
+                == [
+                    "interpolate",
+                    ["linear"],
+                    ["zoom"],
+                    12,
+                    3,
+                    13,
+                    3,
+                    14,
+                    3.2,
+                    17,
+                    2,
+                ]
+            )
             assert layout["symbol-sort-key"] == lib._poi_sort_key()
             assert layout["text-optional"] is True
             # names only from z14 (the overlay sits above the village

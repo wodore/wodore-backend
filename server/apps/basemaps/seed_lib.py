@@ -1435,13 +1435,20 @@ _PRESENCE_ICON_PADDING: list[Any] = [
 ]
 
 #: The interactive overlays' raw icons are bigger and fewer by choice —
-#: a tighter padding keeps them visibly denser than the presence.
+#: a tighter padding keeps them visibly denser than the presence. 3 px
+#: at z12–13 (advisor 2026-12-27: the Eyholz markets sit 8–16 px from the
+#: rank-14 "Eyholz" keeper dot and lost to its label box at 4 px), the
+#: former ladder from z14 (3.2 → 2 at z17).
 _OVERLAY_ICON_PADDING: list[Any] = [
     "interpolate",
     ["linear"],
     ["zoom"],
     12,
-    4,
+    3,
+    13,
+    3,
+    14,
+    3.2,
     17,
     2,
 ]
@@ -3176,9 +3183,9 @@ NO_LABEL_ZOOM: int = 23
 #:   ABOVE the street labels;
 #:   practices & pharmacies (doctor, dentist, optician, pharmacy): z15
 #:   ≥ 60, z16 ≥ 45, z17 all, names z17, BELOW the street labels;
-#: * outdoor_services — everything but bike docks: z14 ≥ 75, z15 ≥ 70,
+#: * outdoor_services — everything but bike docks: z14 ≥ 75, z15 ≥ 75,
 #:   z16 all, no names (z18), above; bike docks z16, unnamed, below;
-#: * restaurant — z15 ≥ 60 (the top restaurants), z16 ≥ 48 (no fast
+#: * restaurant — z15 ≥ 65 (the top restaurants), z16 ≥ 50 (no fast
 #:   food: its range tops at 45), z17 all, NO names, BELOW the street
 #:   labels;
 #: * the seven low-tier families (groceries, shopping, tourism, services,
@@ -3306,7 +3313,8 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
             # no presence names (advisor 2026-12-24); z18 at the earliest
             label_min_zoom=18,
             placement=PLACEMENT_KEEPER_BAND,
-            gate=((14, 75), (15, 70), (16, 0)),
+            # advisor 2026-12-27 (Bern z15 density): the z15 bar 70 → 75
+            gate=((14, 75), (15, 75), (16, 0)),
             exclude_kinds=(BIKE_RENTAL_KIND,),
         ),
         minor=PresenceBand(
@@ -3324,7 +3332,9 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
             # restaurants — the icons only (the overlay names them)
             label_min_zoom=NO_LABEL_ZOOM,
             placement=PLACEMENT_STREET_LABELS,
-            gate=((15, 60), (16, 48), (17, 0)),
+            # advisor 2026-12-27 (Bern z15 density, target ≈ 35 per phone
+            # viewport): the z15 bar 60 → 65, z16 48 → 50
+            gate=((15, 65), (16, 50), (17, 0)),
         ),
     ),
     # the low-tier families by rule (owner 2026-12-27), in the overlays'

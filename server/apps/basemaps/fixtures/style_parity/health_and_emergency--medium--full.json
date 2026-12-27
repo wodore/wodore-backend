@@ -823,7 +823,19 @@
             ]
           ]
         ],
-        "icon-padding": ["interpolate", ["linear"], ["zoom"], 12, 4, 17, 2],
+        "icon-padding": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          3,
+          13,
+          3,
+          14,
+          3.2,
+          17,
+          2
+        ],
         "icon-image": [
           "coalesce",
           [
