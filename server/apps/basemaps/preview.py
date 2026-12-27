@@ -65,6 +65,7 @@ from server.apps.basemaps.seed_lib import (
     KEEPER_LABEL_PREFIXES,
     compose_basemap_style,
     presence_layer_prefix,
+    presence_serve_key,
 )
 from server.apps.basemaps.validation import (
     StyleValidationError,
@@ -294,9 +295,27 @@ def _compose_overlay_on_basemap(
             else None
         ),
     )
+    if editing_presence:
+        # The edited block goes THROUGH the composer as its row's block:
+        # serve order and tiers exactly as the serve path stacks them
+        # (the old path appended it at one hand-computed point derived
+        # from slug order — stale since the explicit serve order, and a
+        # block with low-tier layers has no single place). Its sources
+        # and sprite entries come along with the composition.
+        assert overlay_layer is not None  # editing_presence implies a row
+        all_blocks = sorted(
+            [*all_blocks, {**overlay_doc, "name": overlay_layer.slug}],
+            key=lambda block: presence_serve_key(str(block.get("name", ""))),
+        )
     if all_blocks:
         basemap_doc = compose_basemap_style(
             basemap_doc, all_blocks, anchors=basemap.anchors
+        )
+    if editing_presence:
+        return (
+            _resolve_document(basemap_doc, basemap, tile_url),
+            basemap.slug,
+            [],
         )
     # An interactive overlay replaces its family's presence (stripped by
     # prefix); a presence row replaces itself (excluded above).
@@ -403,29 +422,6 @@ def _compose_overlay_on_basemap(
         ),
         len(target_layers),
     )
-    if editing_presence:
-        assert overlay_layer is not None  # editing_presence implies a row
-        # Serve order is slug order: the edited row's layers go BELOW the
-        # composed families whose slug sorts after it (editing the
-        # accommodations presence puts it under transport, as served) and
-        # above the rest — not simply on top of the other family.
-        later = list(
-            basemap.presence_layers.filter(is_active=True)
-            .exclude(pk=overlay_layer.pk)
-            .filter(slug__gt=overlay_layer.slug)
-            .values_list("slug", flat=True)
-        )
-        insert_at = min(
-            (
-                i
-                for i, layer in enumerate(target_layers)
-                if any(
-                    str(layer.get("id", "")).startswith(presence_layer_prefix(slug))
-                    for slug in later
-                )
-            ),
-            default=insert_at,
-        )
     target_layers[insert_at:insert_at] = overlay_layers
     if overlay_doc.get("glyphs"):
         basemap_doc.setdefault("glyphs", overlay_doc["glyphs"])

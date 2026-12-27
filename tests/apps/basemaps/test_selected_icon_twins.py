@@ -421,7 +421,7 @@ def dump(tmp_path_factory: pytest.TempPathFactory) -> dict[str, dict[str, Any]]:
 def test_every_dumped_document_keeps_the_twin_contract(
     dump: dict[str, dict[str, Any]],
 ) -> None:
-    assert len(dump) == 49  # the file set is unchanged by this work
+    assert len(dump) == 56  # 49 + the seven low-tier presences (2026-12-27)
     with_twins = sorted(name for name, doc in dump.items() if _twins_of(doc))
     for name, document in dump.items():
         _check_contract(name, document)
@@ -634,13 +634,13 @@ def test_presence_twins_mirror_each_familys_icons() -> None:
             for family in PRESENCE_FAMILIES
         },
     }
-    assert sorted(blocks) == [
-        "accommodations-presence",
-        "health_and_emergency-presence",
-        "outdoor_services-presence",
-        "restaurant-presence",
-        "transport-stops-presence",
-    ]
+    assert sorted(blocks) == sorted(
+        [
+            "accommodations-presence",
+            "transport-stops-presence",
+            *(f"{family}-presence" for family in PRESENCE_FAMILIES),
+        ]
+    )
     for slug, block in blocks.items():
         layers = block["layers"]
         # (hover plate, plate, twin, icons) per band: the POI families carry
@@ -871,6 +871,7 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         "accommodations-presence",
         "outdoor_services-presence",
         "restaurant-presence",
+        *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
     ]
     # composed LOWEST priority first (the composer reverses the caller's
     # order): the manifest follows the composition
@@ -879,7 +880,13 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
         for slug in reversed(list(blocks))
         for entry in blocks[slug]["metadata"][KEY]
     ]
-    assert composed_twins[0] == "wd-basemap-restaurant-selected-icon"
+    # the lowest-priority block (automotive, its main band first) leads
+    assert composed_twins[0] == "wd-basemap-automotive-selected-icon"
+    assert composed_twins[1] == "wd-basemap-automotive-minor-selected-icon"
+    assert composed_twins[14:16] == [
+        "wd-basemap-restaurant-selected-icon",
+        "wd-basemap-restaurant-minor-selected-icon",
+    ]
     assert composed_twins[-1] == "wd-basemap-transit-stops-selected-icon"
     # the rail/metro twin rides the TOP tier: the manifest lists it last,
     # where the composed document does
@@ -1034,8 +1041,15 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
         response = client.get(f"/v1/map/styles/{basemap}.json")
         assert response.status_code == 200, basemap
         document = response.json()
-        # composition order: the lowest priority first, every band's twin
+        # composition order: the lowest priority first, every band's twin —
+        # the seven low-tier families (catalog order reversed, both bands)
+        # before tier A
         assert [entry["twin"] for entry in document["metadata"][KEY]] == [
+            *(
+                f"wd-basemap-{family}-{band}selected-icon"
+                for family in reversed(lib.POI_LOW_TIER_FAMILIES)
+                for band in ("", "minor-")
+            ),
             "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-minor-selected-icon",
             "wd-basemap-outdoor_services-selected-icon",

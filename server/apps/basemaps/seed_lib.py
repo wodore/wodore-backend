@@ -1153,10 +1153,12 @@ _OVERLAY_ICON_SIZE_STOPS: list[tuple[int, float]] = [
 ]
 
 #: Cluster nodes render the SAME per-kind icon as individuals, NO
-#: count labels — slightly bigger, scaled by member count: 1.1× at
-#: count 2 → 1.8× at count ≥ 12 (MapLibre ``interpolate`` clamps
-#: beyond the outer stops; membership itself comes from
-#: ``GET /v1/geoplaces/near`` on click, never from the tile).
+#: count text — just a little bigger, linear in the member count: 1.1×
+#: at count 2 → 1.4× at count ≥ 8 (owner 2026-12-27: "I don't like the
+#: number position. Don't show the number. Just a little bigger (1.1 to
+#: 1.4×, max 8)"; supersedes the count badge of 2026-12-24). MapLibre
+#: ``interpolate`` clamps beyond the outer stops; membership itself
+#: comes from ``GET /v1/geoplaces/near`` on click, never from the tile.
 _CLUSTER_COUNT_SCALE: list[Any] = [
     "interpolate",
     ["linear"],
@@ -1165,8 +1167,8 @@ _CLUSTER_COUNT_SCALE: list[Any] = [
     1.0,
     2,
     1.1,
-    12,
-    1.8,
+    8,
+    1.4,
 ]
 
 
@@ -1264,27 +1266,6 @@ def _ring_width_ladder(stops: tuple[float, ...]) -> list[Any]:
 
 def _hover_plate_id(selected_plate_id: str) -> str:
     return selected_plate_id.replace("-selected", HOVER_PLATE_SUFFIX, 1)
-
-
-#: The member count a cluster carries on the map (advisor 2026-12-24: a
-#: cluster is the family's icon only slightly bigger, and read as ONE
-#: store): the number sits top-right of the icon on the cluster layer
-#: itself — placed with the icon (never an orphan badge when the icon is
-#: culled), never culled alone, white-haloed.
-_CLUSTER_COUNT_LAYOUT: dict[str, Any] = {
-    "text-field": ["to-string", ["get", "count"]],
-    "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-    "text-size": 11,
-    "text-anchor": "bottom-left",
-    "text-offset": [0.55, -0.35],
-    "text-allow-overlap": True,
-    "text-ignore-placement": True,
-}
-_CLUSTER_COUNT_PAINT: dict[str, Any] = {
-    "text-color": "#1a202c",
-    "text-halo-color": "#ffffff",
-    "text-halo-width": 1.5,
-}
 
 
 def _hover_plate(
@@ -1797,12 +1778,12 @@ def accommodations_style() -> dict[str, Any]:
         },
     }
     clusters: dict[str, Any] = {
-        # Server-side clusters (count>1): the SAME per-kind icon
-        # as individuals, slightly bigger with member count (1.1×
-        # at 2 → 1.8× at ≥ 12) and carrying the count top-right
-        # (membership comes from GET /v1/geoplaces/near on click).
-        # The decluttered country view until the raw icons graduate.
-        "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, slightly bigger with member count - the decluttered country view until raw icons graduate",
+        # Server-side clusters (count>1): the SAME per-kind icon as
+        # individuals, just a little bigger with the member count (1.1×
+        # at 2 → 1.4× at ≥ 8), no count text (owner 2026-12-27;
+        # membership comes from GET /v1/geoplaces/near on click). The
+        # decluttered country view until the raw icons graduate.
+        "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, just a little bigger with the member count, no count text - the decluttered country view until raw icons graduate",
         "id": "wd-accommodations-clusters",
         "type": "symbol",
         "source": ACCOMMODATIONS_SOURCE_ID,
@@ -1822,7 +1803,6 @@ def accommodations_style() -> dict[str, Any]:
             "icon-overlap": "always",
             "icon-padding": 2,
             "symbol-sort-key": _poi_sort_key(),
-            **deepcopy(_CLUSTER_COUNT_LAYOUT),
         },
         "paint": {
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -1832,7 +1812,6 @@ def accommodations_style() -> dict[str, Any]:
             "icon-halo-width": _size_ladder(_AMENITY_HALO_STOPS),
             "icon-halo-blur": 0,
             "icon-opacity": 0.85,
-            **deepcopy(_CLUSTER_COUNT_PAINT),
         },
     }
     layers: list[dict[str, Any]] = [
@@ -1932,7 +1911,7 @@ def _accommodations_style_subset() -> dict[str, Any]:
                 # Cluster icons (count-independent here — the subset
                 # whitelist has no ``*`` to scale by count; ~1.35× the
                 # raw size at every zoom).
-                "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, slightly bigger with member count - the decluttered country view until raw icons graduate",
+                "//#id": "Server-side clusters (count>1): same per-kind icon as individuals, just a little bigger with the member count, no count text - the decluttered country view until raw icons graduate",
                 "id": "wd-accommodations-clusters",
                 "type": "symbol",
                 "source": ACCOMMODATIONS_SOURCE_ID,
@@ -2692,10 +2671,10 @@ def poi_overlay_template() -> dict[str, Any]:
     }
     clusters: dict[str, Any] = {
         # Server-side clusters (count>1): the SAME per-kind icon as
-        # individuals, slightly bigger with member count (1.1× at 2
-        # → 1.8× at ≥ 12) and carrying the count top-right (membership
-        # comes from GET /v1/geoplaces/near on click) until the raw
-        # icons graduate at cmz+2 (+1 for the z10+ style flip).
+        # individuals, just a little bigger with the member count (1.1×
+        # at 2 → 1.4× at ≥ 8), no count text (owner 2026-12-27;
+        # membership comes from GET /v1/geoplaces/near on click) until
+        # the raw icons graduate at cmz+2 (+1 for the z10+ style flip).
         "id": f"{source_id}-clusters",
         "type": "symbol",
         "source": source_id,
@@ -2718,7 +2697,6 @@ def poi_overlay_template() -> dict[str, Any]:
             # bindable per group.
             "icon-overlap": "{{layer.icon_overlap}}",
             "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
-            **deepcopy(_CLUSTER_COUNT_LAYOUT),
         },
         "paint": {
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -2731,7 +2709,6 @@ def poi_overlay_template() -> dict[str, Any]:
             # white halo in every state (hover = plate + neutral ring)
             "icon-halo-color": _HALO_DEFAULT_COLOR,
             "icon-opacity": 0.85,
-            **deepcopy(_CLUSTER_COUNT_PAINT),
         },
     }
     layers: list[dict[str, Any]] = [
@@ -3071,8 +3048,14 @@ class PresenceBand:
     #: fire stations and mountain rescue wait for the street level
     label_early_kinds: tuple[str, ...] | None = None
     label_early_zoom: int = 0
+    #: an EMPTY band — the main band of a family whose presence rides the
+    #: minor band only (:func:`low_tier_presence`): its layers exist (the
+    #: template always carries both bands) but match nothing
+    match_nothing: bool = False
 
     def filter(self) -> list[Any]:
+        if self.match_nothing:
+            return list(MATCHES_NOTHING)
         return gated_filter(self.gate, _kind_condition(self.kinds, self.exclude_kinds))
 
     def plate_filter(self) -> list[Any]:
@@ -3150,7 +3133,83 @@ NO_LABEL_ZOOM: int = 23
 #:   z16 all, no names (z18), above; bike docks z16, unnamed, below;
 #: * restaurant — z15 ≥ 60 (the top restaurants), z16 ≥ 48 (no fast
 #:   food: its range tops at 45), z17 all, NO names, BELOW the street
-#:   labels.
+#:   labels;
+#: * the seven low-tier families (groceries, shopping, tourism, services,
+#:   finance, utilities, automotive) — by RULE (:func:`low_tier_presence`,
+#:   owner decision 2026-12-27: "Most or even all should have a presence
+#:   layer. No conflicts."): the overlay's band one zoom later, all raw at
+#:   z16 at the latest, NO names, BELOW the street labels, carried by the
+#:   MINOR band — the main band is empty, so nothing of these families
+#:   competes with transit, health or accommodations. E.g. groceries
+#:   z13 ≥ 60, z14 ≥ 50, z15 ≥ 45, z16 all; utilities/automotive z14 ≥ 60,
+#:   z15 ≥ 50, z16 all.
+
+#: A filter that matches no feature — the minor band of a family without
+#: one and the main band of a low-tier family (the template always
+#: carries both bands; an empty layer costs nothing and keeps the grammar
+#: one template).
+MATCHES_NOTHING: list[Any] = ["==", ["get", "count"], -1]
+
+#: The zoom an empty band starts at — never reached (the filter matches
+#: nothing anyway).
+NEVER_ZOOM: int = 24
+
+#: The latest zoom at which a presence shows everything (a family whose
+#: overlay is all-raw later than z15 gets a presence all-raw at z16).
+PRESENCE_ALL_RAW_CAP: int = 16
+
+#: The POI families whose presence follows :func:`low_tier_presence` —
+#: food, retail and services (the advisor's LOW tier), in the overlays'
+#: catalog order.
+POI_LOW_TIER_FAMILIES: tuple[str, ...] = (
+    "groceries",
+    "shopping",
+    "tourism",
+    "services",
+    "finance",
+    "utilities",
+    "automotive",
+)
+
+
+def _one_zoom_later(
+    gate: tuple[tuple[int, int], ...], cap: int
+) -> tuple[tuple[int, int], ...]:
+    """An overlay ladder shifted one zoom later, nothing beyond ``cap``
+    (a stop that would pass it takes ``cap``; an earlier stop landing on
+    the same zoom gives way to it)."""
+    shifted: dict[int, int] = {min(zoom + 1, cap): bar for zoom, bar in gate}
+    return tuple(sorted(shifted.items()))
+
+
+def low_tier_presence(spec: AmenityOverlaySpec) -> PresenceSpec:
+    """The presence of a low-tier family (owner decision 2026-12-27):
+    the overlay's band one zoom later — the overlay shows one zoom
+    earlier than its presence, as for tier A — everything raw at
+    :data:`PRESENCE_ALL_RAW_CAP` at the latest, never named, in the MINOR
+    band under the street labels. The main band is empty
+    (``match_nothing``, never reached): the template carries both bands
+    and the frontend claims both icon layers, so the family's ids stay
+    the ones the grammar defines while nothing of it competes with
+    transit, health or accommodations. The tiles are the overlay's
+    (:func:`poi_presence_bindings` copies its tile-URL bindings)."""
+    return PresenceSpec(
+        primary=PresenceBand(
+            min_zoom=NEVER_ZOOM,
+            label_min_zoom=NO_LABEL_ZOOM,
+            placement=PLACEMENT_KEEPER_BAND,
+            gate=None,
+            match_nothing=True,
+        ),
+        minor=PresenceBand(
+            min_zoom=spec.raw_min_zoom + 1,
+            label_min_zoom=NO_LABEL_ZOOM,
+            placement=PLACEMENT_STREET_LABELS,
+            gate=_one_zoom_later(spec.gate, PRESENCE_ALL_RAW_CAP),
+        ),
+    )
+
+
 POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
     "health_and_emergency": PresenceSpec(
         primary=PresenceBand(
@@ -3200,17 +3259,15 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
             gate=((15, 60), (16, 48), (17, 0)),
         ),
     ),
+    # the low-tier families by rule (owner 2026-12-27), in the overlays'
+    # catalog order
+    **{
+        family: low_tier_presence(spec)
+        for family, spec in AMENITY_OVERLAYS.items()
+        if family in POI_LOW_TIER_FAMILIES
+    },
 }
 POI_PRESENCE_FAMILIES: tuple[str, ...] = tuple(POI_PRESENCE_SPECS)
-
-#: A filter that matches no feature — the minor band of a family without
-#: one (the template always carries the band; an empty layer costs
-#: nothing and keeps the grammar one template).
-MATCHES_NOTHING: list[Any] = ["==", ["get", "count"], -1]
-
-#: The zoom the minor band of a family without one starts at — never
-#: reached (the filter matches nothing anyway).
-NEVER_ZOOM: int = 24
 
 
 def poi_presence_bindings(family: str) -> dict[str, Any]:
@@ -5338,7 +5395,7 @@ KEEPER_LABEL_PREFIXES: tuple[str, ...] = (
 #: rotates ``?v=`` even when no row's data changed (otherwise an
 #: immutable URL could serve the previous stacking for up to a year).
 #: Same pattern as the tile sources' ``revision`` (tile_assets.py).
-STYLE_COMPOSITION_REVISION = 6  # 6: top tier (rail/metro stations placed first); 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
+STYLE_COMPOSITION_REVISION = 7  # 7: every POI family has a presence (seven low-tier blocks composed); 6: top tier (rail/metro stations placed first); 5: two-tier presence (keeper band / below the street labels), merged icon+name layers
 
 #: Serve order of the presence blocks — the cross-family collision
 #: priority (advisor 2026-12-24: MapLibre places the LAST layer of a
@@ -5354,6 +5411,9 @@ PRESENCE_SERVE_ORDER: tuple[str, ...] = (
     "accommodations-presence",
     "outdoor_services-presence",
     "restaurant-presence",
+    # the low-tier families, all below the street labels: the overlays'
+    # catalog order decides who yields to whom when two of them touch
+    *(f"{family}-presence" for family in POI_LOW_TIER_FAMILIES),
 )
 
 

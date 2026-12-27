@@ -617,7 +617,9 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
 
 def _poi_presence_layers() -> list[dict[str, Any]]:
     """The POI families' passive basemap presence rows (openspec
-    map-style-templates D5; owner decision 2026-12-08: tier A).
+    map-style-templates D5; owner decision 2026-12-08: tier A; owner
+    decision 2026-12-27: "Most or even all should have a presence layer.
+    No conflicts." — every family).
 
     One ``role=presence`` row per family, BINDING the shared
     ``poi-presence`` template (full profile only — the block carries SDF
@@ -625,11 +627,14 @@ def _poi_presence_layers() -> list[dict[str, Any]]:
     binding. The row's ``min_zoom`` is the primary band's icon floor; the
     bands' gates, placements and label zooms are bindings
     (:func:`seed_lib.poi_presence_bindings`, owner 2026-12-24: zoomed-in
-    only, importance-gated, collision-aware). Composed into the wodore
-    vector basemaps through their explicit ``presence_layers`` lists. A
-    COORDINATED release with the frontend, which must list each family in
-    ``PRESENCE_FAMILIES`` and in the amenity selection entry before or
-    with these rows.
+    only, importance-gated, collision-aware). The seven low-tier families
+    ride the MINOR band by rule (:func:`seed_lib.low_tier_presence`): the
+    overlay's band one zoom later, never named, below the street labels,
+    an empty main band (row ``min_zoom`` = the never-reached zoom).
+    Composed into the wodore vector basemaps through their explicit
+    ``presence_layers`` lists. A COORDINATED release with the frontend,
+    which must list each family in ``PRESENCE_FAMILIES`` and in the
+    amenity selection entry before or with these rows.
     """
     entries: list[dict[str, Any]] = []
     for family in lib.POI_PRESENCE_FAMILIES:
@@ -663,27 +668,37 @@ def _band_description(band: lib.PresenceBand, what: str) -> str:
         if band.gate
         else "ungated"
     )
-    return (
-        f"{what} from z{band.min_zoom} ({gate}), names from "
-        f"z{band.label_min_zoom}, {where}"
+    names = (
+        "never named"
+        if band.label_min_zoom >= lib.NO_LABEL_ZOOM
+        else f"names from z{band.label_min_zoom}"
     )
+    return f"{what} from z{band.min_zoom} ({gate}), {names}, {where}"
 
 
 def _poi_presence_description(
     family: str, name: str, presence: lib.PresenceSpec
 ) -> str:
-    parts = [_band_description(presence.primary, "mono icons in category colors")]
+    parts = []
+    if not presence.primary.match_nothing:
+        parts.append(
+            _band_description(presence.primary, "mono icons in category colors")
+        )
     if presence.minor is not None:
         kinds = (
             ", ".join(kind.rsplit(".", 1)[-1] for kind in (presence.minor.kinds or ()))
             or "the family's other kinds"
         )
-        parts.append(_band_description(presence.minor, kinds))
+        what = (
+            "mono icons in category colors" if presence.primary.match_nothing else kinds
+        )
+        parts.append(_band_description(presence.minor, what))
     return (
         f"Passive basemap presence of the {name.lower()} overlay: "
         + "; ".join(parts)
         + " — collision-aware (the least important place yields first). "
-        "No slot: a presence always takes the keeper-band placement."
+        "No slot: the block is composed into the vector basemaps, each "
+        "band in its tier."
     )
 
 

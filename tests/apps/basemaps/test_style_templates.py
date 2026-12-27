@@ -2317,7 +2317,7 @@ def _seed_and_bind_poi() -> tuple[
     dict[tuple[str, str], dict[str, Any]], dict[str, MapStyleTemplate]
 ]:
     """Seed the catalog (the seed binds the twenty POI rows to
-    ``poi-overlay`` and three presence rows to ``poi-presence``), then re-bind
+    ``poi-overlay`` and ten presence rows to ``poi-presence``), then re-bind
     the twenty POI rows to seed-derived test templates through the ORM;
     returns the documents they served before."""
     call_command("map_seed", verbosity=0)
@@ -2406,8 +2406,8 @@ class TestMaterializeCommand:
                 slug="restaurant", spec="medium", profile=profile
             )
             assert row.styl_ignored_rules == templates[profile].styl_ignored_rules
-        # 20 POI rows + the three presence rows the seed binds to poi-presence
-        assert "23 of 23 template-bound row(s) materialized" in out.getvalue()
+        # 20 POI rows + the ten presence rows the seed binds to poi-presence
+        assert "30 of 30 template-bound row(s) materialized" in out.getvalue()
         assert (
             "materialized restaurant [medium/full] ← test-poi-full [full]"
             in out.getvalue()
@@ -2466,7 +2466,7 @@ class TestMaterializeCommand:
         assert "{{layer." in err.getvalue() and "has no value" in err.getvalue()
         del originals[("tourism", "full")]
         _assert_materialized(originals, still_bound=1)
-        assert "22 of 23" in out.getvalue()
+        assert "29 of 30" in out.getvalue()
 
     def test_an_unbound_catalog_is_a_no_op(self) -> None:
         call_command("map_seed", verbosity=0)
@@ -2588,7 +2588,7 @@ class TestMigrationBothWays:
         assert _NEW_CONSTRAINTS <= _maplayer_constraints()
         # 20 POI rows + 3 presence rows; poi-overlay ×2, poi-presence, and
         # the two test templates
-        assert MapLayer.objects.filter(style_template__isnull=False).count() == 23
+        assert MapLayer.objects.filter(style_template__isnull=False).count() == 30
         assert MapStyleTemplate.objects.count() == 5
         assert MapLayer.objects.get(pk=tourism.pk).style is None
         del originals[("tourism", "full")]

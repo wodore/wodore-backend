@@ -697,7 +697,18 @@ tier-A presence rows bind `poi-presence`; code-side definitions live in
 test binds the templates and compares canonical JSON — full profile
 modulo the icon-size multiplier);
 `fixtures/styles/poi-overlay-gated-sample--medium--full.json` keeps the
-importance-gate shape under both CI validators.
+importance-gate shape under both CI validators. The ten POI presence rows
+bind `poi-presence`: tier A (health, outdoor, restaurant — hand-tuned
+`POI_PRESENCE_SPECS`) and the seven low-tier families (groceries, shopping,
+tourism, services, finance, utilities, automotive) BY RULE
+(`seed_lib.low_tier_presence`, owner 2026-12-27: "most or even all should
+have a presence layer"): the overlay's band one zoom later (groceries
+13→60, 14→50, 15→45, 16→0; tourism 12→70 … 16→0; utilities/automotive
+14→60, 15→50, 16→0 — all raw at `PRESENCE_ALL_RAW_CAP` = 16 at the latest),
+never named, in the MINOR band under the street labels; the main band is
+empty (`PresenceBand.match_nothing`, row `min_zoom` = `NEVER_ZOOM` 24) so
+nothing of these families competes with transit, health or
+accommodations. Never type a low-tier band — change the rule.
 
 - Every read path uses the effective document: `api.py` (style endpoint,
   `?v=` tokens, ETags, presence composition), the `tile_assets` watcher
@@ -773,14 +784,20 @@ importance-gate shape under both CI validators.
   floored view zoom (vector sources always reparse overzoomed tiles), so
   stops above the source `maxzoom` are possible. New presence families
   need two frontend edits (no-fade list `PRESENCE_FAMILIES` and the
-  selection claims) before or with the backend rows.
+  selection claims) BEFORE or WITH the backend rows — otherwise an
+  overlay fades against its own solid presence twin (deploy the frontend
+  first; the seven low-tier rows ship with wodore-frontend #434).
 - **Presence tiers and collision priority**: a presence block is one
   symbol layer per band (icon + label, `text-optional`, every POI icon
   `icon-allow-overlap: false`) — no separate label layers. MapLibre
   places later layers first and the later layer wins a collision, so
   `compose_basemap_style` composes `PRESENCE_SERVE_ORDER` (transit,
-  health, accommodations, outdoor, restaurant — highest priority first)
-  in reverse; callers pass blocks in serve order (`presence_serve_key`).
+  health, accommodations, outdoor, restaurant, then the seven low-tier
+  families in catalog order — highest priority first) in reverse; callers
+  pass blocks in serve order (`presence_serve_key`). The admin live editor
+  composes an edited presence row through the same composer
+  (`preview.py` — the old path appended the block at a slug-order point,
+  which the explicit serve order and the two tiers had made wrong).
   The high tier sits below the keeper-label band; blocks with
   `wd:placement = street-labels` (bus stops, restaurants, practices,
   bike docks) sit below the first street label and never above the high
@@ -816,10 +833,18 @@ importance-gate shape under both CI validators.
   importance points per zoom from the graduation bar (floor 45) before
   the family's own ladder (`_graduating_gate`): the tiles are practically
   unclustered from `cluster_max_zoom + 2`, a flat bar there made z13
-  show fewer icons than z12. The overlay cluster layer carries the member
-  count (`text-field` on `wd-<group>-clusters`, full profile only; the
-  frontend's `-cluster-count` suffix convention is only read by the
-  Leaflet fallback). A string starting with `/` anywhere in a style is the
+  show fewer icons than z12. The overlay cluster layer carries NO count
+  text (owner 2026-12-27: "don't show the number, just a little bigger"):
+  the category icon scaled 1.1× at count 2 → 1.4× at ≥ 8
+  (`_CLUSTER_COUNT_SCALE`; the frontend's `-cluster-count` suffix
+  convention is only read by the Leaflet fallback). Overlay raw icons and
+  clusters are collision-aware and sit BELOW the basemap's rank-3 place
+  labels and the transit `top` tier: at z12 around Eyholz the village
+  labels ("Brigerbad", "Riiti") and the rail halt's icon cull every
+  groceries symbol (the owner's "empty band" 2026-12-27 — the gate and
+  the tiles admit the Aldi icon and a 2-cluster there; hiding those
+  layers in the app makes them appear). A string starting with `/`
+  anywhere in a style is the
   serve-time URL-resolution marker (it is prefixed with the tile host) —
   never use `["/", …]` in an
   expression (use `["*", x, 1/n]`). Changing a layout bumps

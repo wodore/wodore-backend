@@ -214,12 +214,16 @@ class TestPresenceSpecs:
 
     def test_floors_gates_and_tiers_are_data(self) -> None:
         health, outdoor, restaurant = (
-            lib.POI_PRESENCE_SPECS[name] for name in lib.POI_PRESENCE_FAMILIES
+            lib.POI_PRESENCE_SPECS[name] for name in lib.POI_PRESENCE_FAMILIES[:3]
         )
+        # owner decision 2026-12-27 ("most or even all should have a
+        # presence layer"): tier A first, then the seven low-tier families
+        # by rule (test_low_tier_families_follow_the_overlay_band_rule)
         assert lib.POI_PRESENCE_FAMILIES == (
             "health_and_emergency",
             "outdoor_services",
             "restaurant",
+            *lib.POI_LOW_TIER_FAMILIES,
         )
         # health: facilities above the street labels from z13, practices
         # and pharmacies below them from z15 — the same importance bands
@@ -265,6 +269,82 @@ class TestPresenceSpecs:
             lib.NO_LABEL_ZOOM,
         )
         assert restaurant.primary.gate == ((15, 60), (16, 48), (17, 0))
+
+    def test_low_tier_families_follow_the_overlay_band_rule(self) -> None:
+        """Owner decision 2026-12-27: "Most or even all should have a
+        presence layer. No conflicts." The low-tier families (food,
+        retail, services) follow a rule: the overlay's band ONE zoom later
+        (the overlay shows one zoom earlier than its presence, as for tier
+        A), everything raw at z16 at the latest, never named, BELOW the
+        street labels, carried by the MINOR band — the main band is empty,
+        so nothing of them competes with transit, health or
+        accommodations. The tiles are the overlay's (toggling the overlay
+        reuses them)."""
+        assert lib.POI_LOW_TIER_FAMILIES == (
+            "groceries",
+            "shopping",
+            "tourism",
+            "services",
+            "finance",
+            "utilities",
+            "automotive",
+        )
+        # family: (presence icon floor, presence gate)
+        expected = {
+            "groceries": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "shopping": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "tourism": (12, ((12, 70), (13, 60), (14, 50), (16, 0))),
+            "services": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "finance": (13, ((13, 60), (14, 50), (15, 45), (16, 0))),
+            "utilities": (14, ((14, 60), (15, 50), (16, 0))),
+            "automotive": (14, ((14, 60), (15, 50), (16, 0))),
+        }
+        for family, (floor, gate) in expected.items():
+            spec = lib.POI_PRESENCE_SPECS[family]
+            overlay = lib.AMENITY_OVERLAYS[family]
+            assert spec.minor is not None, family
+            # the overlay's raw floor one zoom later, its ladder one zoom later
+            assert spec.minor.min_zoom == overlay.raw_min_zoom + 1 == floor, family
+            assert spec.minor.gate == gate, family
+            assert gate == lib._one_zoom_later(overlay.gate, lib.PRESENCE_ALL_RAW_CAP)
+            # all raw no later than the cap
+            assert gate[-1][1] == 0 and gate[-1][0] <= lib.PRESENCE_ALL_RAW_CAP
+            assert spec.minor.placement == lib.PLACEMENT_STREET_LABELS
+            assert spec.minor.kinds is None and spec.minor.exclude_kinds is None
+            assert spec.minor.label_min_zoom == lib.NO_LABEL_ZOOM  # never named
+            # the main band is empty: never reached, matches nothing
+            assert spec.primary.match_nothing
+            assert spec.primary.filter() == ["==", ["get", "count"], -1]
+            assert spec.primary.min_zoom == lib.NEVER_ZOOM
+            # derived, never typed: the table IS the rule
+            assert spec == lib.low_tier_presence(overlay), family
+        for family, (floor, _gate) in expected.items():
+            document = _bound(family)
+            layers = {layer["id"]: layer for layer in document["layers"]}
+            prefix = f"wd-basemap-{family}-"
+            icons = layers[f"{prefix}minor-icons"]
+            minor = lib.POI_PRESENCE_SPECS[family].minor
+            assert minor is not None
+            assert icons["minzoom"] == floor, family
+            assert icons["filter"] == minor.filter()
+            assert icons["metadata"] == {"wd:placement": "street-labels"}
+            # the names never start: every text-size stop lies beyond the map
+            assert min(icons["layout"]["text-size"][3::2]) >= lib.NO_LABEL_ZOOM - 1
+            assert layers[f"{prefix}icons"]["minzoom"] == lib.NEVER_ZOOM
+            assert layers[f"{prefix}icons"]["filter"] == ["==", ["get", "count"], -1]
+            # the tile URL is the overlay's
+            tile = document["sources"][f"wd-basemap-{family}"]["tiles"][0]
+            assert tile == _bound_overlay(family)["sources"][f"wd-{family}"]["tiles"][0]
+        # the cross-family priority: tier A first, the seven after it in
+        # the overlays' catalog order (all below the street labels)
+        assert lib.PRESENCE_SERVE_ORDER == (
+            "transport-stops-presence",
+            "health_and_emergency-presence",
+            "accommodations-presence",
+            "outdoor_services-presence",
+            "restaurant-presence",
+            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
+        )
 
     @pytest.mark.parametrize("family", lib.POI_PRESENCE_FAMILIES)
     def test_bound_document_carries_the_spec(self, family: str) -> None:
@@ -867,7 +947,15 @@ class TestSelectionPlates:
         )
         raw = {"count": 1, "importance": 0}
         main_kinds = spec.primary.kinds or ("any.kind",)
-        if spec.minor is None:
+        if spec.primary.match_nothing:
+            # a low-tier family (owner 2026-12-27): the main plate matches
+            # NOTHING, the minor plate every raw place of the family
+            assert not _matches(main["filter"], 12, **raw)
+            assert not _matches(
+                main["filter"], 18, category_identifier="any.kind", **raw
+            )
+            assert _matches(minor["filter"], 12, category_identifier="any.kind", **raw)
+        elif spec.minor is None:
             # no minor band: the minor plate matches NOTHING — not even a
             # place of its own family (it matched every raw place and
             # covered the selected main-band twin)
@@ -877,7 +965,7 @@ class TestSelectionPlates:
             for kind in spec.minor.kinds or ("some.other.kind",):
                 assert _matches(minor["filter"], 12, category_identifier=kind, **raw)
                 assert not _matches(main["filter"], 12, category_identifier=kind, **raw)
-        for kind in main_kinds:
+        for kind in () if spec.primary.match_nothing else main_kinds:
             assert _matches(main["filter"], 12, category_identifier=kind, **raw), kind
             assert not _matches(minor["filter"], 12, category_identifier=kind, **raw), (
                 kind
@@ -989,9 +1077,9 @@ class TestSelectionPlates:
                 ), where
                 assert not lib._has_zoom(entry["filter"]), where
         # huts, accommodations, ten POI overlays, two transport bands,
-        # accommodations presence, three families × two bands, three
+        # accommodations presence, ten families × two bands, three
         # transit bands
-        assert checked == 24
+        assert checked == 38
 
     def test_the_transit_twins_publish_filters_without_their_floors(self) -> None:
         """The advisor's case: a tram station's icons start at z15, so the
@@ -1513,7 +1601,8 @@ class TestComposition:
         )
 
     def test_composition_revision_bumped(self) -> None:
-        assert lib.STYLE_COMPOSITION_REVISION == 6
+        # 7: every POI family composes a presence block (owner 2026-12-27)
+        assert lib.STYLE_COMPOSITION_REVISION == 7
 
 
 class TestAccommodationsPresence:
@@ -1617,9 +1706,23 @@ class TestDensityNeverDropsWhenZoomingIn:
             (16, 0),
         )
 
-    def test_the_cluster_layer_carries_the_member_count(self) -> None:
-        """A cluster must never read as a single store: the count rides the
-        cluster layer itself (placed with the icon, no orphan badge)."""
+    def test_the_cluster_layer_is_just_a_little_bigger_without_a_count(self) -> None:
+        """Owner 2026-12-27: "I don't like the number position. Don't show
+        the number. Just a little bigger (1.1 to 1.4×, max 8)." — the
+        full-profile cluster layers carry no text at all; the icon is the
+        category icon scaled by the member count, 1.1× at 2 → 1.4× at ≥ 8
+        (linear in between; MapLibre clamps beyond the outer stops)."""
+        assert lib._CLUSTER_COUNT_SCALE == [
+            "interpolate",
+            ["linear"],
+            ["get", "count"],
+            1,
+            1.0,
+            2,
+            1.1,
+            8,
+            1.4,
+        ]
         documents = [_bound_overlay(group) for group in GROUPS]
         documents.append(lib.ACCOMMODATIONS_STYLE)
         for document in documents:
@@ -1629,13 +1732,13 @@ class TestDensityNeverDropsWhenZoomingIn:
                 if layer["id"].endswith("-clusters")
             )
             assert clusters["filter"][:2] == [">", ["get", "count"]], document["name"]
-            assert clusters["layout"]["text-field"] == [
-                "to-string",
-                ["get", "count"],
-            ]
-            assert clusters["layout"]["text-allow-overlap"] is True
-            assert clusters["paint"]["text-halo-color"] == "#ffffff"
-        # the subset twin has no text at all
+            assert not any(key.startswith("text-") for key in clusters["layout"])
+            assert not any(key.startswith("text-") for key in clusters["paint"])
+            assert "to-string" not in json.dumps(clusters)
+            # the count scale rides every icon-size stop
+            stops = clusters["layout"]["icon-size"][4::2]
+            assert stops and all(lib._CLUSTER_COUNT_SCALE in stop for stop in stops)
+        # the subset twin has no text either (as before)
         for group in GROUPS:
             subset = _bound_overlay(group, "subset")
             assert "text-field" not in json.dumps(subset["layers"][1]["layout"])

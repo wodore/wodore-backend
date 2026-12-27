@@ -2319,13 +2319,14 @@ class TransportBasemapBlockTests(SimpleTestCase):
         does: ordered by slug (api.basemap_composition) and keyed by
         slug — a style document's ``name`` is optional and must not
         decide whether a block is validated."""
+        from server.apps.basemaps import seed_lib as lib
         from server.apps.basemaps.management.commands.dump_map_styles import (
             _presence_blocks,
         )
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
-        # the five seeded families in serve order (the cross-family
-        # collision priority, highest first) — the three POI rows are
+        # the twelve seeded families in serve order (the cross-family
+        # collision priority, highest first) — the ten POI rows are
         # template-bound and bound here from the code-side template
         assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
             "transport-stops-presence",
@@ -2333,6 +2334,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
             "accommodations-presence",
             "outdoor_services-presence",
             "restaurant-presence",
+            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
         ]
         poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
         assert [layer["id"] for layer in poi["layers"]] == [
@@ -2736,14 +2738,42 @@ class TransportBasemapBlockTests(SimpleTestCase):
 #: (``seed_lib._route_type_conditions``).
 ROUTE_NEEDLES: int = 7
 
+#: The seven low-tier presence families (owner 2026-12-27), LOWEST
+#: priority first — the overlays' catalog order reversed. Each contributes
+#: its dead main band and its minor band's plate and twin to the HIGH
+#: stack (circles and matches-nothing twins take no collision) and its
+#: minor icons with their hover plate to the LOW stack.
+LOW_TIER_PRESENCE_FAMILIES: tuple[str, ...] = (
+    "automotive",
+    "utilities",
+    "finance",
+    "services",
+    "tourism",
+    "shopping",
+    "groceries",
+)
+
 #: See the stacks below.
 PRESENCE_STACK: list[str] = [
     # HIGH tier, directly below the keeper band, lowest priority first (a
-    # LATER layer is placed first and wins a collision): restaurant <
-    # outdoor services < accommodations < health facilities < transit
-    # stations — ``seed_lib.PRESENCE_SERVE_ORDER`` reversed. Only the
-    # primary bands' icon layers are here; the minor bands' icons sit in
-    # the low tier below (their plates and icon twins stay with the block).
+    # LATER layer is placed first and wins a collision): the seven
+    # low-tier families < restaurant < outdoor services < accommodations
+    # < health facilities < transit stations —
+    # ``seed_lib.PRESENCE_SERVE_ORDER`` reversed. Only the primary bands'
+    # icon layers are here; the minor bands' icons sit in the low tier
+    # below (their plates and icon twins stay with the block).
+    *(
+        f"wd-basemap-{family}-{suffix}"
+        for family in LOW_TIER_PRESENCE_FAMILIES
+        for suffix in (
+            "hover",
+            "selected",
+            "selected-icon",
+            "icons",
+            "minor-selected",
+            "minor-selected-icon",
+        )
+    ),
     "wd-basemap-restaurant-selected",
     "wd-basemap-restaurant-selected-icon",
     "wd-basemap-restaurant-minor-selected",
@@ -2788,6 +2818,11 @@ PRESENCE_TOP_STACK: list[str] = [
 #: labels (bus stops, restaurants, practices, bike docks), lowest
 #: priority first, in one run.
 PRESENCE_LOW_STACK: list[str] = [
+    *(
+        f"wd-basemap-{family}-minor-{suffix}"
+        for family in LOW_TIER_PRESENCE_FAMILIES
+        for suffix in ("hover", "icons")
+    ),
     # each hover plate rides its icons' tier, right below them
     "wd-basemap-restaurant-hover",
     "wd-basemap-restaurant-icons",

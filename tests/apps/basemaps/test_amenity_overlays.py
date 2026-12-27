@@ -173,9 +173,9 @@ class AmenityStyleContractTests(SimpleTestCase):
 
     def test_cluster_nodes_are_count_scaled_icons(self) -> None:
         """Cluster nodes render the SAME per-kind icon as individuals,
-        scaled by member count (1.1× at 2 → 1.8× at ≥ 12, clamped) —
-        no count labels, no bubbles (membership comes from
-        /v1/geoplaces/near on click)."""
+        just a little bigger with the member count (1.1× at 2 → 1.4× at
+        ≥ 8, clamped — owner 2026-12-27), no count text, no bubbles
+        (membership comes from /v1/geoplaces/near on click)."""
         for subtree in EXPECTED_BANDS:
             full = _bound(subtree)
             by_id = {layer["id"]: layer for layer in full["layers"]}
@@ -198,10 +198,10 @@ class AmenityStyleContractTests(SimpleTestCase):
                 assert value[2] == 1, (subtree, value)
                 count_scale = value[3]
                 # count scale: 1 → 1.0 (singles), 2 → 1.1,
-                # 12 → 1.8 (MapLibre clamps beyond)
+                # 8 → 1.4 (MapLibre clamps beyond)
                 assert count_scale[2] == ["get", "count"], subtree
-                assert count_scale[3::2] == [1, 2, 12], subtree
-                assert count_scale[4::2] == [1.0, 1.1, 1.8], subtree
+                assert count_scale[3::2] == [1, 2, 8], subtree
+                assert count_scale[4::2] == [1.0, 1.1, 1.4], subtree
 
     def test_no_zoom_outside_toplevel_interpolate(self) -> None:
         """MapLibre's expression spec: ["zoom"] may ONLY be the input
@@ -540,10 +540,9 @@ class AmenitySubsetProfileTests(SimpleTestCase):
             validate_subset_style(_bound(subtree, "subset"))
 
     def test_every_full_document_fails_the_walker(self) -> None:
-        """Icon ladder (concat/image/coalesce), count labels (to-string)
-        and the feature-state selection circle are full-profile only —
-        the twins must stay the subset surface (accommodations
-        pattern)."""
+        """Icon ladder (concat/image/coalesce) and the feature-state
+        selection circle are full-profile only — the twins must stay the
+        subset surface (accommodations pattern)."""
         for subtree in EXPECTED_BANDS:
             with pytest.raises(StyleValidationError):
                 validate_subset_style(_bound(subtree))

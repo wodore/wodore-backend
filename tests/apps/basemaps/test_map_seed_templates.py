@@ -1051,12 +1051,15 @@ class TestPresenceTemplate:
             )
 
     def test_bindings_and_families_are_seed_data(self) -> None:
+        # tier A, then the seven low-tier families by rule (owner
+        # 2026-12-27; the rule itself is pinned in test_poi_visibility)
         assert lib.POI_PRESENCE_FAMILIES == (
             "health_and_emergency",
             "outdoor_services",
             "restaurant",
+            *lib.POI_LOW_TIER_FAMILIES,
         )
-        for family in lib.POI_PRESENCE_FAMILIES:
+        for family in lib.POI_PRESENCE_FAMILIES[:3]:
             spec = lib.POI_PRESENCE_SPECS[family]
             values = lib.poi_presence_bindings(family)
             assert values == {
@@ -1111,11 +1114,35 @@ class TestPresenceTemplate:
                     else 24
                 ),
             }
-        assert POI_PRESENCE_SLUGS == [
-            "health_and_emergency-presence",
-            "outdoor_services-presence",
-            "restaurant-presence",
-        ]
+        assert POI_PRESENCE_SLUGS == sorted(
+            [
+                "health_and_emergency-presence",
+                "outdoor_services-presence",
+                "restaurant-presence",
+                *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
+            ]
+        )
+        # the low-tier rows: an empty main band (match nothing, never
+        # reached), the overlay's band one zoom later in the minor band,
+        # never named, the overlay's tile URL
+        for family in lib.POI_LOW_TIER_FAMILIES:
+            values = lib.poi_presence_bindings(family)
+            overlay = lib.AMENITY_OVERLAYS[family]
+            assert values["primary_filter"] == ["==", ["get", "count"], -1], family
+            assert values["primary_plate_filter"] == ["==", ["get", "count"], -1]
+            assert values["primary_placement"] == lib.PLACEMENT_KEEPER_BAND
+            assert values["minor_min_zoom"] == overlay.raw_min_zoom + 1, family
+            # the band filter: the count, the (empty) kind condition, the gate
+            spec = lib.POI_PRESENCE_SPECS[family]
+            assert spec.minor is not None
+            assert spec.minor.gate == lib._one_zoom_later(
+                overlay.gate, lib.PRESENCE_ALL_RAW_CAP
+            )
+            assert values["minor_filter"] == spec.minor.filter()
+            assert values["minor_placement"] == lib.PLACEMENT_STREET_LABELS
+            assert values["minor_label_min_zoom"] == lib.NO_LABEL_ZOOM
+            for key in lib.POI_TILE_BINDING_KEYS:
+                assert values[key] == lib.poi_bindings(family)[key], (family, key)
 
     def test_presence_entries_carry_no_inert_keys(self) -> None:
         """Review nit: ``is_active`` on the presence seed entries was
@@ -1222,19 +1249,26 @@ class TestPresenceTemplate:
                 entry["twin"] == "wd-basemap-transit-stations-selected-icon"
             ),
         )
+        # the seven low-tier families first (the overlays' catalog order
+        # reversed, each with both bands' twins), then tier A
         assert [
             entry["twin"] for entry in out["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
-        ][:4] == [
+        ][:18] == [
+            f"wd-basemap-{family}-{band}selected-icon"
+            for family in reversed(lib.POI_LOW_TIER_FAMILIES)
+            for band in ("", "minor-")
+        ] + [
             "wd-basemap-restaurant-selected-icon",
             "wd-basemap-restaurant-minor-selected-icon",
             "wd-basemap-outdoor_services-selected-icon",
             "wd-basemap-outdoor_services-minor-selected-icon",
         ]
-        # five sprite packs, no duplicate id or URL
+        # twelve sprite packs (five + the seven families, each reusing its
+        # overlay's pack id and URL), no duplicate id or URL
         sprites = out["sprite"]
-        assert len(sprites) == 5
-        assert len({s["id"] for s in sprites}) == 5
-        assert len({s["url"] for s in sprites}) == 5
+        assert len(sprites) == 12
+        assert len({s["id"] for s in sprites}) == 12
+        assert len({s["url"] for s in sprites}) == 12
 
 
 # ── dump_map_styles (no database) ──────────────────────────────────────
@@ -1299,6 +1333,7 @@ class TestDump:
             "accommodations-presence",
             "outdoor_services-presence",
             "restaurant-presence",
+            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
         ]
         bound = dict(_presence_blocks(LAYERS))
         assert binding.canonical_json(
@@ -1309,9 +1344,10 @@ class TestDump:
             [bound[slug] for slug in bound],
         )
         ids = [layer["id"] for layer in composed["layers"]]
-        # the lowest-priority block first, the keeper last
-        assert ids[0] == "wd-basemap-restaurant-hover"  # the low tier leads
-        assert ids[1] == "wd-basemap-restaurant-icons"
+        # the lowest-priority block first (automotive, its minor band —
+        # the low tier leads), the keeper last
+        assert ids[0] == "wd-basemap-automotive-minor-hover"
+        assert ids[1] == "wd-basemap-automotive-minor-icons"
         # the rail/metro stations (top tier) close the style
         assert ids[-1] == "wd-basemap-transit-stations"
         assert ids[-5] == "place_peak_label_rank_3"
@@ -1328,7 +1364,7 @@ class TestDump:
         out = tmp_path / "out"
         _dump(out)
         names = {path.name for path in out.glob("*.json")}
-        assert len(names) == 49
+        assert len(names) == 56  # 49 + the seven low-tier presences
         assert not any(name.startswith("poi-overlay-gated-sample") for name in names)
         assert "restaurant--medium--full.json" in names
         assert "transport-stops-presence--medium--full.json" in names
@@ -1339,7 +1375,7 @@ class TestDump:
         _dump(styles)
         for name, content in committed.items():
             assert (styles / name).read_bytes() == content, name  # untouched
-        assert len(list(styles.glob("*.json"))) == len(committed) + 49
+        assert len(list(styles.glob("*.json"))) == len(committed) + 56
 
     def test_a_binding_that_cannot_be_bound_fails_the_dump(
         self, monkeypatch: pytest.MonkeyPatch
