@@ -5,7 +5,8 @@
 #
 # The lane DB name comes from the workz-managed `.env.local` (DB_NAME);
 # workz does not export it to hooks as an env var. Credentials come from
-# Infisical (like every other command in this repo); client binaries run
+# Infisical where it is linked, otherwise from config/.env or the
+# docker-compose.yml defaults (scripts/lane-infra.sh); client binaries run
 # inside the postgres container (none on the host).
 set -euo pipefail
 
@@ -26,10 +27,10 @@ fi
 # pattern — the .env.local entry is the authoritative allocation record).
 if [ "$ACTION" = "drop" ]; then
     case "$DB_NAME" in
-        wodore|wodore_template|postgres|template0|template1)
-            echo "lane-db: refusing to drop '$DB_NAME' (protected database)" >&2
-            exit 1
-            ;;
+    wodore | wodore_template | postgres | template0 | template1)
+        echo "lane-db: refusing to drop '$DB_NAME' (protected database)" >&2
+        exit 1
+        ;;
     esac
     managed_db="$(sed -n 's/^DB_NAME=//p' .env.local 2>/dev/null || true)"
     if ! printf '%s' "$DB_NAME" | grep -Eq '^pi_|lane' && [ "$DB_NAME" != "$managed_db" ]; then
@@ -49,7 +50,9 @@ fi
 
 export LANE_DB_ACTION="$ACTION" LANE_DB_NAME="$DB_NAME" LANE_DB_CID="$CID" LANE_DB_TEMPLATE="$TEMPLATE_DB"
 
-infisical run --env=dev --path /backend --silent --log-level warn -- bash -c '
+source "$(dirname "${BASH_SOURCE[0]}")/lane-infra.sh"
+lane_infra_resolve --silent
+"${LANE_INFRA_PREFIX[@]}" bash -c '
     set -euo pipefail
     psql() { docker exec -e PGPASSWORD="$POSTGRES_PASSWORD" "$LANE_DB_CID" psql -h localhost -U "$POSTGRES_USER" -d postgres -tAc "$1"; }
     exists() { [ "$(psql "SELECT 1 FROM pg_database WHERE datname = '"'"'$LANE_DB_NAME'"'"'")" = "1" ]; }

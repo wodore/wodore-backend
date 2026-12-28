@@ -12,7 +12,8 @@
 #    console script. Injecting that into a lane would wrap infisical too,
 #    but infisical injects the DEV database (POSTGRES_DB=wodore) — .env.local
 #    is not in Django's env chain (that's why lane-run.sh exists). A lane
-#    must route through lane-run.sh so `app <cmd>` hits the LANE database:
+#    must route through lane-run.sh so `app <cmd>` hits the LANE database
+#    (infisical where linked, direct on config/.env elsewhere):
 #    app() { scripts/lane-run.sh .venv/bin/python manage.py "$@"; }
 #
 # No `make init` needed for lanes: pre-commit hooks live in the shared
@@ -29,16 +30,17 @@ if [ ! -f "$ACTIVATE" ]; then
     exit 1
 fi
 if ! grep -q "# LANE app function" "$ACTIVATE"; then
-    cat >> "$ACTIVATE" <<'EOF'
+    cat >>"$ACTIVATE" <<'EOF'
 
 # LANE app function (lane-aware: manage.py against the LANE database).
-# Default mode routes through scripts/lane-run.sh (infisical), mirroring
-# the main checkout's `inv update-venv --infisical` function (inf() { inv
-# app.app -i --cmd "$*"; }). Local-env mode — like `inv app.app` WITHOUT
-# -i, where the original task runs the bare console script on your shell
-# environment — is enabled with WODORE_APP_NO_INFISICAL=1: everything
-# except POSTGRES_DB/MARTIN_TILE_URL (taken from .env.local so you still
-# hit the LANE database) must come from your own environment.
+# Routes through scripts/lane-run.sh, which wraps infisical where it is
+# linked (mirroring the main checkout's `inv update-venv --infisical`
+# function, inf() { inv app.app -i --cmd "$*"; }) and without infisical
+# runs the command directly on config/.env — the LANE database
+# (POSTGRES_DB/MARTIN_TILE_URL from .env.local) is injected either way.
+# WODORE_APP_NO_INFISICAL=1 skips the wrapper entirely (like `inv app.app`
+# WITHOUT -i): only POSTGRES_DB/MARTIN_TILE_URL are set, everything else
+# must come from your own environment + config/.env.
 app() {
     if [ "${WODORE_APP_NO_INFISICAL:-0}" = "1" ]; then
         POSTGRES_DB="$(sed -n 's/^DB_NAME=//p' .env.local 2>/dev/null)" \

@@ -4,7 +4,13 @@ volumes:
 services:
   db:
     #image: "postgres:15-alpine"
-    image: "postgis/postgis:16-3.4-alpine"
+    # PostGIS 3.5: martin ≥ 2.x refuses older PostGIS (it checks
+    # PostGIS_Lib_Version() at startup). Same PostgreSQL major (16), so an
+    # existing .volumes/pgdata keeps working — `docker compose up -d db`
+    # (scripts/lane-stack.sh db up) recreates the container on the new
+    # image. The databases' postgis extension stays 3.4 until an optional
+    # `ALTER EXTENSION postgis UPDATE` — martin is satisfied by the library.
+    image: "postgis/postgis:16-3.5-alpine"
     container_name: django-local-postgis
     restart: unless-stopped
     volumes:
@@ -61,10 +67,13 @@ services:
       FILE_RESULT_STORAGE_WRITE_PERMISSION: 0666 # optional
       IMAGOR_RESULT_STORAGE_PATH_STYLE: size
   martin:
-    image: ghcr.io/maplibre/martin:latest
+    # Pinned like the db image, without pull_policy: always (so the pin means
+    # something): martin ≥ 2.x requires PostGIS ≥ 3.5 — against the 16-3.4
+    # db image it exits with "PostGIS version 3.4.3 is too old, minimum
+    # required is 3.5.0" (restart: unless-stopped then crash-loops it).
+    image: ghcr.io/maplibre/martin:2.1.0
     container_name: django-local-martin
     restart: unless-stopped
-    pull_policy: always
     # no host port — the tile-router publishes :8075 and proxies to
     # martin; every documented martin URL keeps working through it
     networks:

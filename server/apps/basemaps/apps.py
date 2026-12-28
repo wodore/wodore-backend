@@ -60,7 +60,16 @@ def check_reserved_parameter_prefix(
         config.label == "basemaps" for config in app_configs
     ):
         return []
+    from django.db import connection
+
     from .models import MapParameter
+
+    # `migrate` runs the database checks before its first migration: on a
+    # database without the table yet (empty DB, fresh template) the query
+    # below would abort the migrate with "relation … does not exist".
+    table = MapParameter._meta.db_table
+    if table not in connection.introspection.table_names():
+        return []
 
     return [
         Error(

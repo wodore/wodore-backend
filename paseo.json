@@ -8,8 +8,18 @@
     "migrate": {
       "command": "scripts/lane-run.sh .venv/bin/python manage.py migrate"
     },
-    "martin:start": { "command": "scripts/lane-martin.sh start" },
-    "martin:stop": { "command": "scripts/lane-martin.sh stop" },
+    "db:start": { "command": "scripts/lane-stack.sh db up" },
+    "db:stop": { "command": "scripts/lane-stack.sh db stop" },
+    "martin:start": { "command": "scripts/lane-stack.sh martin up" },
+    "martin:stop": { "command": "scripts/lane-stack.sh martin stop" },
+    "tile-router:start": { "command": "scripts/lane-stack.sh tile-router up" },
+    "tile-router:stop": { "command": "scripts/lane-stack.sh tile-router stop" },
+    "mapproxy:start": { "command": "scripts/lane-stack.sh mapproxy up" },
+    "mapproxy:stop": { "command": "scripts/lane-stack.sh mapproxy stop" },
+    "imagor:start": { "command": "scripts/lane-stack.sh imagor up" },
+    "imagor:stop": { "command": "scripts/lane-stack.sh imagor stop" },
+    "lane-martin:start": { "command": "scripts/lane-martin.sh start" },
+    "lane-martin:stop": { "command": "scripts/lane-martin.sh stop" },
     "runserver": { "type": "service", "command": "scripts/lane-dev.sh fg" },
     "runserver:attach": { "command": "scripts/lane-dev.sh attach" },
     "runserver:kill": { "command": "scripts/lane-dev.sh kill" }
