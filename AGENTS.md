@@ -428,18 +428,36 @@ defaults (`wodore`/`wodore`). Force a side with
   `POSTGRES_DB/USER/PASSWORD=wodore`, `DJANGO_DATABASE_HOST=localhost`,
   `DJANGO_DATABASE_PORT=5432`, `IMAGOR_URL=http://127.0.0.1:8079`,
   `IMAGOR_KEY=my_key`, `MARTIN_TILE_URL=http://localhost:8075`. CI runs
-  the suite on the same core vars (`.env.test`).
+  the suite on the same core vars (`.env.test`). The one optional secret is
+  the Transitland key (`TRANSITLAND_API_KEY`, the `transitland_stops`
+  passthrough of `martin_sync`; without it those tiles answer 503 —
+  Transitland's 401 for the missing `apikey`, surfaced by Martin).
+  `config/.env` does **not** carry it: the env registry falls back to the
+  process environment only, so export it in the main checkout's shell for
+  both steps — `app martin_sync` (resolves it into the generated config)
+  and `scripts/lane-stack.sh martin up` (compose hands it to the container;
+  the changed environment recreates Martin, which re-reads the config).
+  A lane's own martin takes it the same way (`scripts/lane-martin.sh start`).
 - **`media/`** (gitignored): `lane-setup.sh` symlinks the main checkout's —
   uploads land where the shared imagor reads them.
 - **Template workflow**: lanes clone `wodore_template`
   (`lane-db.sh create`). Refresh it in the **main checkout**:
   `scripts/db-refresh-template.sh` dumps/restores `wodore`, then (default;
-  `--no-prepare` skips) truncates every `django_cache_*` table, runs
+  `--no-prepare` skips) truncates every `django_cache_*` table, empties the
+  django-q2 queue (`TRUNCATE django_q_task, django_q_ormq`), runs
   `migrate` + `map_seed` with the main checkout's venv and `ANALYZE`s — so
   lanes start on the current main migrations while `wodore` stays the
-  untouched dev data. **Never `migrate` against `wodore` from a lane**;
-  migrate the lane copy: `scripts/lane-run.sh .venv/bin/python manage.py
-  migrate`.
+  untouched dev data. The queue tables go because the snapshot's pending
+  tasks are signed with the dev database's `DJANGO_SECRET_KEY`: on dev-vm
+  `wodore` is a snapshot of the host's database and lanes run on another
+  key (`config/.env`), so a lane's qcluster rejects every inherited queue
+  row with one `Failed to push task to queue` traceback
+  (`SignedPackage.loads` → `BadSignature`) and drops it — harmless and
+  over after the lane's first start, and the only symptom of a template
+  prepared before this step. `django_q_schedule` is unsigned and stays: it
+  defines the recurring jobs. **Never `migrate` against `wodore` from a
+  lane**; migrate the lane copy: `scripts/lane-run.sh .venv/bin/python
+  manage.py migrate`.
 - **Fresh DB** (no template): `migrate` runs on an empty database (the
   `basemaps` database check skips itself until its table exists); run
   `sqlsequencereset organizations` after loading the organizations fixture.
