@@ -255,10 +255,24 @@ class AmenityStyleContractTests(SimpleTestCase):
             for layer_id in (f"wd-{subtree}-clusters", f"wd-{subtree}"):
                 layer = by_id[layer_id]
                 layout = layer["layout"]
-                # collision-aware: no forced overlap; importance negated
-                # (named places win the ties inside a kind)
-                assert "icon-allow-overlap" not in layout, (subtree, layer_id)
-                assert layout["symbol-sort-key"] == lib._poi_sort_key(), (
+                is_clusters = layer_id.endswith("-clusters")
+                # raw icons: collision-aware — no forced overlap,
+                # importance NEGATED (named places win the ties inside a
+                # kind). Clusters (owner 2026-12-28): always drawn, never
+                # claiming — the key the other way round, so the more
+                # important cell draws on top of a low-zoom stack.
+                assert ("icon-allow-overlap" in layout) is is_clusters, (
+                    subtree,
+                    layer_id,
+                )
+                assert ("icon-ignore-placement" in layout) is is_clusters, (
+                    subtree,
+                    layer_id,
+                )
+                expected_key = (
+                    lib._cluster_sort_key() if is_clusters else lib._poi_sort_key()
+                )
+                assert layout["symbol-sort-key"] == expected_key, (
                     subtree,
                     layer_id,
                 )
@@ -406,19 +420,12 @@ class AmenityStyleContractTests(SimpleTestCase):
                 assert selected(selected=False, hovered=True) == 0, (name, key)
                 assert selected(selected=True, hovered=True) == 1, (name, key)
 
-    def test_accommodations_icons_and_clusters_are_collision_aware(
-        self,
-    ) -> None:
-        """Supersedes the 2026-11-23 "always draw and never claim"
-        exemption (owner 2026-12-24: "it should not collide — hide by
-        importance"): the raw icons yield to what was placed before them
-        and claim their box. The clusters collide like every other
-        family's since 2026-12-27 (advisor: ``icon-overlap: always``
-        without ``icon-ignore-placement`` made them claim space from z5
-        in the overlay slot, above the village labels — a cluster could
-        evict a rank-≥15 name it never needed to). The plates sit ABOVE
-        the label band through the slot anchor, so the city/peak keepers
-        are placed before the overlay and survive."""
+    def test_accommodations_raw_icons_are_collision_aware(self) -> None:
+        """The raw icons yield to what was placed before them and claim
+        their box (owner 2026-12-24: "it should not collide — hide by
+        importance"): the plates sit ABOVE the label band through the
+        slot anchor, so the city/peak keepers are placed before the
+        overlay and survive."""
         style = lib.ACCOMMODATIONS_STYLE
         by_id = {layer["id"]: layer for layer in style["layers"]}
         raw = by_id["wd-accommodations"]["layout"]
@@ -426,11 +433,67 @@ class AmenityStyleContractTests(SimpleTestCase):
         assert "icon-ignore-placement" not in raw
         assert raw["symbol-sort-key"] == lib._poi_sort_key()
         assert raw["icon-padding"] == lib._OVERLAY_ICON_PADDING
-        clusters = by_id["wd-accommodations-clusters"]["layout"]
-        assert "icon-overlap" not in clusters
-        assert "icon-allow-overlap" not in clusters
-        assert "icon-ignore-placement" not in clusters
-        assert clusters["symbol-sort-key"] == lib._poi_sort_key()
+
+    def test_cluster_layers_always_draw_and_never_claim(self) -> None:
+        """Owner 2026-12-28 (Meiringen z11.7, groceries on: "No grocery
+        icon visible"): a cluster sits on its most important member — in
+        the village centre, under the village label — so collision-aware
+        clusters were culled at exactly the zooms where clusters are all
+        there is. Clusters ALWAYS draw (``icon-allow-overlap``) and NEVER
+        claim space (``icon-ignore-placement`` — nothing is evicted, no
+        keeper label is lost): one icon per cell, a few per screen, in
+        the overlay slot below the keepers. Supersedes the 2026-12-27
+        "clusters collide like every other family". The raw icons stay
+        collision-aware; the cluster sort key is the raw key the other
+        way round (the more important cell on top of a low-zoom stack);
+        no text on the cluster layer."""
+        for style in (lib.ACCOMMODATIONS_STYLE, lib.ACCOMMODATIONS_STYLE_SUBSET):
+            clusters = next(
+                layer
+                for layer in style["layers"]
+                if layer["id"] == "wd-accommodations-clusters"
+            )
+            layout = clusters["layout"]
+            assert layout["icon-allow-overlap"] is True
+            assert layout["icon-ignore-placement"] is True
+            assert "text-field" not in layout
+        full = next(
+            layer
+            for layer in lib.ACCOMMODATIONS_STYLE["layers"]
+            if layer["id"] == "wd-accommodations-clusters"
+        )
+        assert full["layout"]["symbol-sort-key"] == lib._cluster_sort_key()
+        assert lib._cluster_sort_key() == lib._poi_sort_key()[2]  # un-negated
+        for group in lib.AMENITY_OVERLAYS:
+            for profile in ("full", "subset"):
+                document = _bound(group, profile)
+                raw = next(
+                    layer
+                    for layer in document["layers"]
+                    if layer["id"] == f"wd-{group}"
+                )
+                clusters = next(
+                    layer
+                    for layer in document["layers"]
+                    if layer["id"] == f"wd-{group}-clusters"
+                )
+                layout = clusters["layout"]
+                assert layout["icon-allow-overlap"] is True, (group, profile)
+                assert layout["icon-ignore-placement"] is True, (group, profile)
+                assert "text-field" not in layout, (group, profile)
+                # no binding left on the cluster layer (the flags are
+                # not an optional structure any more)
+                assert not any("{{" in str(value) for value in layout.values()), (
+                    group,
+                    profile,
+                )
+                if profile == "full":
+                    assert layout["symbol-sort-key"] == lib._cluster_sort_key()
+                    # the raw icons stay priority-based (collision-aware)
+                    assert "icon-allow-overlap" not in raw["layout"]
+                    assert "icon-ignore-placement" not in raw["layout"]
+                    assert "icon-overlap" not in raw["layout"]
+                    assert raw["layout"]["symbol-sort-key"] == lib._poi_sort_key()
 
     def test_subset_sprites_are_regular_packs(self) -> None:
         """Leaflet rasterizes sprite sheets as plain images — SDF packs

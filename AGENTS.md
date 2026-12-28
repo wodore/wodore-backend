@@ -626,8 +626,16 @@ slot's anchor, so lines and icons never share an insertion point (owner
 - Overlay NAMES only from z14 (`_OVERLAY_NAME_FIELD`: an empty
   `text-field` places no box; `text-opacity: 0` still collides) — the
   ten POI overlays + accommodations; huts keep theirs. The overlays'
-  clusters collide like their raw icons (the accommodations exemption
-  `icon-overlap: always` is gone).
+  CLUSTERS always draw and never claim space (owner 2026-12-28:
+  `icon-allow-overlap` + `icon-ignore-placement` true, both profiles, no
+  text — a cluster sits on its most important member, in the village
+  centre under the village label, so collision-aware clusters were culled
+  at exactly the zooms where clusters are all there is, Meiringen z11.7;
+  this supersedes the 2026-12-27 "collide like every other family", and
+  both flags together do not evict any label, unlike the old
+  `icon-overlap: always` alone). Their sort key is the raw key the other
+  way round (`_cluster_sort_key`): the cluster on the more important
+  members draws on top of a low-zoom stack.
 - **Label anchor policy (owner 2026-12-27), the same everywhere:** a
   MapLibre anchor names the side of the TEXT touching the icon (`left`
   puts the name RIGHT of the icon, `bottom` ABOVE it). Names go right
@@ -903,9 +911,10 @@ accommodations. Never type a low-tier band — change the rule.
   text (owner 2026-12-27: "don't show the number, just a little bigger"):
   the category icon scaled 1.1× at count 2 → 1.4× at ≥ 8
   (`_CLUSTER_COUNT_SCALE`; the frontend's `-cluster-count` suffix
-  convention is only read by the Leaflet fallback). Overlay raw icons and
-  clusters are collision-aware in the overlay slot (see "Slots and
-  anchors" for the village-label rule). A string starting with `/`
+  convention is only read by the Leaflet fallback). Overlay raw icons
+  are collision-aware in the overlay slot (see "Slots and anchors" for
+  the village-label rule); the cluster layers get the same slot but
+  always draw and never claim. A string starting with `/`
   anywhere in a style is the
   serve-time URL-resolution marker (it is prefixed with the tile host) —
   never use `["/", …]` in an

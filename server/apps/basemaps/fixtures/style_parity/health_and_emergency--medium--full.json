@@ -359,18 +359,16 @@
             ]
           ]
         ],
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
         "symbol-sort-key": [
-          "-",
-          0,
+          "+",
+          ["*", 10, ["get", "importance"]],
           [
-            "+",
-            ["*", 10, ["get", "importance"]],
-            [
-              "case",
-              [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
-              5,
-              0
-            ]
+            "case",
+            [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+            5,
+            0
           ]
         ],
         "icon-padding": 2

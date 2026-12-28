@@ -1478,6 +1478,18 @@ def _poi_sort_key() -> list[Any]:
     ]
 
 
+def _cluster_sort_key() -> list[Any]:
+    """The CLUSTER layers' sort key — the raw icons' key the other way
+    round: ``importance × 10 + 5 when named``. Clusters always draw and
+    never claim space (owner 2026-12-27: one icon per cell, a few per
+    screen, in the overlay slot under the keepers — nothing evicts them
+    and they evict nothing), so the key decides no collision but the
+    DRAW order of the cells that overlap at low zoom (50 m cells are a
+    few px apart at z10–11): MapLibre draws the higher key on top, so
+    the cluster on the more important members wins the stack."""
+    return _poi_sort_key()[2]
+
+
 def _plate_radius(stops: list[tuple[int, float]]) -> list[Any]:
     """``circle-radius`` ladder hugging an icon ladder: half the drawn
     glyph + 3 px, scaled by the count scale so a selected cluster plates
@@ -1836,14 +1848,17 @@ def accommodations_style() -> dict[str, Any]:
                 _AMENITY_ICON_SIZE_STOPS,
                 multiplier=ACCOMMODATIONS_ICON_SCALE_TOKEN,
             ),
-            # Clusters collide like every other family's since
-            # 2026-12-27 (advisor: ``icon-overlap: always`` without
-            # ``icon-ignore-placement`` made them claim space from z5 in
-            # the overlay slot — a cluster could evict a rank-≥15 label
-            # it never needed to): the least important cluster yields,
-            # sort-key ASCENDING → importance negated.
+            # Clusters ALWAYS draw and NEVER claim space (owner
+            # 2026-12-28, Meiringen z11.7: collision-aware clusters sat
+            # under the village label — the family's stand-in was wiped
+            # out at exactly the zooms where clusters are all there is;
+            # the 2026-12-27 "collide like every other family" is
+            # superseded). Both flags, unlike the old ``icon-overlap:
+            # always`` alone, which claimed space and evicted labels.
+            "icon-allow-overlap": True,
+            "icon-ignore-placement": True,  # never evict basemap labels
             "icon-padding": 2,
-            "symbol-sort-key": _poi_sort_key(),
+            "symbol-sort-key": _cluster_sort_key(),
         },
         "paint": {
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -2577,9 +2592,11 @@ def poi_overlay_template() -> dict[str, Any]:
     document as its excerpt. Two admin-only hooks are shipped disabled
     (design D6): ``tile_extra_params`` (default empty) and the raw
     layer's ``raw_filter`` (default the count filter); the collision
-    exemption ``icon-overlap`` / ``icon-ignore-placement`` on the clusters
-    and raw layers are optional structure — a ``null`` binding removes the
-    property (today's documents carry none). The icon-size ladders carry
+    exemption ``icon-overlap`` / ``icon-ignore-placement`` on the RAW
+    layer is optional structure — a ``null`` binding removes the
+    property (today's documents carry none). The cluster layer always
+    draws and never claims space (owner 2026-12-28), unbindable. The
+    icon-size ladders carry
     the user-facing ``{{poi.icon_scale}}`` multiplier on every stop.
     """
     source_id = "wd-{{layer.slug}}"
@@ -2722,19 +2739,19 @@ def poi_overlay_template() -> dict[str, Any]:
         "layout": {
             "icon-image": _poi_icon_ladder(),
             "icon-size": scaled_clusters,
-            # NO allow-overlap: MapLibre declutters (one cluster per
-            # category and grid cell — several kinds share a cell in
-            # a city centre, always-drawing them would stack them);
-            # sort-key is ASCENDING (lower wins) so importance is
-            # NEGATED — the most-important cluster survives
-            # collisions.
-            "symbol-sort-key": _poi_sort_key(),
+            # Clusters ALWAYS draw and NEVER claim space (owner
+            # 2026-12-28: collision-aware clusters were culled by the
+            # village labels they sit under — a cluster sits on its most
+            # important member, in the village centre). One icon per
+            # cell, a few per screen, in the overlay slot below the
+            # keepers: village, city and peak text overprints them and
+            # they evict nothing. Several kinds may share a cell and
+            # stack — accepted. The sort key orders the stack (the
+            # cluster on the more important members on top).
+            "icon-allow-overlap": True,
+            "icon-ignore-placement": True,  # never evict basemap labels
+            "symbol-sort-key": _cluster_sort_key(),
             "icon-padding": 2,
-            # Optional collision exemption (null removes the
-            # property) — the accommodations overlay's exemption,
-            # bindable per group.
-            "icon-overlap": "{{layer.icon_overlap}}",
-            "icon-ignore-placement": "{{layer.icon_ignore_placement}}",
         },
         "paint": {
             "icon-color": ["coalesce", ["get", "color"], "#718096"],
@@ -3732,17 +3749,17 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "string",
             "default": None,
             "description": (
-                "Optional ``icon-overlap`` of the cluster and raw layers (e.g. "
-                '"always" — the accommodations overlay\'s exemption); null '
-                "removes the property (MapLibre declutters)"
+                "Optional ``icon-overlap`` of the RAW layer (e.g. "
+                '"always"); null removes the property (MapLibre declutters). '
+                "The cluster layer always draws, unbindable"
             ),
         },
         "icon_ignore_placement": {
             "type": "boolean",
             "default": None,
             "description": (
-                "Optional ``icon-ignore-placement`` of the cluster and raw layers "
-                "(true: icons never evict basemap labels); null removes the property"
+                "Optional ``icon-ignore-placement`` of the RAW layer (true: "
+                "icons never evict basemap labels); null removes the property"
             ),
         },
     },

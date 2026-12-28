@@ -1615,7 +1615,8 @@ class TestOverlays:
             assert "text-anchor" not in layout
             assert layout["text-padding"] == 2 and layout["text-max-width"] == 8
             assert "text-translate" not in raw["paint"]
-            # clusters: collision-aware (no exemption bound), sorted
+            # clusters: always drawn, never claiming (owner 2026-12-28),
+            # sorted for the draw order
             layer_ids = [layer["id"] for layer in document["layers"]]
             assert layer_ids == [
                 f"wd-{group}-hover",
@@ -1626,9 +1627,10 @@ class TestOverlays:
             ]
             clusters = document["layers"][1]
             assert clusters["id"] == f"wd-{group}-clusters"
+            assert clusters["layout"]["icon-allow-overlap"] is True
+            assert clusters["layout"]["icon-ignore-placement"] is True
             assert "icon-overlap" not in clusters["layout"]
-            assert "icon-ignore-placement" not in clusters["layout"]
-            assert clusters["layout"]["symbol-sort-key"] == lib._poi_sort_key()
+            assert clusters["layout"]["symbol-sort-key"] == lib._cluster_sort_key()
             assert clusters["minzoom"] == spec.min_zoom
             # the subset twin takes the same raw floor, static filter
             subset = _bound_overlay(group, "subset")

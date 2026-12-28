@@ -2727,15 +2727,29 @@ class TransportBasemapBlockTests(SimpleTestCase):
             9.0,
         ]
         # since 2026-12-24 the presence is collision-aware ("it should not
-        # collide"); only the OVERLAY's icons keep the 2026-11-23 exemption
+        # collide")
         assert not presence_icon["layout"].get("icon-allow-overlap", False)
         assert not presence_icon["layout"].get("icon-ignore-placement", False)
         assert "text-field" not in presence_icon["layout"]
-        # the overlay's raw icons are collision-active too; only the
-        # selected-icon twin is exempt (it is the one place that must show)
+        # the overlay's RAW icons are collision-active too; the exempt
+        # layers are the selected-icon twin (the one place that must
+        # show) and — since 2026-12-28 — the clusters (always drawn,
+        # never claiming: a collision-aware cluster was culled by the
+        # village label it sits under, Meiringen z11.7)
+        clusters = next(
+            layer
+            for layer in ACCOMMODATIONS_STYLE["layers"]
+            if layer["id"] == "wd-accommodations-clusters"
+        )
+        assert clusters["layout"]["icon-ignore-placement"] is True
+        assert clusters["layout"]["icon-allow-overlap"] is True
         assert all(
-            not layout.get("icon-ignore-placement", False)
-            for layout in icon_layouts(ACCOMMODATIONS_STYLE, twins=False)
+            not layer["layout"].get("icon-ignore-placement", False)
+            for layer in ACCOMMODATIONS_STYLE["layers"]
+            if layer["type"] == "symbol"
+            and "icon-image" in layer["layout"]
+            and not layer["id"].endswith("-selected-icon")
+            and not layer["id"].endswith("-clusters")
         )
         assert all(
             layout["icon-ignore-placement"] is True
