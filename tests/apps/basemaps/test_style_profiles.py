@@ -2228,7 +2228,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # floor shows ring + icon, owner 2026-12-24)
         # (the top layer keeps the ROUTE-RICH stations since 2026-12-27;
         # the plain halts are their own band)
-        assert icon["filter"] == _transport_presence_rail_filter(rich=True)
+        assert icon["filter"] == _transport_presence_rail_filter(main=True)
         assert plate["filter"] == ungated_filter(icon["filter"])
         assert "minzoom" not in plate
         for key in ("circle-opacity", "circle-stroke-opacity"):
@@ -2239,7 +2239,10 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # stations only, banded by mode from z12 (rail/metro) — LATER than
         # the overlay floor in the busy bands (owner 2026-12-24: "main
         # transport a bit earlier", the rest zoomed in)
-        assert icon["minzoom"] == 12
+        # the MAIN stations: the top tier from z13 (advisor 2026-12-27 —
+        # a station must not cull a town label at z12; below z13 they draw
+        # in the halts band)
+        assert icon["minzoom"] == 13
         assert icon["filter"][:2] == ["all", ["==", ["get", "location_type"], 1]]
         # COLLISION-AWARE since 2026-12-24 ("it should not collide"):
         # the least important station yields, the name drops before the
@@ -2334,14 +2337,19 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # the twelve seeded families in serve order (the cross-family
         # collision priority, highest first) — the ten POI rows are
         # template-bound and bound here from the code-side template
-        assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
-            "transport-stops-presence",
-            "health_and_emergency-presence",
-            "accommodations-presence",
-            "outdoor_services-presence",
+        assert [slug for slug, _style in _presence_blocks(LAYERS)] == list(
+            lib.PRESENCE_SERVE_ORDER
+        )
+        assert lib.PRESENCE_SERVE_ORDER[4:] == (
             "restaurant-presence",
-            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
-        ]
+            "tourism-presence",
+            "groceries-presence",
+            "shopping-presence",
+            "services-presence",
+            "finance-presence",
+            "utilities-presence",
+            "automotive-presence",
+        )
         poi = dict(_presence_blocks(LAYERS))["restaurant-presence"]
         assert [layer["id"] for layer in poi["layers"]] == [
             "wd-basemap-restaurant-hover",
@@ -2722,6 +2730,7 @@ class TransportBasemapBlockTests(SimpleTestCase):
         # collide"); only the OVERLAY's icons keep the 2026-11-23 exemption
         assert not presence_icon["layout"].get("icon-allow-overlap", False)
         assert not presence_icon["layout"].get("icon-ignore-placement", False)
+        assert "text-field" not in presence_icon["layout"]
         # the overlay's raw icons are collision-active too; only the
         # selected-icon twin is exempt (it is the one place that must show)
         assert all(
@@ -2771,18 +2780,19 @@ class TransportBasemapBlockTests(SimpleTestCase):
 ROUTE_NEEDLES: int = 7
 
 #: The seven low-tier presence families (owner 2026-12-27), LOWEST
-#: priority first — the overlays' catalog order reversed. Each contributes
-#: its dead main band and its minor band's plate and twin to the HIGH
-#: stack (circles and matches-nothing twins take no collision) and its
-#: minor icons with their hover plate to the LOW stack.
+#: priority first — the serve order reversed (tourism leads the tier
+#: since the advisor round of 2026-12-27: major sights beat shops). Each
+#: contributes its dead main band and its minor band's plate and twin to
+#: the HIGH stack (circles and matches-nothing twins take no collision)
+#: and its minor icons with their hover plate to the LOW stack.
 LOW_TIER_PRESENCE_FAMILIES: tuple[str, ...] = (
     "automotive",
     "utilities",
     "finance",
     "services",
-    "tourism",
     "shopping",
     "groceries",
+    "tourism",
 )
 
 #: See the stacks below.
@@ -2927,16 +2937,18 @@ class TestTransportBasemapServing:
         for street in ("road_minor_label", "road_major_label"):
             assert low + len(PRESENCE_LOW_STACK) <= ids.index(street)
         assert ids.index("road_minor_label") < cap - len(PRESENCE_STACK)
-        # the rail/metro stations are the LAST layers of the style: placed
-        # before every other symbol layer (Bern HB wins against the city
-        # label at z13) — collision-aware, so two records of one station
-        # never draw twice
+        # the MAIN rail/metro stations are the LAST layers of the style:
+        # placed before every other symbol layer (Bern HB wins against
+        # the city label at z13) — collision-aware, so two records of one
+        # station never draw twice; the only named presence band
         assert ids[-len(PRESENCE_TOP_STACK) :] == PRESENCE_TOP_STACK
         icon = layers[-1]
         assert icon["id"] == "wd-basemap-transit-stations"
         assert "icon-allow-overlap" not in icon["layout"]
         assert not icon["layout"].get("icon-ignore-placement", False)
         assert icon["layout"]["icon-padding"] == 3
+        assert icon["layout"]["text-size"][:3] == ["step", ["zoom"], 0]
+        assert icon["layout"]["text-size"][3] == 13
 
     def test_presence_rows_are_seeded_without_a_slot(self) -> None:
         """A presence block always takes the keeper-band placement. The

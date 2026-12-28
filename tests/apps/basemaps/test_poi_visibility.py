@@ -352,8 +352,8 @@ class TestPresenceSpecs:
             assert icons["minzoom"] == floor, family
             assert icons["filter"] == minor.filter()
             assert icons["metadata"] == {"wd:placement": "street-labels"}
-            # the names never start: every text-size stop lies beyond the map
-            assert min(icons["layout"]["text-size"][3::2]) >= lib.NO_LABEL_ZOOM - 1
+            # never named: no text at all on the band
+            assert "text-field" not in icons["layout"]
             assert layers[f"{prefix}icons"]["minzoom"] == lib.NEVER_ZOOM
             assert layers[f"{prefix}icons"]["filter"] == ["==", ["get", "count"], -1]
             # the tile URL is the overlay's
@@ -361,13 +361,20 @@ class TestPresenceSpecs:
             assert tile == _bound_overlay(family)["sources"][f"wd-{family}"]["tiles"][0]
         # the cross-family priority: tier A first, the seven after it in
         # the overlays' catalog order (all below the street labels)
+        # tourism leads the low tier (advisor 2026-12-27: major sights beat
+        # shops), then the overlays' catalog order
         assert lib.PRESENCE_SERVE_ORDER == (
             "transport-stops-presence",
             "health_and_emergency-presence",
             "accommodations-presence",
             "outdoor_services-presence",
             "restaurant-presence",
-            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
+            "tourism-presence",
+            *(
+                f"{family}-presence"
+                for family in lib.POI_LOW_TIER_FAMILIES
+                if family != "tourism"
+            ),
         )
 
     @pytest.mark.parametrize("family", lib.POI_PRESENCE_FAMILIES)
@@ -486,6 +493,11 @@ class TestPresenceSpecs:
 
 class TestCollision:
     def test_presence_icons_yield_and_claim(self) -> None:
+        """Priority-based, collision-free presence (owner 2026-12-27, kept
+        after discussing the alternatives with the advisor): every passive
+        presence icon yields to what was placed before it and claims its
+        box — ``symbol-sort-key`` puts the most important first, the
+        basemap's labels are keepers. No layer forces its icon."""
         documents = [_bound(family) for family in lib.POI_PRESENCE_FAMILIES]
         documents += [
             lib.accommodations_presence_style(),
@@ -541,18 +553,20 @@ class TestCollision:
         assert key(65, "") < key(60, "Insel") < key(60, "")
 
     def test_icon_padding_is_zoom_scaled(self) -> None:
+        """Advisor 2026-12-27 (priority-based strategy): 6 px at z12–14,
+        5 at z15, 3 at z16, 2 at z17+; the rail/metro bands keep 3."""
         assert lib._PRESENCE_ICON_PADDING == [
             "interpolate",
             ["linear"],
             ["zoom"],
             12,
-            8,
-            14,
-            8,
-            15,
             6,
+            14,
+            6,
+            15,
+            5,
             16,
-            4,
+            3,
             17,
             2,
         ]
@@ -791,11 +805,15 @@ class TestHoverPlates:
         layers = {
             layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
         }
-        for band in ("stations", "stations-halts", "stations-other"):
+        for band, floor in (
+            ("stations", 13),
+            ("stations-halts", 12),
+            ("stations-other", 12),
+        ):
             hover = layers[f"wd-basemap-transit-{band}-hover"]
             icons = layers[f"wd-basemap-transit-{band}"]
             plate = layers[f"wd-basemap-transit-{band}-selected"]
-            assert hover["minzoom"] == icons["minzoom"] == 12, band
+            assert hover["minzoom"] == icons["minzoom"] == floor, band
             assert hover["filter"] == icons["filter"], band
             assert hover["filter"] != plate["filter"], band
             assert "minzoom" not in plate, band
@@ -819,14 +837,18 @@ class TestHoverPlates:
         assert _matches(other, 16, **minor_bus)
         # the main layer's hover lifts the ROUTE-RICH rail/metro stations
         # only; the plain halts have their own hover in their own tier
-        rail = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 60}
+        rail = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 200}
         halt = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 14}
         main = layers["wd-basemap-transit-stations-hover"]
         halts = layers["wd-basemap-transit-stations-halts-hover"]
-        assert _matches(main["filter"], 12, **rail)
+        # the MAIN station: on top from z13, in the halts band at z12
+        assert not _matches(main["filter"], 12, **rail)
+        assert _matches(main["filter"], 13, **rail)
         assert not _matches(main["filter"], 16, **halt)
         assert not _matches(main["filter"], 16, **real_bus)
         assert _matches(halts["filter"], 12, **halt)
+        assert _matches(halts["filter"], 12, **rail)  # a main station at z12
+        assert not _matches(halts["filter"], 13, **rail)
         assert not _matches(halts["filter"], 16, **rail)
         assert halts["metadata"] == {"wd:placement": lib.PLACEMENT_BELOW_OVERLAYS}
         # …and nothing of a foreign feed's copy of a Swiss station
@@ -1040,9 +1062,9 @@ class TestSelectionPlates:
             "adm0_iso": lib.TRANSPORT_PRESENCE_HOME_COUNTRY,
             "feed_onestop_id": lib.TRANSPORT_PRESENCE_HOME_FEED,
         }
-        rich = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 60}
+        rich = {**home, "route_types_basic": '"[2]"', "route_onestop_ids": "r" * 200}
         one_of = {
-            "stations": rich,  # a route-rich rail station (top tier)
+            "stations": rich,  # a MAIN rail station (top tier)
             # a plain rail halt (its own band, below the overlays)
             "stations-halts": {
                 **home,
@@ -1065,7 +1087,17 @@ class TestSelectionPlates:
                 )
             icons = layers[f"wd-basemap-transit-{band}"]
             plate = layers[f"wd-basemap-transit-{band}-selected"]
-            assert plate["filter"] == lib.ungated_filter(icons["filter"])
+            if band == "stations-halts":
+                # the halts' plate = the plain halts only (their icons
+                # carry the main stations below z13; the ring of a main
+                # station is the main band's plate, at any zoom)
+                assert plate["filter"] == lib._transport_presence_halt_plate_filter()
+                assert plate["filter"][-1] == [
+                    "!",
+                    lib._transport_presence_main_station(),
+                ]
+            else:
+                assert plate["filter"] == lib.ungated_filter(icons["filter"])
             assert not lib._has_zoom(plate["filter"])
             assert "minzoom" not in plate
             # the icons keep their floors — the stops band has none
@@ -1125,6 +1157,11 @@ class TestSelectionPlates:
                     served = [by_id["wd-huts"]]
                 ungated = [lib.ungated_filter(layer.get("filter")) for layer in served]
                 expected = ungated[0] if len(ungated) == 1 else ["any", *ungated]
+                if plate["id"] == "wd-basemap-transit-stations-halts-selected":
+                    # the plain halts only: the ungated band filter would
+                    # admit the main stations (they draw in the halts band
+                    # below z13; their ring is the main band's plate)
+                    expected = lib._transport_presence_halt_plate_filter()
                 assert plate.get("filter", True) == expected, where
                 assert not lib._has_zoom(plate.get("filter")), where
                 twin = by_id[plate["id"] + "-icon"]
@@ -1161,7 +1198,7 @@ class TestSelectionPlates:
         # (twin, the station's modes, its route list, a zoom BELOW the floor)
         cases = (
             ("wd-basemap-transit-stations-other-selected-icon", '"[0]"', "r" * 40, 14),
-            ("wd-basemap-transit-stations-selected-icon", '"[2]"', "r" * 60, 11),
+            ("wd-basemap-transit-stations-selected-icon", '"[2]"', "r" * 200, 11),
             ("wd-basemap-transit-stations-halts-selected-icon", '"[2]"', "r" * 14, 11),
         )
         for twin_id, modes, routes, below in cases:
@@ -1172,7 +1209,18 @@ class TestSelectionPlates:
             assert not _matches(floored, below, **station)  # …which hide it below
             assert not lib._has_zoom(entry["filter"])
             assert _matches(entry["filter"], below, **station)
-            assert entry["filter"] == layers[entry["plate"]]["filter"]
+            if entry["plate"] == "wd-basemap-transit-stations-halts-selected":
+                # the halts' twin publishes the ungated band (the plain
+                # halts AND the main stations below z13 — a main station
+                # clicked at z12 is named through this twin); its plate
+                # rings the plain halts only
+                assert entry["filter"] == lib.ungated_filter(floored)
+                assert entry["filter"][-1] != [
+                    "!",
+                    lib._transport_presence_main_station(),
+                ]
+            else:
+                assert entry["filter"] == layers[entry["plate"]]["filter"]
         # the stops have no floor: published as is
         stops = manifest["wd-basemap-transit-stops-selected-icon"]
         assert stops["filter"] == layers["wd-basemap-transit-stops"]["filter"]
@@ -1255,107 +1303,114 @@ class TestSelectionPlates:
 
 
 class TestLabels:
-    def test_restaurants_are_never_named(self) -> None:
-        """Owner 2026-12-24 (round 3): no presence names for restaurants
-        (the overlay names them): the label zoom is the never-named one,
-        every place's text-size stays 0 on every phone zoom."""
-        restaurant = lib.POI_PRESENCE_SPECS["restaurant"].primary
-        assert restaurant.label_min_importance == 0
-        assert restaurant.label_min_zoom == lib.NO_LABEL_ZOOM
-        for family in lib.POI_PRESENCE_FAMILIES:
-            assert (
-                lib.poi_presence_bindings(family)["primary_label_min_importance"] == 0
-            )
+    """Owner 2026-12-27 (binding): "don't show labels for presence …
+    except very important transport (e.g. main stations)". No passive
+    presence carries a name — not hospitals/clinics (z16 → none), not
+    accommodations (z17 → none), not the trailhead/rail halts (z16 →
+    none), not tram/bus/ferry/lift stations, not restaurants (already).
+    The MAIN rail/metro stations — the round-3 route-rich proxy at its
+    highest bar, ``route_onestop_ids`` longer than 150 chars (Zürich HB,
+    Bern, Basel SBB, Luzern, Genève, Interlaken Ost …) — are the one
+    named band, from z13."""
 
-    def test_one_symbol_per_band_four_anchor_names(self) -> None:
-        for family in lib.POI_PRESENCE_FAMILIES:
-            spec = lib.POI_PRESENCE_SPECS[family]
-            icons = _icons(_bound(family))[f"wd-basemap-{family}-icons"]
-            layout = icons["layout"]
-            assert layout["text-optional"] is True
-            # the shared anchor policy (owner 2026-12-27): right of the
-            # icon first, then left, then the name drops
-            assert layout["text-variable-anchor"] == ["left", "right"]
-            assert layout["text-radial-offset"] == 0.8
-            assert "text-anchor" not in layout
-            assert layout["text-justify"] == "auto"
-            assert layout["text-padding"] == 2
-            assert layout["text-max-width"] == 8
-            assert layout["text-line-height"] == 1.1
-            assert layout["text-font"] == lib._POI_TEXT_FONT  # upright
-            # 0 px until the label zoom, 11 then, 12 one zoom later — for
-            # the places of at least the band's label importance (0: all)
-            floor = spec.primary.label_min_importance
-
-            def sized(size: int, floor: int = floor) -> list[Any]:
-                return ["case", [">=", ["get", "importance"], floor], size, 0]
-
-            assert layout["text-size"] == [
-                "step",
-                ["zoom"],
-                0,
-                spec.primary.early_label_zoom(),
-                ["case", spec.primary.early_label_filter(), 11, 0],
-                spec.primary.label_min_zoom,
-                sized(11),
-                max(17, spec.primary.label_min_zoom + 1),
-                sized(12),
+    def test_no_presence_names_but_the_main_stations(self) -> None:
+        documents = {
+            **{family: _bound(family) for family in lib.POI_PRESENCE_FAMILIES},
+            "accommodations-presence": lib.accommodations_presence_style(),
+            "transport-stops-presence": lib.transport_presence_style(),
+        }
+        for name, document in documents.items():
+            named = [
+                layer["id"]
+                for layer in document["layers"]
+                if layer["type"] == "symbol" and "text-field" in layer["layout"]
             ]
-            # the family's hue on a halo in the basemap background color
-            # label color = the icon's color (the kind's own first)
-            assert icons["paint"]["text-color"] == lib._POI_TEXT_COLOR
-            assert icons["paint"]["text-color"][:2] == ["coalesce", ["get", "color"]]
-            assert icons["paint"]["icon-color"][:2] == ["coalesce", ["get", "color"]]
-            assert icons["paint"]["text-halo-width"] == 1.5
-            assert icons["paint"]["text-halo-color"] == "#f2f7f4"
+            assert named == (
+                ["wd-basemap-transit-stations"]
+                if name == "transport-stops-presence"
+                else []
+            ), (name, named)
+            for layer in document["layers"]:
+                # no orphan text paint on the unnamed layers either
+                if layer["id"] != "wd-basemap-transit-stations":
+                    assert not any(key.startswith("text-") for key in layer["paint"]), (
+                        name,
+                        layer["id"],
+                    )
+        # the main-station band: named from z13, 13 px from z16, the
+        # shared anchor policy with the rail offset
+        stations = {
+            layer["id"]: layer for layer in lib.transport_presence_style()["layers"]
+        }["wd-basemap-transit-stations"]
+        assert stations["layout"]["text-field"] == [
+            "coalesce",
+            ["get", "stop_name"],
+            "",
+        ]
+        assert stations["layout"]["text-size"] == ["step", ["zoom"], 0, 13, 12, 16, 13]
+        assert stations["layout"]["text-variable-anchor"] == ["left", "right"]
+        assert stations["layout"]["text-radial-offset"] == 1.0
+        assert stations["filter"][-2] == lib._transport_presence_main_station()
+        assert stations["filter"][-1] == [">=", ["zoom"], 13]
+        assert stations["minzoom"] == lib.TRANSPORT_PRESENCE_MAIN_FLOOR == 13
+        assert lib.TRANSPORT_PRESENCE_MAIN_IDS_LENGTH == 150
+        # the > 45 trailhead rule is gone: Kandersteg (50) is a plain,
+        # unnamed halt now
+        assert stations["filter"][-2][2] == 150
 
-    def test_label_later_zoom_is_a_binding(self) -> None:
+    def test_the_presence_bands_label_fields_are_inert(self) -> None:
+        """The rows' label zooms are history: the template reads no label
+        binding, the schema's label keys are optional, the seed binds
+        none."""
+        template = lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, "full")]
+        tokens = binding.binding_tokens(template)
         schema = lib.STYLE_TEMPLATE_SCHEMAS[(lib.POI_PRESENCE_TEMPLATE, "full")]
-        assert {"label_later_zoom", "minor_label_later_zoom"} <= set(schema)
-        values = lib.poi_presence_bindings("restaurant")
-        # a never-named band keeps its step ascending (and ≤ 24)
-        assert (values["label_min_zoom"], values["label_later_zoom"]) == (23, 24)
-        assert values["minor_label_min_zoom"] < values["minor_label_later_zoom"]
-        values = lib.poi_presence_bindings("health_and_emergency")
-        assert (values["label_min_zoom"], values["label_later_zoom"]) == (17, 18)
-        assert values["primary_label_early_zoom"] == 16
-
-    def test_transit_names_rail_first(self) -> None:
-        layers = _icons(lib.transport_presence_style())
-        rail = layers["wd-basemap-transit-stations"]["layout"]
-        # route-rich stations (interchanges, trailheads like Kandersteg:
-        # route_onestop_ids longer than 45 chars, ≥ 4 routes) — the top
-        # layer since 2026-12-27 — from z14; the plain halts, their own
-        # layer below the overlays, from z16
-        assert lib.TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH == 45
-        assert rail["text-size"] == ["step", ["zoom"], 0, 14, 12, 16, 13]
-        halts = layers["wd-basemap-transit-stations-halts"]["layout"]
-        assert halts["text-size"] == ["step", ["zoom"], 0, 16, 13]
-        assert (
-            rail["text-font"]
-            == halts["text-font"]
-            == [
-                "literal",
-                ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
-            ]
+        inert = (
+            "label_min_zoom",
+            "label_later_zoom",
+            "primary_label_early_zoom",
+            "primary_label_early_filter",
+            "primary_label_min_importance",
+            "minor_label_min_importance",
+            "minor_label_early_zoom",
+            "minor_label_early_filter",
+            "minor_label_min_zoom",
+            "minor_label_later_zoom",
         )
-        other = layers["wd-basemap-transit-stations-other"]["layout"]
-        assert other["text-size"] == ["step", ["zoom"], 0, 17, 11, 18, 12]
-        for layout in (rail, halts, other):
-            assert layout["text-field"] == ["coalesce", ["get", "stop_name"], ""]
-            # the shared anchor policy; rail/metro sit a little further out
-            assert layout["text-variable-anchor"] == ["left", "right"]
-        assert rail["text-radial-offset"] == halts["text-radial-offset"] == 1.0
-        assert other["text-radial-offset"] == 0.8
+        assert not set(inert) & tokens, tokens  # the template reads none
+        assert "max_label_zoom" in tokens  # the tile URL's, still
+        for key in inert:
+            assert "default" in schema[key], key
+            assert "Unused since 2026-12-27" in schema[key]["description"]
+        for family in lib.POI_PRESENCE_FAMILIES:
+            values = lib.poi_presence_bindings(family)
+            assert not set(inert) & set(values), (family, values)
+        # a row bound before (carrying the keys) still binds
+        values = binding.effective_values(
+            schema,
+            {
+                **lib.poi_presence_bindings("restaurant"),
+                "label_min_zoom": 17,
+                "label_later_zoom": 18,
+            },
+            binding.builtin_binding_values(
+                "restaurant-presence", float(lib.poi_presence_floor("restaurant")), None
+            ),
+        )
+        bound = binding.bind_style(template, values)
+        assert bound["layers"][2]["id"] == "wd-basemap-restaurant-selected-icon"
 
 
 class TestTransitBands:
     def test_mode_floors(self) -> None:
         assert lib.TRANSPORT_PRESENCE_STATION_FLOOR == 12
+        assert lib.TRANSPORT_PRESENCE_MAIN_FLOOR == 13
         assert lib.TRANSPORT_PRESENCE_BUS_FLOOR == 15
         assert lib.TRANSPORT_PRESENCE_STOP_FLOOR == 16
         stations = _icons(lib.transport_presence_style())["wd-basemap-transit-stations"]
-        assert stations["minzoom"] == 12
+        # the MAIN stations ride the top tier from z13 only (advisor
+        # 2026-12-27: a station must not cull a town label at z12)
+        assert stations["minzoom"] == 13
         flt = stations["filter"]
         assert flt[:3] == [
             "all",
@@ -1378,7 +1433,7 @@ class TestTransitBands:
         assert bands[3] == [">=", ["zoom"], 16]
         assert bands[2][1][2] == lib.TRANSPORT_PRESENCE_MULTI_ROUTE_IDS_LENGTH == 20
         # the main layer keeps rail/metro AND the route-rich stations only
-        assert flt[4][0] == "any" and flt[5] == lib._transport_presence_route_rich()
+        assert flt[4][0] == "any" and flt[5] == lib._transport_presence_main_station()
         tram = {0, 11}
         assert not tram & {basic for _zoom, basic in lib.TRANSPORT_PRESENCE_MODE_FLOORS}
 
@@ -1419,9 +1474,11 @@ class TestTransitBands:
                 "twin": "wd-basemap-transit-stations-halts-selected-icon",
                 "icons": "wd-basemap-transit-stations-halts",
                 "id": "onestop_id",
-                "filter": layers["wd-basemap-transit-stations-halts-selected"][
-                    "filter"
-                ],
+                # the twin publishes the ungated band filter (plain halts
+                # AND main stations below z13), not the plate's
+                "filter": lib.ungated_filter(
+                    layers["wd-basemap-transit-stations-halts"]["filter"]
+                ),
             },
             {
                 "plate": "wd-basemap-transit-stops-selected",
@@ -1778,26 +1835,17 @@ class TestComposition:
 
 
 class TestAccommodationsPresence:
-    def test_floor_labels_and_collision(self) -> None:
+    def test_floor_no_names_collision_aware(self) -> None:
         document = lib.accommodations_presence_style()
         icons = _icons(document)["wd-basemap-accommodations-icons"]
         assert icons["minzoom"] == lib.ACCOMMODATIONS_PRESENCE_FLOOR == 14
         assert document["sources"]["wd-basemap-accommodations"]["minzoom"] == 14
+        # collision-aware as before (the always-drawn form was withdrawn
+        # 2026-12-27, pending the advisor discussion); never named
         assert "icon-allow-overlap" not in icons["layout"]
         assert "icon-ignore-placement" not in icons["layout"]
+        assert "text-field" not in icons["layout"]
         assert icons["layout"]["icon-padding"] == lib._PRESENCE_ICON_PADDING
-        # the composite form of every other family (the camera-only step
-        # drew no names at z16)
-        assert icons["layout"]["text-size"] == [
-            "step",
-            ["zoom"],
-            0,
-            lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM,
-            ["case", [">=", ["get", "importance"], 0], 11, 0],
-            lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM + 1,
-            ["case", [">=", ["get", "importance"], 0], 12, 0],
-        ]
-        assert lib.ACCOMMODATIONS_PRESENCE_LABEL_ZOOM == 17  # owner, round 3
         assert [layer["id"] for layer in document["layers"]] == [
             "wd-basemap-accommodations-hover",
             "wd-basemap-accommodations-selected",

@@ -1415,21 +1415,22 @@ _AMENITY_TEXT_SIZE_STOPS: list[tuple[int, float]] = [
 
 #: Collision breathing room of the PASSIVE presence icons (``icon-padding``
 #: is a zoom expression): the main lever against the icon carpet — a
-#: 12 px glyph at z14 claims a 28 px box (advisor 2026-12-24: 8 px at
-#: z14, 6 at z15, 4 at z16, 2 at z17+; the early transit/hospital icons
-#: take the z14 value).
+#: 12 px glyph at z14 claims a 24 px box (advisor 2026-12-27, the
+#: priority-based strategy: 6 px at z12–14, 5 at z15, 3 at z16, 2 at
+#: z17+; the rail/metro stations and halts keep 3 px of their own).
+#: Expected Bern presence-only counts ≈ 18 / 27 / 37 / 49 at z13–16.
 _PRESENCE_ICON_PADDING: list[Any] = [
     "interpolate",
     ["linear"],
     ["zoom"],
     12,
-    8,
-    14,
-    8,
-    15,
     6,
+    14,
+    6,
+    15,
+    5,
     16,
-    4,
+    3,
     17,
     2,
 ]
@@ -3354,35 +3355,20 @@ def poi_presence_bindings(family: str) -> dict[str, Any]:
     The family's own facts (``family``, ``sprite_collection``) plus the
     group's tile-URL values from :data:`POI_BINDINGS` — the presence tile
     URL takes the same bindings as the overlay's, so both request
-    identical tiles — and the two bands': filters, placements and label
-    zooms (the primary band's floor is the row's ``min_zoom`` column).
-    A family without a minor band binds the never-reaching empty band.
+    identical tiles — and the two bands': filters and placements (the
+    primary band's floor is the row's ``min_zoom`` column). A family
+    without a minor band binds the never-reaching empty band. No label
+    bindings since 2026-12-27 (owner: no presence names) — the schema's
+    label keys are optional and inert.
     """
     spec = POI_PRESENCE_SPECS[family]
+    minor = spec.minor
     values: dict[str, Any] = {
         key: POI_BINDINGS[family][key] for key in POI_TILE_BINDING_KEYS
     }
-    minor = spec.minor
-    # a never-named band stays inside the schema's zoom range and keeps
-    # its step ascending (the text-size step needs two distinct zooms)
-    minor_label = min(minor.label_min_zoom, 23) if minor is not None else NEVER_ZOOM - 1
     values.update(
         family=family,
         sprite_collection=family,
-        label_min_zoom=spec.primary.label_min_zoom,
-        label_later_zoom=max(17, spec.primary.label_min_zoom + 1),
-        primary_label_min_importance=spec.primary.label_min_importance,
-        minor_label_min_importance=(
-            minor.label_min_importance if minor is not None else 0
-        ),
-        primary_label_early_zoom=spec.primary.early_label_zoom(),
-        primary_label_early_filter=spec.primary.early_label_filter(),
-        minor_label_early_zoom=(
-            minor.early_label_zoom() if minor is not None else NEVER_ZOOM - 2
-        ),
-        minor_label_early_filter=(
-            minor.early_label_filter() if minor is not None else list(MATCHES_NOTHING)
-        ),
         primary_filter=spec.primary.filter(),
         primary_plate_filter=spec.primary.plate_filter(),
         primary_placement=spec.primary.placement,
@@ -3394,8 +3380,6 @@ def poi_presence_bindings(family: str) -> dict[str, Any]:
         if minor is not None
         else PLACEMENT_STREET_LABELS,
         minor_min_zoom=minor.min_zoom if minor is not None else NEVER_ZOOM,
-        minor_label_min_zoom=minor_label,
-        minor_label_later_zoom=min(24, minor_label + 1) if minor is not None else 24,
     )
     return values
 
@@ -3432,13 +3416,13 @@ def poi_presence_template() -> dict[str, Any]:
     them) or by floor (a sports shop z14, a bike-share dock z16). Each
     band is collision-aware (``icon-allow-overlap`` false,
     ``icon-ignore-placement`` false, zoom-scaled ``icon-padding``) and
-    importance-sorted (least important hidden first), carries icon AND
-    name in one symbol (``text-optional``: a colliding name drops, never
-    the icon, and no name ever appears without its icon — the orphan
-    labels of a separate label layer), and is gated by its bound filter
-    (zoom × importance, optionally by kind). The names start at the
-    band's label zoom (``text-size`` 0 below it). Each plate has its icon
-    twin (:func:`_selected_icon_twin` — no text), listed in the
+    importance-sorted (least important hidden first), is gated by its
+    bound filter (zoom × importance, optionally by kind), and draws
+    NOTHING but icons: since 2026-12-27 (owner, binding: "don't show
+    labels for presence … except very important transport") no POI
+    presence carries a name — the label zoom bindings the rows still
+    carry are inert. Each plate has its icon twin
+    (:func:`_selected_icon_twin` — no text), listed in the
     ``wd:selected_twins`` manifest the bound document carries. A family
     without a minor band binds the empty one (matches nothing).
     """
@@ -3472,9 +3456,7 @@ def poi_presence_template() -> dict[str, Any]:
         "#2673bf",
     ]
 
-    def band(
-        key: str, suffix: str, minzoom: int | str, label_zoom: int | str
-    ) -> list[dict[str, Any]]:
+    def band(key: str, suffix: str, minzoom: int | str) -> list[dict[str, Any]]:
         """One band — plate, twin, icons, in document order (the twin is
         DERIVED from the icon layer, :func:`_selected_icon_twin`, and sits
         right after its plate). ``key`` names the band's bindings:
@@ -3498,10 +3480,9 @@ def poi_presence_template() -> dict[str, Any]:
             radius=_presence_plate_radius(),
         )
         icons: dict[str, Any] = {
-            "//#id": "mono icons in the category color with their names — "
+            "//#id": "mono icons in the category color, never named - "
             "collision-aware (the least important icon yields first, the "
-            "box is claimed), importance-gated by the bound filter, names "
-            "from the label zoom (a colliding name drops, never the icon)",
+            "box is claimed), importance-gated by the bound filter",
             "id": f"{namespace}{suffix}icons",
             "type": "symbol",
             "source": source,
@@ -3514,21 +3495,8 @@ def poi_presence_template() -> dict[str, Any]:
                 "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
                 "icon-padding": _PRESENCE_ICON_PADDING,
                 "symbol-sort-key": _poi_sort_key(),
-                **_poi_text_layout(
-                    _poi_label_text_size(
-                        label_zoom,
-                        early=(
-                            "{{layer." + key + "label_early_zoom}}",
-                            "{{layer." + key + "label_early_filter}}",
-                        ),
-                        min_importance="{{layer." + key + "label_min_importance}}",
-                    )
-                ),
             },
-            "paint": {
-                **icon_paint,
-                **_poi_text_paint(_POI_TEXT_COLOR),
-            },
+            "paint": {**icon_paint},
         }
         # the hover plate rides its icons' tier (:func:`compose_basemap_style`
         # splits a block's layers by this key): a low-tier icon sits below
@@ -3549,13 +3517,8 @@ def poi_presence_template() -> dict[str, Any]:
         ]
 
     layers: list[dict[str, Any]] = [
-        *band("primary_", "", "{{layer.min_zoom}}", "{{layer.label_min_zoom}}"),
-        *band(
-            "minor_",
-            "minor-",
-            "{{layer.minor_min_zoom}}",
-            "{{layer.minor_label_min_zoom}}",
-        ),
+        *band("primary_", "", "{{layer.min_zoom}}"),
+        *band("minor_", "minor-", "{{layer.minor_min_zoom}}"),
     ]
     return {
         "version": 8,
@@ -3676,6 +3639,15 @@ _RAW_PLATE_FILTER_DESCRIPTION = (
     "seed binds the plain count filter. Clusters (count > 1) are the "
     "plate's other branch and need no binding."
 )
+#: The presence template reads no label binding since 2026-12-27 (owner:
+#: no presence names but the main rail/metro stations) — the keys stay
+#: declared, optional, so rows bound before keep validating.
+_INERT_LABEL_DESCRIPTION = (
+    "Unused since 2026-12-27: the presence carries NO names (owner: none "
+    "but the main rail/metro stations). Kept as an optional binding so rows "
+    "bound before keep validating."
+)
+
 _PLACEMENT_DESCRIPTION = (
     "Where the basemap composes this band (MapLibre places the LAST "
     "layer of a style first and the first-placed symbol wins a "
@@ -3842,63 +3814,60 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
                 "the overlay's pack, under the overlay's sprite id)"
             ),
         },
+        # The label bindings are INERT since 2026-12-27 (owner: no presence
+        # names but the main stations) — optional with the former defaults,
+        # so rows bound before keep validating; the template reads none.
         "label_min_zoom": {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": (
-                "Zoom the primary band's names appear from (its icons draw "
-                "from the row's min_zoom)"
-            ),
+            "default": NO_LABEL_ZOOM,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "label_later_zoom": {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": "Zoom the primary band's names grow to 12 px.",
+            "default": 24,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "primary_label_min_importance": {
             "type": "integer",
             "min": 0,
             "max": 100,
             "default": 0,
-            "description": (
-                "Names of the primary band only for places of at least this "
-                "importance (the icons follow the band's filter)"
-            ),
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "minor_label_min_importance": {
             "type": "integer",
             "min": 0,
             "max": 100,
             "default": 0,
-            "description": "The same for the minor band's names.",
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "primary_label_early_zoom": {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": (
-                "Zoom the primary band's names START for the places matching "
-                "primary_label_early_filter (below label_min_zoom; "
-                "everyone else is named from label_min_zoom)"
-            ),
+            "default": 0,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "primary_label_early_filter": {
             "type": "json",
             "default": deepcopy(MATCHES_NOTHING),
-            "description": "The places named from primary_label_early_zoom.",
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "minor_label_early_zoom": {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": "The same for the minor band's names.",
+            "default": 0,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "minor_label_early_filter": {
             "type": "json",
             "default": deepcopy(MATCHES_NOTHING),
-            "description": "The places named from minor_label_early_zoom.",
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "primary_filter": {
             "type": "json",
@@ -3949,13 +3918,15 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": "Zoom the minor band's names appear from.",
+            "default": NO_LABEL_ZOOM,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         "minor_label_later_zoom": {
             "type": "integer",
             "min": 0,
             "max": 24,
-            "description": "Zoom the minor band's names grow to 12 px.",
+            "default": 24,
+            "description": _INERT_LABEL_DESCRIPTION,
         },
         # the tile URL's bindings — the SAME keys and values as the overlay's,
         # so presence and overlay request identical tiles
@@ -4920,6 +4891,12 @@ TRANSPORT_PRESENCE_MODE_FLOORS: tuple[tuple[int, int], ...] = (
 )
 #: The stations layer's floor (its lowest band).
 TRANSPORT_PRESENCE_STATION_FLOOR: int = 12
+#: The MAIN stations ride the ``top`` tier from here (advisor 2026-12-27:
+#: "stations must not cull main labels" — the Visp station removed the
+#: "Visp" town label at z12, Bern's removed "Spiegel" and "Wabern"): at
+#: z12 a main station draws in the halts band instead, under the keepers,
+#: yielding to the labels like every other presence icon.
+TRANSPORT_PRESENCE_MAIN_FLOOR: int = 13
 #: Bus-only stations (and stations of unnamed modes): the catch-all band.
 TRANSPORT_PRESENCE_BUS_FLOOR: int = 15
 #: Standalone stops (bus stops): owner 2026-12-24 — "only show early when
@@ -5018,32 +4995,29 @@ def _transport_presence_station_filter(*, main: bool | None = None) -> list[Any]
     return ["all", *conditions]
 
 
-#: Rail/metro station NAMES (owner 2026-12-24, round 3; 2026-12-25):
-#: route-rich stations — interchanges AND trailheads such as Kandersteg —
-#: from z14, every rail/metro station from z16 (tram/bus stations from
-#: z17, bus stops z17).
-TRANSPORT_PRESENCE_ROUTE_RICH_NAME_ZOOM: int = 14
-TRANSPORT_PRESENCE_STATION_NAME_ZOOM: int = 16
-#: Route-rich: the station's serialized ``route_onestop_ids`` is longer
-#: than this (~13–14 chars per route, so ≥ 4 routes; MapLibre cannot
-#: parse the JSON string, its length is the route-count proxy). The tile
-#: carries no line-end/terminus flag, so "trailhead or terminus" is read
-#: as "served by several routes": Kandersteg 50 (the BLS Lötschberg
-#: station), Zürich HB 1249, Bern 643, Basel SBB 754 — against 13–40 for
-#: the small halts in the same tiles (Zürich
-#: Wipkingen 37, Lalden 40, Steffisburg 39). Of 65 rail stations measured
-#: in eleven tiles around the large cities and the Bernese Oberland, 39
-#: pass.
-TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH: int = 45
+#: MAIN stations — the only presence NAMES (owner 2026-12-27, binding:
+#: "don't show labels for presence … except very important transport
+#: (e.g. main stations)"): the route-rich proxy of round 3 at its highest
+#: bar — the station's serialized ``route_onestop_ids`` is longer than
+#: this (~13–14 chars per route, so ≥ 11 routes; MapLibre cannot parse
+#: the JSON string, its length is the route-count proxy): Zürich HB 1249,
+#: Basel SBB 754, Bern 643, Luzern, Genève, Interlaken Ost … The > 45
+#: trailhead rule (Kandersteg 50, Zürich Wipkingen 37 …) is gone — those
+#: are plain halts now, unnamed like every other presence band. Named
+#: from z13 (12 px → 13 px from z16).
+TRANSPORT_PRESENCE_MAIN_NAME_ZOOM: int = 13
+TRANSPORT_PRESENCE_MAIN_NAME_LATER_ZOOM: int = 16
+TRANSPORT_PRESENCE_MAIN_IDS_LENGTH: int = 150
 
 
-def _transport_presence_route_rich() -> list[Any]:
-    """A route-rich station (the route-count proxy of the overlay's
-    :data:`_TRANSPORT_IMPORTANT`, at a higher bar)."""
+def _transport_presence_main_station() -> list[Any]:
+    """A MAIN station: served by eleven routes or more (the round-3
+    route-rich proxy at its highest bar) — the top tier AND the only
+    presence band with names."""
     return [
         ">",
         ["length", ["coalesce", ["get", "route_onestop_ids"], ""]],
-        TRANSPORT_PRESENCE_ROUTE_RICH_IDS_LENGTH,
+        TRANSPORT_PRESENCE_MAIN_IDS_LENGTH,
     ]
 
 
@@ -5051,16 +5025,39 @@ def _transport_presence_route_rich() -> list[Any]:
 TRANSPORT_PRESENCE_RICHNESS_WEIGHT = 0.5 / 1500
 
 
-def _transport_presence_rail_filter(*, rich: bool) -> list[Any]:
+def _transport_presence_rail_filter(*, main: bool) -> list[Any]:
     """The rail/metro stations — the main filter — split by route
-    richness (advisor 2026-12-27): ``rich`` keeps the interchanges and
-    trailheads (:func:`_transport_presence_route_rich`), which ride the
-    ``top`` tier; otherwise the plain halts, which compose just below
-    the overlays' slot (an Eyholz-type halt culled a groceries cluster
-    from 8 px away)."""
+    richness (advisor 2026-12-27): ``main`` keeps the MAIN stations
+    (:func:`_transport_presence_main_station`) from
+    :data:`TRANSPORT_PRESENCE_MAIN_FLOOR`, which ride the ``top`` tier
+    and carry the only presence names; otherwise the plain halts (every
+    other rail/metro station, trailheads like Kandersteg included, plus
+    the main stations below z13), which compose just below the overlays'
+    slot (an Eyholz-type halt culled a groceries cluster from 8 px away)
+    and are unnamed."""
     filt = _transport_presence_station_filter(main=True)
-    clause = _transport_presence_route_rich()
-    return [*filt, clause if rich else ["!", clause]]
+    clause = _transport_presence_main_station()
+    if main:
+        return [*filt, clause, [">=", ["zoom"], TRANSPORT_PRESENCE_MAIN_FLOOR]]
+    return [
+        *filt,
+        [
+            "any",
+            ["!", clause],
+            ["<", ["zoom"], TRANSPORT_PRESENCE_MAIN_FLOOR],
+        ],
+    ]
+
+
+def _transport_presence_halt_plate_filter() -> list[Any]:
+    """The selection plate of the plain-halts band: the band's filter
+    ungated (:func:`ungated_filter` — its zoom split "not main, or below
+    z13" ungates to TRUE) PLUS "not a main station": the ungated form
+    alone would admit the main stations too. Their ring is the main
+    band's plate (:func:`ungated_filter` of its icons' filter = the main
+    stations, at ANY zoom — at z12 they draw in the halts band)."""
+    ungated = ungated_filter(_transport_presence_rail_filter(main=False))
+    return [*ungated, ["!", _transport_presence_main_station()]]
 
 
 def _transport_presence_sort_key() -> list[Any]:
@@ -5177,22 +5174,26 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         minzoom: int,
         filt: list[Any],
         placement: str | None,
-        text_layout: dict[str, Any],
         icon_size: list[Any],
         radius: tuple[Any, ...],
         extra_layout: dict[str, Any] | None = None,
+        text_layout: dict[str, Any] | None = None,
+        plate_filt: list[Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """plate, twin, icons+names — the twin is DERIVED from the icon
-        layer (:func:`_selected_icon_twin`: the same ladder, no text) and
-        sits right after its plate. The plate takes the band's filter
-        without its zoom floors (:func:`ungated_filter`): the mode set
-        stays — a plate of one band never matches a station of the other
-        — a selected station rings at any zoom."""
+        """plate, twin, icons — the twin is DERIVED from the icon layer
+        (:func:`_selected_icon_twin`: the same ladder, no text) and sits
+        right after its plate. The plate takes the band's filter without
+        its zoom floors (:func:`ungated_filter`) — or ``plate_filt`` where
+        the ungated form would overshoot: the mode set stays, a plate of
+        one band never matches a station of the other — a selected
+        station rings at any zoom. ``text_layout`` names the band (the
+        MAIN stations only, owner 2026-12-27); without it the icons carry
+        no text at all."""
         plate: dict[str, Any] = _presence_plate(
             layer_id=f"{_TRANSPORT_BASEMAP_PREFIX}-{suffix}-selected",
             source="wd-basemap-transitland-stops",
             source_layer="stops",
-            filt=ungated_filter(filt),
+            filt=ungated_filter(filt) if plate_filt is None else plate_filt,
             ring=_TRANSPORT_SELECTED_RING,
             radius=radius,
         )
@@ -5208,10 +5209,10 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                 "icon-size": icon_size,
                 "icon-padding": _PRESENCE_ICON_PADDING,
                 "symbol-sort-key": _transport_presence_sort_key(),
-                **text_layout,
+                **(text_layout or {}),
                 **(extra_layout or {}),
             },
-            "paint": {**icon_paint, **text_paint},
+            "paint": {**icon_paint, **(text_paint if text_layout else {})},
         }
         twin = _selected_icon_twin(
             plate=plate, icon_layer=icons, id_property=ONESTOP_ID_PROPERTY
@@ -5231,18 +5232,18 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                 twin["metadata"] = deepcopy(icons["metadata"])
         return layers
 
-    # the ROUTE-RICH rail/metro stations are the FIRST-placed symbol
-    # layer of the whole style (``top`` placement: the end of the layer
-    # list — advisor 2026-12-24: Bern HB lost its box to the "Bern" city
-    # label at z13) but collision-aware like every other band:
+    # the MAIN rail/metro stations are the FIRST-placed symbol layer of
+    # the whole style (``top`` placement: the end of the layer list —
+    # advisor 2026-12-24: Bern HB lost its box to the "Bern" city label
+    # at z13) but collision-aware like every other band:
     # ``icon-allow-overlap`` drew duplicate station records twice (Zürich
     # HB) and let overlay icons sit on stations. The other modes yield to
-    # them. Names from z14 (Bern HB, Interlaken Ost, the Kandersteg
-    # trailhead), one weight heavier (12 → 13 px).
+    # them. The only presence NAMES (owner 2026-12-27): from z13, one
+    # weight heavier from z16 (12 → 13 px).
     stations = band(
         "stations",
-        minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
-        filt=_transport_presence_rail_filter(rich=True),
+        minzoom=TRANSPORT_PRESENCE_MAIN_FLOOR,
+        filt=_transport_presence_rail_filter(main=True),
         placement=PLACEMENT_TOP,  # placed before every other symbol layer
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
@@ -5253,9 +5254,9 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
                     "step",
                     ["zoom"],
                     0,
-                    TRANSPORT_PRESENCE_ROUTE_RICH_NAME_ZOOM,
+                    TRANSPORT_PRESENCE_MAIN_NAME_ZOOM,
                     12,
-                    TRANSPORT_PRESENCE_STATION_NAME_ZOOM,
+                    TRANSPORT_PRESENCE_MAIN_NAME_LATER_ZOOM,
                     13,
                 ],
                 ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
@@ -5264,27 +5265,22 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
             "text-field": ["coalesce", ["get", "stop_name"], ""],
         },
     )
-    # the PLAIN rail/metro halts (not route-rich) compose just below the
-    # overlays' slot (advisor 2026-12-27: an active overlay icon may
-    # displace a halt — the Eyholz halt culled the Coop+Landi cluster
-    # from 8 px away — and so may every keeper); names from z16.
-    # Reversible: move them back to ``top`` (the owner's call is pending).
+    # the PLAIN rail/metro halts (every station that is not a main one,
+    # trailheads like Kandersteg included — and the MAIN stations below
+    # z13) compose just below the overlays' slot (advisor 2026-12-27: an
+    # active overlay icon may displace a halt — the Eyholz halt culled the
+    # Coop+Landi cluster from 8 px away — and so may every keeper);
+    # unnamed. Reversible: move them back to ``top`` (the owner's call is
+    # pending).
     halts = band(
         "stations-halts",
         minzoom=TRANSPORT_PRESENCE_STATION_FLOOR,
-        filt=_transport_presence_rail_filter(rich=False),
+        filt=_transport_presence_rail_filter(main=False),
         placement=PLACEMENT_BELOW_OVERLAYS,
         icon_size=_size_ladder(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_MAIN_ICON_SIZE_STOPS),
         extra_layout={"icon-padding": 3},
-        text_layout={
-            **_poi_text_layout(
-                ["step", ["zoom"], 0, TRANSPORT_PRESENCE_STATION_NAME_ZOOM, 13],
-                ["literal", ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"]],
-                offset=1.0,
-            ),
-            "text-field": ["coalesce", ["get", "stop_name"], ""],
-        },
+        plate_filt=_transport_presence_halt_plate_filter(),
     )
     other_stations = band(
         "stations-other",
@@ -5293,11 +5289,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         placement=None,
         icon_size=_size_ladder(_TRANSIT_OTHER_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_OTHER_ICON_SIZE_STOPS),
-        text_layout={
-            # tram, trolleybus, ferry, lift and bus stations: z17
-            **_poi_text_layout(["step", ["zoom"], 0, 17, 11, 18, 12]),
-            "text-field": ["coalesce", ["get", "stop_name"], ""],
-        },
     )
     stops = band(
         "stops",
@@ -5306,10 +5297,6 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
         placement=PLACEMENT_STREET_LABELS,
         icon_size=_size_ladder(_TRANSIT_STOPS_ICON_SIZE_STOPS),
         radius=_glyph_plate_radius(_TRANSIT_STOPS_ICON_SIZE_STOPS),
-        text_layout={
-            **_poi_text_layout(_poi_label_text_size(TRANSPORT_PRESENCE_STOP_FLOOR + 1)),
-            "text-field": ["coalesce", ["get", "stop_name"], ""],
-        },
     )
     # later layer = placed first = wins a collision: the rail/metro layers
     # last of the block (their tiers are the composer's business)
@@ -5354,11 +5341,11 @@ def transport_presence_style(colors: dict[str, str] | None = None) -> dict[str, 
     }
 
 
-#: The accommodations presence's floors (advisor 2026-12-24): icons z14
+#: The accommodations presence's floor (advisor 2026-12-24): icons z14
 #: (every accommodation carries importance 80 — density is collision's
-#: job), names z17.
+#: job). Never named (owner 2026-12-27: no presence labels but the main
+#: stations).
 ACCOMMODATIONS_PRESENCE_FLOOR: int = 14
-ACCOMMODATIONS_PRESENCE_LABEL_ZOOM: int = 17
 
 
 def accommodations_presence_style() -> dict[str, Any]:
@@ -5368,7 +5355,8 @@ def accommodations_presence_style() -> dict[str, Any]:
     later than the interactive overlay's z5 clusters; owner 2026-12-24:
     "presence POIs are too early … most at street level"), ALWAYS the
     mono icon in the category color (SDF tint, no per-kind icon art),
-    names from z17 in the same symbol. The block is composed directly
+    never named (owner 2026-12-27) and collision-aware. The block is
+    composed directly
     below the keeper-label band — labels from the first keeper layer up
     stay on top, the rest yield (see compose_basemap_style). Every icon
     is collision-aware since 2026-12-24 (owner: "it should not collide —
@@ -5405,10 +5393,9 @@ def accommodations_presence_style() -> dict[str, Any]:
         radius=_presence_plate_radius(),
     )
     icons: dict[str, Any] = {
-        "//#id": "z14+ mono icons in the category color with their names "
-        "from z16 — collision-aware (the least important place yields "
-        "first, the box is claimed; every place is importance 80, so "
-        "collision alone paces a village of huts), importance-sorted",
+        "//#id": "z14+ mono icons in the category color, never named — "
+        "collision-aware (every place is importance 80, so collision "
+        "alone paces a village of huts), importance-sorted",
         "id": f"{prefix}icons",
         "type": "symbol",
         "source": "wd-basemap-accommodations",
@@ -5436,13 +5423,6 @@ def accommodations_presence_style() -> dict[str, Any]:
             "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
             "icon-padding": _PRESENCE_ICON_PADDING,
             "symbol-sort-key": _poi_sort_key(),
-            **_poi_text_layout(
-                # the composite (importance) form of every other family: the
-                # camera-only step drew no names at z16 (they came at z17)
-                _poi_label_text_size(
-                    ACCOMMODATIONS_PRESENCE_LABEL_ZOOM, min_importance=0
-                )
-            ),
         },
         "paint": {
             "icon-color": [
@@ -5453,7 +5433,6 @@ def accommodations_presence_style() -> dict[str, Any]:
             "icon-halo-color": "#ffffff",
             "icon-halo-width": _size_ladder(_PRESENCE_HALO_STOPS),
             "icon-halo-blur": 0,
-            **_poi_text_paint(_POI_TEXT_COLOR),
         },
     }
     layers: list[dict[str, Any]] = [
@@ -5577,9 +5556,11 @@ PRESENCE_SERVE_ORDER: tuple[str, ...] = (
     "accommodations-presence",
     "outdoor_services-presence",
     "restaurant-presence",
-    # the low-tier families, all below the street labels: the overlays'
+    # the low-tier families, all below the street labels: tourism first
+    # (advisor 2026-12-27 — major sights beat shops), then the overlays'
     # catalog order decides who yields to whom when two of them touch
-    *(f"{family}-presence" for family in POI_LOW_TIER_FAMILIES),
+    "tourism-presence",
+    *(f"{family}-presence" for family in POI_LOW_TIER_FAMILIES if family != "tourism"),
 )
 
 
@@ -5681,7 +5662,7 @@ def layer_placement(layer: Mapping[str, Any]) -> str:
     if isinstance(metadata, dict):
         placement = metadata.get(PRESENCE_PLACEMENT_KEY)
         if placement in _COMPOSED_PLACEMENTS:
-            return str(placement)
+            return placement
     return PLACEMENT_KEEPER_BAND
 
 

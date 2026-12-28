@@ -924,17 +924,13 @@ class TestPresenceTemplate:
         assert _minor_plate["filter"] == ["==", ["get", "count"], -1]
         assert icons["filter"] == lib.POI_PRESENCE_SPECS["restaurant"].primary.filter()
         assert "labels" not in json.dumps([x["id"] for x in block["layers"]])
-        # collision-aware: the icon yields and claims, sorted by importance
+        # collision-aware: the icon yields and claims, sorted by
+        # importance; never named — no text at all (owner 2026-12-27)
         assert "icon-allow-overlap" not in icons["layout"]
         assert "icon-ignore-placement" not in icons["layout"]
         assert icons["layout"]["icon-padding"] == lib._PRESENCE_ICON_PADDING
         assert icons["layout"]["symbol-sort-key"] == lib._poi_sort_key()
-        assert icons["layout"]["text-optional"] is True
-        # restaurants carry no presence name (the overlay keeps the labels):
-        # the first zoom step that could show text lies beyond the map
-        text_size = icons["layout"]["text-size"]
-        assert text_size[:3] == ["step", ["zoom"], 0]
-        assert min(text_size[3::2]) >= lib.NO_LABEL_ZOOM - 1
+        assert "text-field" not in icons["layout"]
         assert icons["metadata"] == {"wd:placement": "street-labels"}
         assert icons["layout"]["icon-image"][1][1][1] == (
             "wd-sdf-restaurant:mono/amenity."
@@ -960,7 +956,9 @@ class TestPresenceTemplate:
 
     def test_floors_follow_the_row_and_the_bindings(self) -> None:
         """The row's ``min_zoom`` is the primary band's floor; the minor
-        band's floor and both label zooms are bindings."""
+        band's floor is a binding. (The label zooms used to be bindings
+        too — inert since 2026-12-27: the band carries no text, whatever
+        they say.)"""
         block = _bound_presence(
             "health_and_emergency",
             label_min_zoom=13,
@@ -989,7 +987,8 @@ class TestPresenceTemplate:
             for layer in block["layers"]
             if layer["id"] == "wd-basemap-health_and_emergency-icons"
         )
-        assert icons["layout"]["text-size"][5] == 13
+        # the label overrides reached nothing: no text on the band
+        assert "text-field" not in icons["layout"]
         low = binding.bind_style(
             lib.STYLE_TEMPLATES[(lib.POI_PRESENCE_TEMPLATE, FULL)],
             binding.effective_values(
@@ -1069,26 +1068,7 @@ class TestPresenceTemplate:
                 "cluster_max_zoom": lib.POI_BINDINGS[family]["cluster_max_zoom"],
                 "max_label_zoom": lib.POI_BINDINGS[family]["max_label_zoom"],
                 "tile_extra_params": lib.POI_BINDINGS[family]["tile_extra_params"],
-                "label_min_zoom": spec.primary.label_min_zoom,
-                "label_later_zoom": max(17, spec.primary.label_min_zoom + 1),
-                "primary_label_early_zoom": spec.primary.early_label_zoom(),
-                "primary_label_early_filter": spec.primary.early_label_filter(),
-                "minor_label_early_zoom": (
-                    spec.minor.early_label_zoom()
-                    if spec.minor is not None
-                    else lib.NEVER_ZOOM - 2
-                ),
-                "minor_label_early_filter": (
-                    spec.minor.early_label_filter()
-                    if spec.minor is not None
-                    else list(lib.MATCHES_NOTHING)
-                ),
-                "primary_label_min_importance": spec.primary.label_min_importance,
-                "minor_label_min_importance": (
-                    spec.minor.label_min_importance if spec.minor is not None else 0
-                ),
                 "primary_filter": spec.primary.filter(),
-                # the band's split without the gate — plate and twin
                 "primary_plate_filter": spec.primary.plate_filter(),
                 "primary_placement": spec.primary.placement,
                 "minor_filter": (
@@ -1105,14 +1085,6 @@ class TestPresenceTemplate:
                     spec.minor.placement if spec.minor is not None else "street-labels"
                 ),
                 "minor_min_zoom": spec.minor.min_zoom if spec.minor is not None else 24,
-                "minor_label_min_zoom": (
-                    spec.minor.label_min_zoom if spec.minor is not None else 23
-                ),
-                "minor_label_later_zoom": (
-                    min(24, spec.minor.label_min_zoom + 1)
-                    if spec.minor is not None
-                    else 24
-                ),
             }
         assert POI_PRESENCE_SLUGS == sorted(
             [
@@ -1145,7 +1117,9 @@ class TestPresenceTemplate:
             )
             assert values["minor_filter"] == spec.minor.filter()
             assert values["minor_placement"] == lib.PLACEMENT_STREET_LABELS
-            assert values["minor_label_min_zoom"] == lib.NO_LABEL_ZOOM
+            # never named (owner 2026-12-27): no label binding at all
+            assert spec.minor.label_min_zoom == lib.NO_LABEL_ZOOM
+            assert not any("label" in key and key != "max_label_zoom" for key in values)
             for key in lib.POI_TILE_BINDING_KEYS:
                 assert values[key] == lib.poi_bindings(family)[key], (family, key)
 
@@ -1281,7 +1255,15 @@ class TestPresenceTemplate:
             entry["twin"] for entry in out["metadata"][lib.SELECTED_TWINS_METADATA_KEY]
         ][:18] == [
             f"wd-basemap-{family}-{band}selected-icon"
-            for family in reversed(lib.POI_LOW_TIER_FAMILIES)
+            for family in (
+                "automotive",
+                "utilities",
+                "finance",
+                "services",
+                "shopping",
+                "groceries",
+                "tourism",
+            )
             for band in ("", "minor-")
         ] + [
             "wd-basemap-restaurant-selected-icon",
@@ -1353,14 +1335,9 @@ class TestDump:
         the serve path does."""
         from server.apps.basemaps.management.commands.map_seed import LAYERS
 
-        assert [slug for slug, _style in _presence_blocks(LAYERS)] == [
-            "transport-stops-presence",
-            "health_and_emergency-presence",
-            "accommodations-presence",
-            "outdoor_services-presence",
-            "restaurant-presence",
-            *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
-        ]
+        assert [slug for slug, _style in _presence_blocks(LAYERS)] == list(
+            lib.PRESENCE_SERVE_ORDER
+        )
         bound = dict(_presence_blocks(LAYERS))
         assert binding.canonical_json(
             strip_style_comments(bound["restaurant-presence"])

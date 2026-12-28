@@ -838,8 +838,18 @@ accommodations. Never type a low-tier band — change the rule.
   places later layers first and the later layer wins a collision, so
   `compose_basemap_style` composes `PRESENCE_SERVE_ORDER` (transit,
   health, accommodations, outdoor, restaurant, then the seven low-tier
-  families in catalog order — highest priority first) in reverse; callers
-  pass blocks in serve order (`presence_serve_key`). The admin live editor
+  families — tourism first, the rest in catalog order — highest priority
+  first) in reverse; callers pass blocks in serve order
+  (`presence_serve_key`). The composed layer order IS the family priority
+  (advisor 2026-12-27, priority-based collision strategy; an always-drawn
+  presence was rejected — icons never overlap), bottom → top: low-tier
+  presence (minor bands) · rank ≥ 18 place labels + street labels ·
+  high-tier presence (transit halts, health, accommodations, outdoor,
+  restaurants, tourism) · rank 15–17 place labels · plain rail halts ·
+  cities, peaks and villages ≤ 14 (keepers) · MAIN stations from z13.
+  `icon-padding` (`_PRESENCE_ICON_PADDING`): 6 px at z12–14, 5 at z15, 3
+  at z16, 2 from z17 — the rail/metro bands keep 3. Bern 360×800
+  presence-only ≈ 18 / 27 / 39 icons at z13 / 14 / 15. The admin live editor
   composes an edited presence row through the same composer
   (`preview.py` — the old path appended the block at a slug-order point,
   which the explicit serve order and the two tiers had made wrong).
@@ -856,20 +866,31 @@ accommodations. Never type a low-tier band — change the rule.
   to those glyphs (`_PRESENCE_HALO_STOPS` 0.5 → 1 px, overlays 0.3 → 1.2):
   the SDF halo is cut at `halo / icon-size` sprite px, so a halo tuned
   for big glyphs merges into a white box on small ones. Presence
-  names (owner 2026-12-24/25): rail/metro from z14 for
-  route-rich stations only (interchanges and trailheads such as
-  Kandersteg: `length(route_onestop_ids) > 45`, ≥ 4 routes — the tile
-  has no terminus flag) and every rail/metro station from z16, tram/bus
-  stations and stops z17; tram, trolleybus and bus stations draw from
-  z15 (z14 only with the transport overlay),
-  hospitals/clinics z16 (other health facilities z17), accommodations
-  z17, restaurants and outdoor none (`NO_LABEL_ZOOM`). Round 4
-  (advisor, 2026-12-24): the rail/metro layer is collision-aware
-  (`icon-allow-overlap` OFF, padding 3) but rides the `top` placement
-  (`PLACEMENT_TOP`: the END of the composed layer list — placed before
-  every other symbol layer, drawn above overlays), so Bern HB still beats
-  the "Bern" label at z13 and overlay icons never sit on a station. Its
-  sort key ranks by mode, then route richness. Transitland lists foreign
+  names (owner 2026-12-27): NONE but the MAIN rail/metro stations —
+  `length(coalesce(get route_onestop_ids, "")) > 150`
+  (`TRANSPORT_PRESENCE_MAIN_IDS_LENGTH`, ≥ ~11 routes: Zürich HB, Bern,
+  Basel SBB, Luzern, Genève, Interlaken Ost …), named from z13
+  (`TRANSPORT_PRESENCE_MAIN_NAME_ZOOM`). Every other presence layer
+  (halts, other stations, stops, all POI families, accommodations) is
+  unnamed; the presence templates keep inert optional label bindings
+  (`_INERT_LABEL_DESCRIPTION`) so rows bound before 2026-12-27 keep
+  validating. The > 45 trailhead tier (Kandersteg …) is gone — those
+  stations draw unnamed in the halts band. Draw floors: rail halts z12,
+  tram/trolleybus/bus stations z15 (z14 only with the transport
+  overlay), stops z16. Round 4 (advisor, 2026-12-24) and the
+  priority-based round (advisor, 2026-12-27): the MAIN stations band
+  (`wd-basemap-transit-stations`, main stations ONLY) rides the `top`
+  placement (`PLACEMENT_TOP`: the END of the composed layer list — placed
+  before every other symbol layer, drawn above overlays) FROM z13
+  (`TRANSPORT_PRESENCE_MAIN_FLOOR`) — below z13 a main station draws in
+  the plain-halts band (`below-overlays`, under the keepers, yielding to
+  town labels: "Visp" survives at z12), so no station culls a main label
+  at z12 and Bern HB still beats the "Bern" label at z13. Its sort key
+  ranks by mode, then route richness. The halts band's plate rings the
+  plain halts only (`_transport_presence_halt_plate_filter`); the
+  halts' twin publishes the ungated band filter (a main station clicked
+  at z12 is named through it), the main band's plate and twin the main
+  stations at any zoom. Transitland lists foreign
   operators' copies of Swiss stations (NS International / SNCF "Zürich
   HB" 57 m from SBB's record): inside CH only the `f-u0-switzerland` feed
   draws (`_transport_presence_not_a_foreign_twin`); the passthrough

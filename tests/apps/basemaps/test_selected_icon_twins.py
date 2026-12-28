@@ -876,14 +876,7 @@ def test_compose_merges_the_manifests_in_block_order() -> None:
     composition order (lowest priority first) after its own; a block without the key contributes
     nothing, and a basemap that ends up without twins has no key."""
     blocks = dict(_presence_blocks(LAYERS))  # serve order: highest priority first
-    assert list(blocks) == [
-        "transport-stops-presence",
-        "health_and_emergency-presence",
-        "accommodations-presence",
-        "outdoor_services-presence",
-        "restaurant-presence",
-        *(f"{family}-presence" for family in lib.POI_LOW_TIER_FAMILIES),
-    ]
+    assert list(blocks) == list(lib.PRESENCE_SERVE_ORDER)
     # composed LOWEST priority first (the composer reverses the caller's
     # order): the manifest follows the composition — in DOCUMENT order,
     # so the plain halts' twin (its band sits above the village labels,
