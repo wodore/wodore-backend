@@ -15,11 +15,20 @@
 #
 # The prepare step (default) brings the snapshot to the current main: every
 # `django_cache_*` table is truncated (cold caches make a small template),
-# `migrate` and `map_seed` run against the TEMPLATE from this checkout's
-# venv, then ANALYZE. Lanes therefore start on the current main migrations
-# while the `wodore` database stays the untouched dev data — it is never
-# migrated here. --no-prepare keeps the snapshot exactly as dumped (then
-# migrate the lane copy: scripts/lane-run.sh .venv/bin/python manage.py migrate).
+# django-q2's queue tables are emptied (`TRUNCATE django_q_task,
+# django_q_ormq`), `migrate` and `map_seed` run against the TEMPLATE from
+# this checkout's venv, then ANALYZE. Lanes therefore start on the current
+# main migrations while the `wodore` database stays the untouched dev data
+# — it is never migrated here. --no-prepare keeps the snapshot exactly as
+# dumped (then migrate the lane copy: scripts/lane-run.sh .venv/bin/python
+# manage.py migrate).
+#
+# The queue tables hold the dev database's pending tasks — signed with ITS
+# DJANGO_SECRET_KEY — and its task history. A lane must not inherit either:
+# under another key (dev-vm: config/.env against a snapshot of the host's
+# database) the lane's qcluster logs a `Failed to push task to queue`
+# traceback per pending row before dropping it. django_q_schedule is kept
+# on purpose — unsigned, and it defines the recurring jobs.
 #
 # Takes a few minutes for the ~3.6 GB dev database.
 #
@@ -110,7 +119,13 @@ if [ "$PREPARE" = 1 ]; then
         psql -d "$TEMPLATE_DB" -c "TRUNCATE $truncate"
         echo "truncated cache tables: $(echo "$tables" | tr '\n' ' ')"
     fi
-    # 2) current main migrations + seed, from THIS checkout (the inner
+    # 2) empty django-q2's queue and task history — signed with the dev
+    #    database's DJANGO_SECRET_KEY, so a lane on another key drops each
+    #    pending row with a traceback (see the header). django_q_schedule
+    #    stays: the recurring jobs.
+    psql -d "$TEMPLATE_DB" -c "TRUNCATE django_q_task, django_q_ormq"
+    echo "emptied django-q2 queue tables: django_q_task, django_q_ormq (django_q_schedule kept)"
+    # 3) current main migrations + seed, from THIS checkout (the inner
     #    POSTGRES_DB beats the infisical-injected dev DB name).
     echo "preparing $TEMPLATE_DB: migrate + map_seed (this checkout's venv)..."
     env POSTGRES_DB="$TEMPLATE_DB" .venv/bin/python manage.py migrate --noinput
@@ -121,7 +136,7 @@ psql -d "$TEMPLATE_DB" -tAc "ANALYZE"
 echo "done: $TEMPLATE_DB is a fresh snapshot of $SOURCE_DB ($(psql -d "$TEMPLATE_DB" -tAc "SELECT pg_size_pretty(pg_database_size('$TEMPLATE_DB'))"))"
 
 if [ "$PREPARE" = 1 ]; then
-    echo "prepared: cache tables truncated, migrations + map_seed at $(git rev-parse --short HEAD) — lanes clone it with scripts/lane-db.sh create"
+    echo "prepared: cache tables truncated, django-q2 queue emptied (django_q_task, django_q_ormq), migrations + map_seed at $(git rev-parse --short HEAD) — lanes clone it with scripts/lane-db.sh create"
 else
     echo "not prepared (--no-prepare): migrate + seed your lane copy — scripts/lane-run.sh .venv/bin/python manage.py migrate"
 fi
