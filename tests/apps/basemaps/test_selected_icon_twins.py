@@ -1069,12 +1069,16 @@ def test_served_documents_carry_the_twins_and_the_manifest() -> None:
         assert response.status_code == 200, basemap
         document = response.json()
         # composition order: the lowest priority first, every band's twin —
-        # the seven low-tier families (catalog order reversed, both bands)
-        # before tier A
+        # the seven low-tier families (serve order reversed: tourism, the
+        # low tier's leader since 2026-12-27, last) before tier A
         assert [entry["twin"] for entry in document["metadata"][KEY]] == [
             *(
                 f"wd-basemap-{family}-{band}selected-icon"
-                for family in reversed(lib.POI_LOW_TIER_FAMILIES)
+                for family in (
+                    slug.removesuffix("-presence")
+                    for slug in reversed(lib.PRESENCE_SERVE_ORDER)
+                    if slug.removesuffix("-presence") in lib.POI_LOW_TIER_FAMILIES
+                )
                 for band in ("", "minor-")
             ),
             "wd-basemap-restaurant-selected-icon",
