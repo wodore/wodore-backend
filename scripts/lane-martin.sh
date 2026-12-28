@@ -15,8 +15,9 @@
 # tiles templates would break MLT-decoding clients in lane dev.
 #
 # Why docker (not a local martin binary): identical image and config to the
-# shared compose instance (ghcr.io/maplibre/martin, martin_sync config,
-# --webui enable-for-all). Both containers join the compose postgres network
+# shared compose instance (ghcr.io/maplibre/martin, pinned like
+# docker-compose.yml, martin_sync config, --webui enable-for-all). Both
+# containers join the compose postgres network
 # (martin reaches the shared dev postgres by container name; the router also
 # joins the compose default network for /raster/* → mapproxy parity);
 # DATABASE_URL points at the LANE DB (name from the workz-managed .env.local).
@@ -25,17 +26,21 @@
 # free) — and scripts/lane-run.sh injects
 # MARTIN_TILE_URL=http://localhost:<PORT_END> accordingly.
 #
-# Credentials (POSTGRES_USER/PASSWORD) come from infisical, like every other
-# command in this repo: the docker command runs inside the infisical wrapper,
-# so secrets never leave the process environment. When infisical is
-# unavailable, the compose-file defaults (wodore/wodore, public in
-# docker-compose.yml) apply — dev-stack-only convenience, identical to how
-# docker-compose.yml itself defaults them.
+# Credentials (POSTGRES_USER/PASSWORD) come from infisical where it is
+# linked, like every other command in this repo: the docker command runs
+# inside the infisical wrapper, so secrets never leave the process
+# environment. Without infisical (scripts/lane-infra.sh) the compose-file
+# defaults apply (wodore/wodore, public in docker-compose.yml; config/.env
+# may override) — dev-stack-only convenience.
+#
+# MARTIN_IMAGE defaults to the compose pin: martin ≥ 2.x refuses PostGIS
+# < 3.5 ("PostGIS version 3.4.3 is too old"), so this only comes up once
+# the shared db container runs the postgis/postgis:16-3.5 image.
 set -euo pipefail
 
 NETWORK="${MARTIN_NETWORK:-wodore-backend_postgresnet}"
 DEFAULT_NETWORK="${MARTIN_DEFAULT_NETWORK:-wodore-backend_default}"
-IMAGE="${MARTIN_IMAGE:-ghcr.io/maplibre/martin:latest}"
+IMAGE="${MARTIN_IMAGE:-ghcr.io/maplibre/martin:2.1.0}"
 ROUTER_IMAGE="${MARTIN_ROUTER_IMAGE:-nginx:1.27-alpine}"
 DB_HOST="${MARTIN_DB_HOST:-django-local-postgis}"
 MAPPROXY_HOST="${MARTIN_MAPPROXY_HOST:-django-local-mapproxy:80}"
@@ -62,17 +67,13 @@ router_running() {
     [ "$(docker inspect -f '{{.State.Running}}' "$ROUTER" 2>/dev/null || true)" = "true" ]
 }
 
+source "$(dirname "${BASH_SOURCE[0]}")/lane-infra.sh"
+
 run_docker() {
-    # Prefer infisical for credentials; fall back to the compose defaults
-    # (dev-stack only) when it is unavailable (e.g. expired login). The
-    # probe must never hang on an interactive login prompt.
-    if timeout 10 infisical run --env=dev --path /backend --silent --log-level warn -- true </dev/null >/dev/null 2>&1; then
-        infisical run --env=dev --path /backend --silent --log-level warn -- "$@"
-    else
-        echo "lane-martin: infisical unavailable — using docker-compose default credentials" >&2
-        env POSTGRES_USER="${POSTGRES_USER:-wodore}" \
-            POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-wodore}" "$@"
-    fi
+    # infisical for credentials where it is linked; the compose defaults
+    # (config/.env, else wodore/wodore) otherwise — one shared resolver.
+    lane_infra_resolve --silent
+    "${LANE_INFRA_PREFIX[@]}" "$@"
 }
 
 case "${1:-}" in
@@ -93,7 +94,7 @@ start)
     fi
     # 1) martin — network-internal only (no host port), like the compose stack
     run_docker env DB_NAME="$DB_NAME" DB_HOST="$DB_HOST" NETWORK="$NETWORK" IMAGE="$IMAGE" \
-            CONTAINER="$CONTAINER" \
+        CONTAINER="$CONTAINER" \
         bash -c 'docker run -d --rm --name "$CONTAINER" \
             --network "$NETWORK" \
             -e DATABASE_URL="postgresql://${POSTGRES_USER}:${POSTGRES_PASSWORD}@${DB_HOST}:5432/${DB_NAME}" \

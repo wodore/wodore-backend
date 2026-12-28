@@ -41,6 +41,7 @@ import json
 import re
 import shutil
 from collections.abc import Callable
+from contextlib import AbstractContextManager
 from copy import deepcopy
 from datetime import datetime, timezone
 from pathlib import Path
@@ -1224,6 +1225,21 @@ class TestReservedPrefixCheck:
 
         with pytest.raises(ValidationError, match="reserved"):
             MapParameter(slug="layer.x", kind="number").clean()
+
+    def test_a_database_without_the_table_is_skipped(
+        self, django_assert_num_queries: Callable[[int], AbstractContextManager[None]]
+    ) -> None:
+        """`migrate` runs the database checks on an empty database, before
+        its first migration: with no table there is nothing to report and
+        no query to run (the migrate must not crash on the relation)."""
+        from unittest.mock import patch
+
+        MapParameter.objects.create(slug="layer.slug", kind="number")
+        with (
+            patch.object(connection.introspection, "table_names", return_value=[]),
+            django_assert_num_queries(0),
+        ):
+            assert basemaps_apps.check_reserved_parameter_prefix() == []
 
 
 # ── Digest-only writes (spec: no `modified` move) ──────────────────────

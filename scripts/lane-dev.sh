@@ -54,10 +54,12 @@
 # finishes), so every stop is TERM → bounded wait → SIGKILL.
 set -euo pipefail
 
-usage() { echo "usage: $0 fg|start|stop|status|attach|kill|logs" >&2; exit 2; }
+usage() {
+    echo "usage: $0 fg|start|stop|status|attach|kill|logs" >&2; exit 2
+}
 
 COMMAND="${1:-}"
-case "$COMMAND" in fg|start|stop|status|attach|kill|logs) ;; *) usage ;; esac
+case "$COMMAND" in fg | start | stop | status | attach | kill | logs) ;; *) usage ;; esac
 cd "$(dirname "$0")/.."
 
 if [ ! -f .env.local ]; then
@@ -99,7 +101,7 @@ lane_server_pids() {
     for pid in $(pgrep -f '\.?venv/bin/python3? manage\.py (qcluster|runserver)' 2>/dev/null || true); do
         if [ "$pid" = "$$" ] || [ "$pid" = "$PPID" ]; then continue; fi
         if [ "$(readlink "/proc/$pid/cwd" 2>/dev/null || true)" = "$WORKTREE_ROOT" ]; then
-            if [ -z "$kind" ] || tr '\0' ' ' < "/proc/$pid/cmdline" 2>/dev/null | grep -q "manage\.py $kind"; then
+            if [ -z "$kind" ] || tr '\0' ' ' <"/proc/$pid/cmdline" 2>/dev/null | grep -q "manage\.py $kind"; then
                 echo "$pid"
             fi
         fi
@@ -150,8 +152,8 @@ want_qcluster() {
     local val="${QCLUSTER:-$(sed -n 's/^QCLUSTER=//p' .env.local)}"
     val="${val:-1}"
     case "$(echo "$val" | tr '[:upper:]' '[:lower:]')" in
-        0|false|no|off) return 1 ;;
-        *) return 0 ;;
+    0 | false | no | off) return 1 ;;
+    *) return 0 ;;
     esac
 }
 
@@ -259,8 +261,8 @@ attach)
     LINES="${2:-200}"
     TID=""
     if command -v paseo >/dev/null 2>&1; then
-        TID="$(paseo script ls --json --cwd "$PWD" 2>/dev/null \
-            | jq -r '(.[] | select(.scriptName == "runserver") | .terminalId) // empty' 2>/dev/null || true)"
+        TID="$(paseo script ls --json --cwd "$PWD" 2>/dev/null |
+            jq -r '(.[] | select(.scriptName == "runserver") | .terminalId) // empty' 2>/dev/null || true)"
         TID="${TID%%$'\n'*}"
     fi
     if [ -n "$TID" ]; then

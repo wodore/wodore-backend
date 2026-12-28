@@ -27,7 +27,8 @@ inv lint                     # ruff lint + format check
   (no `--silent`: it swallows the child's stdout — interactive commands like
   `app createsuperuser` would hang with invisible prompts).
 - Without Infisical, plain `.env` files work too:
-  `uv run python manage.py <command>`.
+  `uv run python manage.py <command>` — see § Worktrees / workz →
+  No-Infisical mode for the `config/.env` keys a dev-vm lane needs.
 
 ## Environments & URLs
 
@@ -147,12 +148,25 @@ at all (plain `uv sync` omits it).
 
 ### Docker Compose Services (dev only)
 
-Defined in `docker-compose.yml` — development only, never used in production:
+Defined in `docker-compose.yml` — development only, never used in production.
+Start/stop single services from the **main checkout** with
+`scripts/lane-stack.sh <service> up|stop` (= the `paseo.json` scripts
+`db:*`, `martin:*`, `tile-router:*`, `mapproxy:*`, `imagor:*`):
 
-- **PostgreSQL (PostGIS)** — port 5432
+- **PostgreSQL (PostGIS)** — port 5432, image `postgis/postgis:16-3.5-alpine`
 - **Imagor** (image processing) — port 8079
-- **Martin** (vector tile server) + **tile-router** (nginx) — port 8075
+- **Martin** (vector tile server, pinned `ghcr.io/maplibre/martin:2.1.0`) +
+  **tile-router** (nginx) — port 8075
 - **MapProxy raster facades** — port 8091
+
+`db` and `martin` are pinned as a pair: martin ≥ 2.x checks
+`PostGIS_Lib_Version()` and refuses PostGIS < 3.5 (`16-3.4` image →
+"PostGIS version 3.4.3 is too old", crash-loop). Same PostgreSQL major, so
+the existing pgdata keeps working — `lane-stack.sh db up` recreates the
+container on the new image; the databases' `postgis` extension stays 3.4
+until an optional `ALTER EXTENSION postgis UPDATE`. In compose,
+`tile-router` depends on martin AND mapproxy, `mapproxy` on db (`up`
+starts the dependencies; `--wait` fails on a crash-looping container).
 
 ### Dependabot
 
@@ -346,8 +360,11 @@ Agent worktrees are provisioned by [workz](https://github.com/rohansx/workz)
 - **Its own database** on the shared dev postgres, cloned from the
   quiescent `wodore_template` snapshot
 - **A dev-server port** (range from 3400 up) and a **`martin_sync/` copy**
+- **`config/.env` + `media/`** from the main checkout (copy + symlink —
+  what hosts without Infisical need, see No-Infisical mode below)
 
-**Lane setup** (idempotent — lane venv, lane DB, martin_sync copy):
+**Lane setup** (idempotent — lane venv, `config/.env`/`media`, lane DB,
+martin_sync copy):
 
 ```bash
 scripts/lane-setup.sh
@@ -355,7 +372,8 @@ scripts/lane-setup.sh
 
 **Run commands against the lane DB** with the standard wrapper, never raw
 `infisical run` (the lane DB name in `.env.local` must win over the
-infisical-injected one):
+infisical-injected one; without Infisical the wrapper runs the command
+directly — No-Infisical mode):
 
 ```bash
 scripts/lane-run.sh .venv/bin/pytest
@@ -376,7 +394,8 @@ the **lane** database (the main checkout's `app` targets dev).
   worktree** — the compose bind-mounts are relative, so a worktree run
   repoints the shared containers at the worktree's copies (an empty pgdata
   makes the dev database appear "wiped"). Use the lane scripts; run
-  `docker compose` only in the main checkout.
+  `docker compose` only in the main checkout (`scripts/lane-stack.sh`
+  refuses elsewhere).
 - Tile work _can_ happen in a worktree: `scripts/lane-martin.sh start`
   runs a lane-scoped martin + tile-router serving the lane DB on the lane
   port (`lane-run.sh` points `MARTIN_TILE_URL` there automatically).
@@ -384,6 +403,54 @@ the **lane** database (the main checkout's `app` targets dev).
   stays in the **main checkout**.
 - Work touching **imagor** is done in the main checkout — the shared
   container reads the main checkout's media setup.
+
+### No-Infisical mode
+
+Infisical is optional for everything above. `scripts/lane-infra.sh` (used
+by `lane-run.sh`, `lane-db.sh`, `lane-martin.sh`, `db-refresh-template.sh`)
+resolves once per call: `infisical run … -- true` succeeds → the wrapper as
+before; anything else (dev-vm: CLI installed, no project link, not logged
+in) → the command runs **directly** and `config/.env` supplies the
+environment (python-decouple: `os.environ` first, then `config/.env`).
+`POSTGRES_USER`/`POSTGRES_PASSWORD` for the `docker exec … psql` helpers
+then come from the environment, `config/.env`, else the docker-compose
+defaults (`wodore`/`wodore`). Force a side with
+`WODORE_LANE_INFRA=infisical|direct`; `WODORE_APP_NO_INFISICAL=1` skips
+`lane-run.sh` in `app()` entirely.
+
+- **`config/.env`** (gitignored; workz copies only root `.env*`, so
+  `lane-setup.sh` copies the main checkout's into a lane that has none).
+  From scratch: `cp config/.env.template config/.env` with
+  `DJANGO_ENV=development`, `DJANGO_SECRET_KEY`,
+  `DJANGO_TRUSTED_DOMAINS=localhost,dev-vm` (tailscale: the lane answers
+  as `http://dev-vm:<port>` — needs a `0.0.0.0` runserver bind),
+  `FRONTEND_DOMAIN`, `BACKEND_DOMAIN`, `DJANGO_ADMIN_URL`,
+  `POSTGRES_DB/USER/PASSWORD=wodore`, `DJANGO_DATABASE_HOST=localhost`,
+  `DJANGO_DATABASE_PORT=5432`, `IMAGOR_URL=http://127.0.0.1:8079`,
+  `IMAGOR_KEY=my_key`, `MARTIN_TILE_URL=http://localhost:8075`. CI runs
+  the suite on the same core vars (`.env.test`).
+- **`media/`** (gitignored): `lane-setup.sh` symlinks the main checkout's —
+  uploads land where the shared imagor reads them.
+- **Template workflow**: lanes clone `wodore_template`
+  (`lane-db.sh create`). Refresh it in the **main checkout**:
+  `scripts/db-refresh-template.sh` dumps/restores `wodore`, then (default;
+  `--no-prepare` skips) truncates every `django_cache_*` table, runs
+  `migrate` + `map_seed` with the main checkout's venv and `ANALYZE`s — so
+  lanes start on the current main migrations while `wodore` stays the
+  untouched dev data. **Never `migrate` against `wodore` from a lane**;
+  migrate the lane copy: `scripts/lane-run.sh .venv/bin/python manage.py
+  migrate`.
+- **Fresh DB** (no template): `migrate` runs on an empty database (the
+  `basemaps` database check skips itself until its table exists); run
+  `sqlsequencereset organizations` after loading the organizations fixture.
+  The POI category tree only comes from `geoplaces_import_osm` or a dump.
+- **Shared stack** (`paseo.json`): `db:start`/`db:stop`,
+  `martin:start`/`martin:stop`, `imagor:start`/`imagor:stop` (+
+  `tile-router:*`, `mapproxy:*`) → `scripts/lane-stack.sh <service>
+  up|stop` — docker compose in the main checkout only (refused in lanes).
+  The lane martin stays `lane-martin:start`/`lane-martin:stop` and comes up
+  only against the `postgis/postgis:16-3.5` db image (same pin as compose,
+  § Infrastructure).
 
 ### Reviews (Mangrove integration)
 
