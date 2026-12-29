@@ -21,7 +21,7 @@ import yaml
 
 from django.conf import settings
 from django.core.cache import cache
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from server.apps.envvars.models import EnvVar
 from server.apps.envvars.registry import CACHE_KEY
@@ -155,18 +155,40 @@ class ResolvePassthroughHeadersTests(TestCase):
         self.assertEqual(headers["apikey"], "${TRANSITLAND_API_KEY:-}")
         self.assertEqual(resolved, [])
 
-    def test_env_fallback_resolves_when_row_empty(self):
-        """Empty DB value + env_fallback=True resolves from the process
-        environment (the registry's documented precedence)."""
+    def test_setting_fallback_resolves_when_row_empty(self):
+        """Empty DB value + env_fallback=True resolves from the Django
+        setting — ``TRANSITLAND_API_KEY`` is settings-backed, so a key in
+        ``config/.env`` (decouple → setting at boot) reaches Martin on
+        hosts without Infisical, no shell export needed."""
         EnvVar.objects.update_or_create(
             name="TRANSITLAND_API_KEY",
             defaults={"value": "", "is_active": True, "env_fallback": True},
         )
-        with unittest.mock.patch.dict(os.environ, {"TRANSITLAND_API_KEY": "from-env"}):
+        with override_settings(TRANSITLAND_API_KEY="from-config-env"):
             config = self._config()
-            resolve_passthrough_headers(config)
+            resolved = resolve_passthrough_headers(config)
         headers = config["passthrough"]["sources"]["transitland_stops"]["headers"]
-        self.assertEqual(headers["apikey"], "from-env")
+        self.assertEqual(headers["apikey"], "from-config-env")
+        self.assertEqual(resolved, ["TRANSITLAND_API_KEY"])
+
+    def test_setting_beats_post_boot_shell_export(self):
+        """The registry reads the setting before ``os.environ`` (decouple's
+        boot snapshot wins on purpose): a shell export made after boot
+        must not leak past an empty setting — the token stays verbatim
+        for Martin's own env expansion, as before the setting existed."""
+        EnvVar.objects.update_or_create(
+            name="TRANSITLAND_API_KEY",
+            defaults={"value": "", "is_active": True, "env_fallback": True},
+        )
+        with (
+            unittest.mock.patch.dict(os.environ, {"TRANSITLAND_API_KEY": "stray"}),
+            override_settings(TRANSITLAND_API_KEY=""),
+        ):
+            config = self._config()
+            resolved = resolve_passthrough_headers(config)
+        headers = config["passthrough"]["sources"]["transitland_stops"]["headers"]
+        self.assertEqual(headers["apikey"], "${TRANSITLAND_API_KEY:-}")
+        self.assertEqual(resolved, [])
 
     def test_scoped_to_passthrough_headers_only(self):
         """Other `${…}` tokens (DATABASE_URL, sprite-path defaults) keep

@@ -108,6 +108,47 @@ class TestResolveSetting:
 
 
 @pytest.mark.django_db
+class TestTransitlandKeySetting:
+    """``TRANSITLAND_API_KEY`` is a Django setting.
+
+    On hosts without Infisical ``config/.env`` is the only configuration
+    surface (decouple puts the value on the setting at boot), and
+    ``martin_sync`` reads the key through ``resolve()`` behind the seeded
+    empty + env-fallback row — so the setting, not a live ``os.environ``
+    lookup, must be what resolves.
+    """
+
+    NAME = "TRANSITLAND_API_KEY"
+
+    def test_setting_resolves_through_registry(self):
+        from server.apps.envvars.registry import resolve
+
+        _row(name=self.NAME)  # the map_seed shape: empty + env fallback
+        with override_settings(TRANSITLAND_API_KEY="from-config-env"):
+            assert resolve(self.NAME) == "from-config-env"
+
+    def test_setting_beats_post_boot_shell_export(
+        self, monkeypatch: pytest.MonkeyPatch
+    ):
+        """Decouple's boot snapshot wins on purpose: a shell export made
+        after boot must not leak past an empty setting."""
+        from server.apps.envvars.registry import resolve
+
+        monkeypatch.setenv(self.NAME, "stray-export")
+        _row(name=self.NAME)
+        with override_settings(TRANSITLAND_API_KEY=""):
+            assert resolve(self.NAME) == ""
+
+    def test_shipped_default_is_blank(self):
+        """``config(\"TRANSITLAND_API_KEY\", \"\")``: an unconfigured
+        host carries a blank key (unauthenticated upstream), never a
+        missing setting."""
+        from django.conf import settings
+
+        assert settings.TRANSITLAND_API_KEY == ""
+
+
+@pytest.mark.django_db
 class TestUrlOriginSeed:
     """Migration 0004 seeds the three URL-origin rows."""
 

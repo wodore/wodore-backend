@@ -438,6 +438,11 @@ IMAGOR_KEY = config("IMAGOR_KEY", None)
 
 # Martin vector tile server
 MARTIN_TILE_URL = config("MARTIN_TILE_URL", "http://localhost:8075")
+# Transitland v2 tiles API key: `martin_sync` resolves it through the env
+# registry into the generated martin_sync/config/martin.yaml as the
+# `apikey` header of the `transitland_stops` passthrough source (never a
+# client-visible URL). Empty = the upstream answers 401 (tiles 503).
+TRANSITLAND_API_KEY = config("TRANSITLAND_API_KEY", "")
 
 # Geo image providers: overall wall-clock budget for one provider
 # fan-out and per-provider outbound HTTP timeout (seconds). P0 2026-10-05:
