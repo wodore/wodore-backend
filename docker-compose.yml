@@ -90,9 +90,15 @@ services:
       DATABASE_URL: "postgresql://${POSTGRES_USER:-wodore}:\
         ${POSTGRES_PASSWORD:-wodore}@db:5432/${POSTGRES_DB:-wodore}"
       MARTIN_SYNC_MOUNT: /martin_sync
-      # Transitland passthrough auth (martin.yaml transitland-stops source):
-      # resolved from the env registry by martin_sync into the generated
-      # config; this env var is the no-martin_sync fallback path.
+      # Transitland passthrough auth (martin.yaml transitland_stops source).
+      # Primary path: `app martin_sync` resolves the TRANSITLAND_API_KEY
+      # setting (config/.env) through the env registry into the GENERATED
+      # martin_sync/config/martin.yaml, bind-mounted below — Martin reads
+      # it at START only. After regenerating: scripts/lane-stack.sh martin
+      # stop && scripts/lane-stack.sh martin up (`up` alone does not
+      # restart a container whose service definition did not change).
+      # Fallback only: a token left unresolved in the config (key unset at
+      # sync time) is expanded by Martin from its own environment — here.
       TRANSITLAND_API_KEY: ${TRANSITLAND_API_KEY:-}
       RUST_LOG: debug
     command: --config /martin_sync/config/martin.yaml --webui enable-for-all

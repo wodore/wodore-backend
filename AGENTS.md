@@ -232,8 +232,8 @@ wemake toolchain of the original template was removed as unused; `inv deps`
   (`tile_server/styles/wd-terrain-test.json`).
 - **Transitland passthrough** (`transitland_stops`): Martin proxies the
   Transitland v2 stops tileset with a server-side `apikey` header baked in
-  by `martin_sync` (`TRANSITLAND_API_KEY` from the env registry) — the key
-  never appears in a client-visible URL.
+  by `martin_sync` (`TRANSITLAND_API_KEY`, a Django setting, through the env
+  registry) — the key never appears in a client-visible URL.
 
 ## Common Patterns
 
@@ -429,15 +429,23 @@ defaults (`wodore`/`wodore`). Force a side with
   `DJANGO_DATABASE_PORT=5432`, `IMAGOR_URL=http://127.0.0.1:8079`,
   `IMAGOR_KEY=my_key`, `MARTIN_TILE_URL=http://localhost:8075`. CI runs
   the suite on the same core vars (`.env.test`). The one optional secret is
-  the Transitland key (`TRANSITLAND_API_KEY`, the `transitland_stops`
-  passthrough of `martin_sync`; without it those tiles answer 503 —
-  Transitland's 401 for the missing `apikey`, surfaced by Martin).
-  `config/.env` does **not** carry it: the env registry falls back to the
-  process environment only, so export it in the main checkout's shell for
-  both steps — `app martin_sync` (resolves it into the generated config)
-  and `scripts/lane-stack.sh martin up` (compose hands it to the container;
-  the changed environment recreates Martin, which re-reads the config).
-  A lane's own martin takes it the same way (`scripts/lane-martin.sh start`).
+  the Transitland key (`TRANSITLAND_API_KEY`, a Django setting:
+  `martin_sync` resolves it through the env registry into the `apikey`
+  header of the `transitland_stops` passthrough in the generated
+  `martin_sync/config/martin.yaml`; without it those tiles answer 503 —
+  Transitland's 401 for the missing `apikey`, surfaced by Martin). It is
+  read like every other variable — `config/.env` on dev-vm; the registry
+  takes the Django setting (decouple's boot-time snapshot of the process
+  environment plus `.env`) before `os.environ`, so a shell export still
+  works because decouple sees it. After changing it: `app martin_sync` in
+  the main checkout (regenerates the shared `martin_sync/config/martin.yaml`),
+  then restart Martin — it reads the bind-mounted config at START only, and
+  `docker compose up` does not restart a container whose service definition
+  did not change:
+  `scripts/lane-stack.sh martin stop && scripts/lane-stack.sh martin up`.
+  A lane's own martin mounts the lane's `martin_sync/` copy:
+  `scripts/lane-run.sh .venv/bin/python manage.py martin_sync` there, then
+  `scripts/lane-martin.sh stop && scripts/lane-martin.sh start`.
 - **`media/`** (gitignored): `lane-setup.sh` symlinks the main checkout's —
   uploads land where the shared imagor reads them.
 - **Template workflow**: lanes clone `wodore_template`
