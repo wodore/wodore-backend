@@ -128,6 +128,15 @@ VERSIONED_TILE_SOURCES: dict[str, dict[str, Any]] = {
         #       ``mode.reduced``) in BOTH the tile function and the
         #       membership function behind ``/v1/geoplaces/near``.
         "revision": 2,
+        # Flags that decide whether a row is IN the tiles at all
+        # (``is_public AND is_active``). ``QuerySet.update()`` writes
+        # them without touching ``modified`` and without changing the
+        # row count — the import's stale-place deactivation does exactly
+        # that — so ``max(modified) + count()`` alone left the ``?v=`` in
+        # place and every CDN edge / browser / DB-cached tile kept
+        # drawing places the API had stopped returning. The count of the
+        # VISIBLE rows moves with those flips.
+        "visible": {"geometries.GeoPlace": ("is_active", "is_public")},
         "deps": (
             "geometries.GeoPlace",
             "geometries.GeoPlaceCategory",
@@ -151,6 +160,16 @@ def _computed_tile_versions() -> dict[str, str]:
         parts: list[str] = []
         for label in spec["deps"]:
             model = apps.get_model(label)
+            flags = spec.get("visible", {}).get(label)
+            if flags:
+                agg = model.objects.aggregate(
+                    m=Max("modified"),
+                    c=Count("*"),
+                    v=Count("pk", filter=Q(**dict.fromkeys(flags, True))),
+                )
+                stamp = agg["m"].isoformat() if agg["m"] else "-"
+                parts.append(f"{label}:{agg['c']}:{agg['v']}:{stamp}")
+                continue
             agg = model.objects.aggregate(m=Max("modified"), c=Count("*"))
             stamp = agg["m"].isoformat() if agg["m"] else "-"
             parts.append(f"{label}:{agg['c']}:{stamp}")

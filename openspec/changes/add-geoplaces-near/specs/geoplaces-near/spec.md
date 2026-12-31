@@ -59,7 +59,7 @@ proximity mode), `category_tree` (comma-separated subtree slugs — the
 same semantics and value space the tiles URLs carry), `category_identifier`
 (exact primary-category pin), `fields` (comma-separated allowlist with
 the tiles' exact-token semantics; default
-`slug,name,importance,category_identifier,color,parent_color,elevation`,
+`slug,name,importance,category_identifier,color,parent_color,elevation,location`,
 opt-in `distance`), `order` (single key: `importance` desc — cluster
 default, `distance` asc — proximity default, `name` asc), `limit`
 (1–25, default 10), `offset`, `lang` (language-resolved names, both
@@ -73,6 +73,16 @@ produced it, so clients forward what the style's tiles URL carries).
 
 - **WHEN** an overlay's tiles URL carries `cluster_max_zoom=7&cluster_radius_m=5000` and its cluster popup calls near with the same knobs and the tile's z
 - **THEN** the returned membership matches that overlay's tiles exactly (the sync invariant holds per-overlay, not just for defaults)
+
+#### Scenario: Rows carry the place's location
+
+- **WHEN** a row is returned with `location` in the projection (the default)
+- **THEN** it carries `location: {lat, lon}` (WGS84, the geoplace detail's `location` shape) so a client can fly to a picked member without fetching the place detail
+
+#### Scenario: Rows are the tile's records
+
+- **WHEN** a place is both a raw tile feature and a near row (or a cluster member)
+- **THEN** the row has the tile feature's `slug` and `importance`, and a place with several source associations appears once in the tile and once in the membership — both read the same `geometries_geoplace` rows through the shared core
 
 #### Scenario: Field allowlist gates rows
 

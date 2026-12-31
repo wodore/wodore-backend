@@ -129,7 +129,10 @@ availability day strips. Neither is a candidate for the POI template.
   the authored filter, and writes `null` on "select all"; it is re-applied
   for every saved preference (reload, overlay activation, basemap switch).
   For the POI overlays `mapLayers` lists `wd-<group>-clusters`,
-  `wd-<group>-selected` and `wd-<group>`. (Read from code; not reproduced on
+  `wd-<group>-selected`, `wd-<group>-hover` and `wd-<group>` (the
+  accommodations overlay likewise): the hover plate (backend #632) is
+  listed beside the icon layers it lifts, or it keeps the authored filter
+  while they are filtered. (Read from code; not reproduced on
   a live map in this phase.)
 * Presence: `utils/basemap-presence.ts` derives a family's always-replace
   namespace from the overlay's catalog slug (`wd-basemap-<slug>-*`,

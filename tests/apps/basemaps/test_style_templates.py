@@ -27,6 +27,7 @@ import io
 import itertools
 import json
 import logging
+import re
 from collections.abc import Iterator
 from copy import deepcopy
 from pathlib import Path
@@ -175,6 +176,37 @@ BAND_SCHEMA: dict[str, dict[str, Any]] = {
     "cluster_max_zoom": {"type": "number", "min": 0, "max": 18},
     "max_label_zoom": {"type": "number", "min": 0, "max": 22},
 }
+
+#: The parity proof's schema: the band keys plus the raw layer's own
+#: floor and gate (``raw_filter`` is bound on the full profile only —
+#: the subset's schema does not declare it, the binder then ignores it).
+PARITY_SCHEMA: dict[str, dict[str, Any]] = {
+    **BAND_SCHEMA,
+    "raw_min_zoom": {"type": "integer", "min": 0, "max": 24},
+    "raw_filter": {"type": "json"},
+    "tile_extra_params": {"type": "string", "default": ""},
+}
+
+
+def _parity_bindings(spec: Any, profile: str) -> dict[str, Any]:
+    """One group's POI bindings as the seed binds them (per profile: the
+    full overlay graduates at the family's threshold from the transition
+    zone's start; the subset twin keeps the old floor and the 101 URL)."""
+    from server.apps.basemaps import seed_lib as lib
+
+    values: dict[str, Any] = {
+        "cluster_max_zoom": spec.cluster_max_zoom,
+        "max_label_zoom": spec.max_label_zoom,
+    }
+    if profile == "full":
+        values["raw_min_zoom"] = spec.raw_min_zoom
+        values["raw_filter"] = lib.poi_raw_filter(spec)
+        values["tile_extra_params"] = f"&importance_threshold={spec.graduation}"
+    else:
+        values["raw_min_zoom"] = spec.subset_raw_min_zoom
+        values["tile_extra_params"] = lib.POI_TILE_EXTRA_PARAMS
+    return values
+
 
 _STYL_E003 = (
     "error[E003] sources.roads: vector source missing required field "
@@ -636,12 +668,45 @@ def _templatize(
     min_zoom: int,
     cluster_max_zoom: int,
     max_label_zoom: int,
+    profile: str = "full",
 ) -> dict[str, Any]:
     """One group's POI document with its facts replaced by binding tokens:
     the group name (keys, whole values, inline), the floor (``minzoom``),
-    the two tile-URL band numbers and the raw layer's label step."""
+    the two tile-URL band numbers, the raw layer's label step — and the
+    raw layer's own floor and gate (``raw_min_zoom`` / ``raw_filter``,
+    group-specific since 2026-12-24: whole nodes, replaced by path) —
+    which the hover plate carries a SECOND time (its raw branch, since
+    2026-12-25: the same tokens, by path)."""
+    from server.apps.basemaps import seed_lib as lib
+
+    raw = next(layer for layer in document["layers"] if layer["id"] == f"wd-{slug}")
+    spec = lib.AMENITY_OVERLAYS[slug]
+    assert raw["minzoom"] == _parity_bindings(spec, profile)["raw_min_zoom"]
+    raw_floor = raw["minzoom"]
+    raw["minzoom"] = -1  # the raw floor: templatized by path below
+    if profile == "full":
+        assert raw["filter"] == lib.poi_raw_filter(spec)
+        raw["filter"] = "raw-filter-placeholder"
+        # the hover plate exists where either icon layer draws: its raw
+        # branch is the raw floor + the raw filter, embedded
+        hover = next(
+            layer for layer in document["layers"] if layer["id"] == f"wd-{slug}-hover"
+        )
+        assert hover["filter"] == [
+            "any",
+            [">", ["get", "count"], 1],
+            ["all", [">=", ["zoom"], raw_floor], lib.poi_raw_filter(spec)],
+        ]
+        hover["filter"][2][1][2] = -2  # the raw floor, a second time
+        hover["filter"][2][2] = "raw-filter-placeholder"
+    else:
+        # the subset's raw filter stays static (no ``all`` / ``>=`` there)
+        assert raw["filter"] == ["==", ["get", "count"], 1]
 
     def text(value: str) -> str:
+        value = re.sub(
+            r"&importance_threshold=\d+", "{{layer.tile_extra_params}}", value
+        )
         return (
             value.replace(
                 f"&cluster_max_zoom={cluster_max_zoom}",
@@ -672,6 +737,23 @@ def _templatize(
 
     converted = convert(document, None)
     assert isinstance(converted, dict)
+    raw = next(
+        layer for layer in converted["layers"] if layer["id"] == "wd-{{layer.slug}}"
+    )
+    assert raw["minzoom"] == -1
+    raw["minzoom"] = "{{layer.raw_min_zoom}}"
+    if profile == "full":
+        assert raw["filter"] == "raw-filter-placeholder"
+        raw["filter"] = "{{layer.raw_filter}}"
+        hover = next(
+            layer
+            for layer in converted["layers"]
+            if layer["id"] == "wd-{{layer.slug}}-hover"
+        )
+        assert hover["filter"][2][1][2] == -2
+        assert hover["filter"][2][2] == "raw-filter-placeholder"
+        hover["filter"][2][1][2] = "{{layer.raw_min_zoom}}"
+        hover["filter"][2][2] = "{{layer.raw_filter}}"
     return converted
 
 
@@ -694,20 +776,22 @@ class TestBinderParityOnFixtures:
             reference.min_zoom,
             reference.cluster_max_zoom,
             reference.max_label_zoom,
+            profile,
         )
+
         assert binding.binding_tokens(template) == {
             "slug",
             "min_zoom",
             "cluster_max_zoom",
             "max_label_zoom",
+            "raw_min_zoom",
+            "tile_extra_params",
+            *(() if profile == "subset" else ("raw_filter",)),
         }
         for spec in AMENITY_OVERLAYS.values():
             values = binding.effective_values(
-                BAND_SCHEMA,
-                {
-                    "cluster_max_zoom": spec.cluster_max_zoom,
-                    "max_label_zoom": spec.max_label_zoom,
-                },
+                PARITY_SCHEMA,
+                _parity_bindings(spec, profile),
                 binding.builtin_binding_values(
                     spec.subtree, float(spec.min_zoom), None
                 ),
@@ -2233,7 +2317,7 @@ def _seed_and_bind_poi() -> tuple[
     dict[tuple[str, str], dict[str, Any]], dict[str, MapStyleTemplate]
 ]:
     """Seed the catalog (the seed binds the twenty POI rows to
-    ``poi-overlay`` and three presence rows to ``poi-presence``), then re-bind
+    ``poi-overlay`` and ten presence rows to ``poi-presence``), then re-bind
     the twenty POI rows to seed-derived test templates through the ORM;
     returns the documents they served before."""
     call_command("map_seed", verbosity=0)
@@ -2257,16 +2341,18 @@ def _seed_and_bind_poi() -> tuple[
             ).rules_version,
             styl_ignored_rules=["E777"] if profile == "full" else None,
             document=_templatize(
-                originals[("restaurant", profile)],
+                deepcopy(originals[("restaurant", profile)]),
                 reference.subtree,
                 reference.min_zoom,
                 reference.cluster_max_zoom,
                 reference.max_label_zoom,
+                profile,
             ),
-            bindings_schema=deepcopy(BAND_SCHEMA),
+            bindings_schema=deepcopy(PARITY_SCHEMA),
         )
     for spec in AMENITY_OVERLAYS.values():
         for profile in ("full", "subset"):
+            bindings = _parity_bindings(spec, profile)
             MapLayer.objects.filter(
                 slug=spec.subtree, spec="medium", profile=profile
             ).update(
@@ -2274,10 +2360,7 @@ def _seed_and_bind_poi() -> tuple[
                 version="",
                 styl_ignored_rules=None,
                 style_template=templates[profile],
-                style_bindings={
-                    "cluster_max_zoom": spec.cluster_max_zoom,
-                    "max_label_zoom": spec.max_label_zoom,
-                },
+                style_bindings=bindings,
             )
     return originals, templates
 
@@ -2323,8 +2406,8 @@ class TestMaterializeCommand:
                 slug="restaurant", spec="medium", profile=profile
             )
             assert row.styl_ignored_rules == templates[profile].styl_ignored_rules
-        # 20 POI rows + the three presence rows the seed binds to poi-presence
-        assert "23 of 23 template-bound row(s) materialized" in out.getvalue()
+        # 20 POI rows + the ten presence rows the seed binds to poi-presence
+        assert "30 of 30 template-bound row(s) materialized" in out.getvalue()
         assert (
             "materialized restaurant [medium/full] ← test-poi-full [full]"
             in out.getvalue()
@@ -2340,7 +2423,7 @@ class TestMaterializeCommand:
         presence = MapLayer.objects.filter(role=MapLayer.Role.presence).exclude(
             slug__in=("transport-stops-presence", "accommodations-presence")
         )
-        assert presence.count() == 3
+        assert presence.count() == 10  # tier A + the seven low-tier rows
         for row in presence:
             assert not row.is_bound and row.seed_state() == "seeded", row.slug
             assert row.seed_digest == binding.content_digest(
@@ -2352,7 +2435,7 @@ class TestMaterializeCommand:
             assert row.seed_digest != binding.content_digest(
                 binding.row_seeded_content(row)
             )
-        assert "3 row(s) keep a matching seed fingerprint" in out.getvalue()
+        assert "10 row(s) keep a matching seed fingerprint" in out.getvalue()
         assert "20 customized row(s) keep a stale fingerprint" in out.getvalue()
         assert err.getvalue() == ""
 
@@ -2383,7 +2466,7 @@ class TestMaterializeCommand:
         assert "{{layer." in err.getvalue() and "has no value" in err.getvalue()
         del originals[("tourism", "full")]
         _assert_materialized(originals, still_bound=1)
-        assert "22 of 23" in out.getvalue()
+        assert "29 of 30" in out.getvalue()
 
     def test_an_unbound_catalog_is_a_no_op(self) -> None:
         call_command("map_seed", verbosity=0)
@@ -2503,9 +2586,9 @@ class TestMigrationBothWays:
             _migrate_to(MIGRATION_0018)
         # Nothing moved: the schema and every row are as before.
         assert _NEW_CONSTRAINTS <= _maplayer_constraints()
-        # 20 POI rows + 3 presence rows; poi-overlay ×2, poi-presence, and
+        # 20 POI rows + 10 presence rows; poi-overlay ×2, poi-presence, and
         # the two test templates
-        assert MapLayer.objects.filter(style_template__isnull=False).count() == 23
+        assert MapLayer.objects.filter(style_template__isnull=False).count() == 30
         assert MapStyleTemplate.objects.count() == 5
         assert MapLayer.objects.get(pk=tourism.pk).style is None
         del originals[("tourism", "full")]

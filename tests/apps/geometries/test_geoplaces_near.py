@@ -323,6 +323,199 @@ class TestClusterCountSync:
         # sanity: the sweep exercised clusters of several sizes/zooms
         assert checked >= 12
 
+    @pytest.mark.parametrize("threshold", [60, 101])
+    def test_counts_match_with_the_overlays_graduation_threshold(
+        self, client: Client, threshold: int
+    ) -> None:
+        """The POI overlays serve ``importance_threshold`` (the graduation
+        line: places at or above it are raw features from the transition
+        zone's start, the rest cluster) — the cluster feature's ``count``
+        and the near endpoint's membership agree with the very params the
+        frontend forwards (owner 2026-12-24: "9 places" listing 2)."""
+        checked = 0
+        for z in (10, 11, 12, 13):
+            features = _tile_features(
+                z,
+                {
+                    "lang": "de",
+                    "category_tree": "amenity",
+                    "cluster_max_zoom": 11,
+                    "importance_threshold": threshold,
+                    "cache_ttl_days": 0,
+                },
+            )
+            clusters = [f for f in features if not f["props"].get("slug")]
+            assert clusters, z
+            for feature in clusters:
+                lon, lat = _to_lnglat(feature)
+                response = client.get(
+                    NEAR_URL,
+                    {
+                        "lat": f"{lat:.6f}",
+                        "lon": f"{lon:.6f}",
+                        "z": z,
+                        "cluster_max_zoom": 11,
+                        "importance_threshold": threshold,
+                        "category_tree": "amenity",
+                        "category_identifier": feature["props"]["category_identifier"],
+                        "cell_x": feature["props"]["cell_x"],
+                        "cell_y": feature["props"]["cell_y"],
+                        "limit": 25,
+                    },
+                )
+                assert response.status_code == 200, response.content
+                assert response.json()["count"] == feature["props"]["count"], (
+                    z,
+                    threshold,
+                    feature["props"],
+                )
+                checked += 1
+        assert checked >= 4
+
+
+# ── member identity + coordinates (owner 2026-12-24) ────────────────
+
+
+class TestMemberIdentityAndLocation:
+    """A near row IS the tile's record: same ``slug``, same
+    ``importance`` — a cluster member the frontend picks must find its
+    own icon in the tile — and carries the place's ``location`` in the
+    geoplace detail shape (``{lat, lon}``), so the map can fly to it
+    without a detail round trip."""
+
+    pytestmark = pytest.mark.usefixtures("amenity_poi_field")
+
+    @pytest.fixture
+    def doubly_sourced(self, amenity_poi_field: dict[str, Any]) -> GeoPlace:
+        """A place with TWO source associations — the join that could
+        multiply a place in the tile aggregation or the membership."""
+        from server.apps.geometries.models import GeoPlaceSourceAssociation
+        from server.apps.organizations.models import Organization
+
+        place = GeoPlace.objects.create(
+            name="Doppelt Beschrieben",
+            location=Point(LON, LAT + 0.0002, srid=4326),
+            country_code="CH",
+            importance=47,
+            elevation=1990,
+            is_active=True,
+            is_public=True,
+        )
+        place.categories.add(amenity_poi_field["hotel"])
+        for slug in ("near-src-a", "near-src-b"):
+            org, _ = Organization.objects.get_or_create(
+                slug=slug, defaults={"name": slug}
+            )
+            GeoPlaceSourceAssociation.objects.create(
+                geo_place=place, organization=org, source_id=slug
+            )
+        return place
+
+    def test_rows_carry_the_location_of_the_place(
+        self, client: Client, doubly_sourced: GeoPlace
+    ) -> None:
+        response = client.get(
+            NEAR_URL,
+            {
+                "lat": f"{LAT:.6f}",
+                "lon": f"{LON:.6f}",
+                "radius": 200,
+                "category_tree": "amenity",
+                "limit": 25,
+            },
+        )
+        rows = {row["slug"]: row for row in response.json()["data"]}
+        location = rows[doubly_sourced.slug]["location"]
+        assert set(location) == {"lat", "lon"}
+        assert location["lat"] == pytest.approx(doubly_sourced.location.y, abs=1e-6)
+        assert location["lon"] == pytest.approx(doubly_sourced.location.x, abs=1e-6)
+
+    def test_raw_tile_features_and_near_rows_are_the_same_records(
+        self, client: Client, doubly_sourced: GeoPlace
+    ) -> None:
+        """Past the transition zone every place is a raw tile feature:
+        the near row of the same place has the tile's slug and
+        importance, and a doubly-sourced place is neither doubled in the
+        tile nor in the membership."""
+        features = _tile_features(
+            14,
+            {
+                "lang": "de",
+                "category_tree": "amenity",
+                "cluster_max_zoom": 11,
+                "cache_ttl_days": 0,
+            },
+        )
+        raw = [f for f in features if f["props"].get("slug")]
+        tile_slugs = [f["props"]["slug"] for f in raw]
+        assert len(tile_slugs) == len(set(tile_slugs))  # one feature per record
+        assert doubly_sourced.slug in tile_slugs
+        checked = 0
+        for feature in raw:
+            lon, lat = _to_lnglat(feature)
+            response = client.get(
+                NEAR_URL,
+                {
+                    "lat": f"{lat:.6f}",
+                    "lon": f"{lon:.6f}",
+                    "radius": 30,
+                    "category_tree": "amenity",
+                    "limit": 25,
+                },
+            )
+            rows = [row["slug"] for row in response.json()["data"]]
+            assert len(rows) == len(set(rows))
+            match = [
+                row
+                for row in response.json()["data"]
+                if row["slug"] == feature["props"]["slug"]
+            ]
+            assert len(match) == 1, feature["props"]
+            assert match[0]["importance"] == feature["props"]["importance"]
+            checked += 1
+        assert checked >= 10
+
+    def test_cluster_members_are_listed_once_and_match_the_count(
+        self, client: Client, doubly_sourced: GeoPlace
+    ) -> None:
+        features = _tile_features(
+            5,
+            {
+                "lang": "de",
+                "category_tree": "amenity",
+                "cluster_max_zoom": 7,
+                "cache_ttl_days": 0,
+            },
+        )
+        hotels = [
+            f
+            for f in features
+            if f["props"].get("category_identifier", "").endswith("hotel")
+        ]
+        assert hotels
+        feature = hotels[0]
+        lon, lat = _to_lnglat(feature)
+        response = client.get(
+            NEAR_URL,
+            {
+                "lat": f"{lat:.6f}",
+                "lon": f"{lon:.6f}",
+                "z": 5,
+                "cluster_max_zoom": 7,
+                "category_tree": "amenity",
+                "category_identifier": feature["props"]["category_identifier"],
+                "cell_x": feature["props"]["cell_x"],
+                "cell_y": feature["props"]["cell_y"],
+                "limit": 25,
+            },
+        )
+        body = response.json()
+        slugs = [row["slug"] for row in body["data"]]
+        assert (
+            body["count"] == feature["props"]["count"] == 3
+        )  # 2 hotels + the doubly sourced
+        assert slugs.count(doubly_sourced.slug) == 1
+
 
 # ── endpoint contract ───────────────────────────────────────────────
 
@@ -526,7 +719,27 @@ class TestFieldsContract:
             "color",
             "parent_color",
             "elevation",
+            "location",
         }
+
+    def test_fields_projection_without_location_omits_it(self, client: Client) -> None:
+        """The frontend's explicit projection (no ``location``) keeps its
+        rows as before — absent, never null-padded."""
+        response = client.get(
+            NEAR_URL,
+            {
+                "lat": f"{LAT:.6f}",
+                "lon": f"{LON:.6f}",
+                "z": 5,
+                "cluster_max_zoom": 7,
+                "category_tree": "amenity",
+                "fields": "slug,name,importance,category_identifier,"
+                "color,parent_color,elevation",
+                "limit": 1,
+            },
+        )
+        entry = response.json()["data"][0]
+        assert "location" not in entry
 
     def test_offset_pager_and_count(self, client: Client) -> None:
         base = {

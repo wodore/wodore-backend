@@ -40,6 +40,7 @@ import psycopg.sql
 import pydantic
 from dmr import Query, modify
 from dmr.routing import path
+from hut_services import LocationSchema
 from pydantic import Field
 
 from django.db import connection
@@ -65,6 +66,7 @@ DEFAULT_FIELDS: frozenset[str] = frozenset(
         "color",
         "parent_color",
         "elevation",
+        "location",
     )
 )
 ALLOWED_FIELDS: frozenset[str] = DEFAULT_FIELDS | {"distance"}
@@ -216,6 +218,10 @@ class NearMemberSchema(pydantic.BaseModel):
     color: str | None = None
     parent_color: str | None = None
     elevation: int | None = None
+    #: ``{lat, lon}`` — the shape of the geoplace detail's ``location``
+    #: (WGS84), so a client can fly to a picked cluster member without a
+    #: detail round trip.
+    location: LocationSchema | None = None
     distance: float | None = None
 
 
@@ -264,7 +270,9 @@ WITH membership AS (
   LIMIT %(limit)s OFFSET %(offset)s
 )
 SELECT slug, resolved_name, importance, elevation, category_identifier,
-       color, parent_color, distance_m, total_count
+       color, parent_color, distance_m, total_count,
+       ST_Y(ST_Transform(location_3857, 4326)) AS lat,
+       ST_X(ST_Transform(location_3857, 4326)) AS lon
 FROM membership
 """
 
@@ -304,7 +312,9 @@ WITH membership AS (
   LIMIT %(limit)s OFFSET %(offset)s
 )
 SELECT slug, resolved_name, importance, elevation, category_identifier,
-       color, parent_color, distance_m, total_count
+       color, parent_color, distance_m, total_count,
+       ST_Y(ST_Transform(location_3857, 4326)) AS lat,
+       ST_X(ST_Transform(location_3857, 4326)) AS lon
 FROM membership
 """
 
@@ -427,6 +437,11 @@ class GeoPlacesNearController(ApiController):
                 member["parent_color"] = record["parent_color"]
             if "elevation" in selected:
                 member["elevation"] = record["elevation"]
+            if "location" in selected:
+                member["location"] = LocationSchema(
+                    lat=round(float(record["lat"]), 7),
+                    lon=round(float(record["lon"]), 7),
+                )
             if "distance" in selected:
                 distance = record["distance_m"]
                 member["distance"] = round(float(distance), 1) if distance else 0.0
