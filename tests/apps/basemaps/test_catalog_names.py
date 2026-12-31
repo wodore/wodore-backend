@@ -32,6 +32,23 @@ from server.apps.basemaps.seed_lib import AMENITY_OVERLAYS
 
 pytestmark = pytest.mark.django_db
 
+
+@pytest.fixture(autouse=True)
+def _clean_cache():
+    """No catalog state from the previous test.
+
+    The catalog version memo (10 s) and the rendered bodies (keyed by
+    ETag, 24 h) live in the process-local cache and outlive a test's
+    rolled-back transaction: two tests that change the rows and request
+    the same URLs back to back would otherwise serve the earlier test's
+    memoized version — and with it its cached body — within the memo's
+    TTL (the endpoint's documented freshness bound, not a staleness
+    bug). Same hygiene as ``test_layer_icons._entries``.
+    """
+    cache.clear()
+    yield
+
+
 #: The master language of the base column — the language whose name is
 #: NOT a translation (the ``AMENITY_NAMES`` keys rely on it).
 MASTER = settings.LANGUAGE_CODE
