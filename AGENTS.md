@@ -555,6 +555,23 @@ Serving: `GET /v1/map/catalog` (dmr) and `GET /v1/map/styles/{slug}.json`
 (plain view; `?mode=tokenized`, `?spec=`, `?profile=full|subset` — omitted
 stays profile-agnostic; subset clients never receive full variants).
 
+**Names are localized** (the catalog `name` is what the frontend renders
+for chips, cluster popups and legend headers; it passes `?lang=`): the
+base column is the German master data (`LANGUAGE_CODE`) and `i18n`
+carries `name_en`/`name_fr`/`name_it` — served as `name_i18n or name`
+under `override(lang)`; a row without a translation falls back through
+`MODELTRANS_FALLBACK` to the base name. The seed owns them
+(`AMENITY_NAMES` for the ten POI overlays, inline `i18n` on the other
+overlay/basemap entries; `map_seed` rewrites them like the name, and a
+`name_de` key is never read — the German goes in the base column; NULL
+and `{}` are the same "no translations" to the seed). The served text
+is a CONTENT input of `catalog_version()` and `_layer_version`
+(`_layer_text_digest` / `_text_input`), and `lang` is in every ETag.
+Descriptions, legend titles, filter labels and parameter labels are
+still English everywhere. A name change ships with `app map_seed` on the
+environment and rotates the touched rows' `?v=` once (the token folds
+`modified`).
+
 **Style validation flow** (full detail:
 [docs/map-style-subset-spec.md](docs/map-style-subset-spec.md)):
 

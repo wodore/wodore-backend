@@ -6,7 +6,12 @@
   (the entry's ``spec`` reports what was served — exact → explicit
   chain → single, server-side); no ``variants[]`` arrays, no inline
   style documents. ``?lang=``, ``?role=``, ``?show=`` and sparse
-  fieldsets (``fields[map_layers]=…``) narrow the response.
+  fieldsets (``fields[map_layers]=…``) narrow the response. Entries are
+  rendered per ``lang``: ``name``/``description`` are the row's
+  translation for that language (the untranslated name through the
+  project-wide fallback chain otherwise), and ``lang`` is part of
+  every ETag and body-cache key — a language switch never reuses
+  another language's body.
 * ``GET /v1/map/layers/{slug}`` — one resolved layer (same shape as
   the collection entries), per-layer ETag.
 * ``GET /v1/map/slots`` — the slot registry, generic collection
@@ -83,6 +88,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+from collections.abc import Sequence
 from copy import deepcopy
 from datetime import datetime
 from http import HTTPStatus
@@ -202,8 +208,22 @@ class MapLayerEntry(pydantic.BaseModel):
     # Identity (slug-scoped)
     slug: str
     role: str = ""
-    name: str = ""
-    description: str = ""
+    name: str = Field(
+        "",
+        description=(
+            "Layer name in the request language (``lang``): the row's "
+            "translation when it carries one, else the untranslated name "
+            "through the project-wide fallback chain. Same for every "
+            "``spec``/``profile`` variant of the slug."
+        ),
+    )
+    description: str = Field(
+        "",
+        description=(
+            "Layer description (info sheet), localized like ``name`` — the "
+            "untranslated text while the row carries no translation."
+        ),
+    )
     icon_url: str | None = Field(
         None,
         description=(
@@ -435,6 +455,9 @@ def catalog_version() -> str:
         # hands out the old ``?v=`` (immutable at the edge for a year).
         parts.append(f"binding:{binding.BINDING_REVISION}")
         parts.append(f"composition:{STYLE_COMPOSITION_REVISION}")
+        # the layers' served names and descriptions — content, not
+        # ``modified`` (see ``_layer_text_digest``)
+        parts.append(f"text:{_layer_text_digest()}")
         for kind in MapParameter.Kind:
             served = kind.serve_time_value()
             if served is not None:
@@ -444,6 +467,54 @@ def catalog_version() -> str:
     return str(
         cache.get_or_set(CATALOG_VERSION_CACHE_KEY, compute, CATALOG_VERSION_TTL)
     )
+
+
+#: Layer-row columns whose text the catalog serves LOCALIZED: ``name``
+#: and ``description`` serialize as ``name_i18n or name`` under the
+#: request's ``lang`` — the base columns (the German master data,
+#: ``LANGUAGE_CODE``) and the ``i18n`` translations together decide what
+#: a client reads, so both are version inputs of the documents that
+#: embed them. Keyed by the row identity (slug/spec/profile) to keep
+#: variant rows apart.
+_LAYER_TEXT_FIELDS: tuple[str, ...] = (
+    "slug",
+    "spec",
+    "profile",
+    "name",
+    "description",
+    "i18n",
+)
+
+
+def _text_input(row: Sequence[Any]) -> str:
+    """One layer row's localized text as a version input.
+
+    ``row`` carries :data:`_LAYER_TEXT_FIELDS` in order (a
+    ``values_list`` tuple or the attributes read off an instance). The
+    ``i18n`` mapping is dumped with sorted keys: the stored key order is
+    not content.
+    """
+    return "text:" + json.dumps(list(row), ensure_ascii=False, sort_keys=True)
+
+
+def _layer_text_digest() -> str:
+    """Content digest of every layer row's localized text.
+
+    The catalog ETag folds the names and descriptions it serves as
+    CONTENT rather than through ``MapLayer.modified`` alone: the
+    timestamp moves on every row write through the ``upd_mod`` trigger,
+    but it proved unreliable as a change signal in this stack (see
+    :func:`_style_bodies_epoch`) — and a translation edit that did not
+    move it would keep a cached catalog body serving the old name under
+    the old ETag (24 h keyed by the ETag, plus the edge). The table is
+    a few dozen rows, read once per ``CATALOG_VERSION_TTL`` window.
+    """
+    rows = MapLayer.objects.order_by(*_LAYER_TEXT_FIELDS[:3]).values_list(
+        *_LAYER_TEXT_FIELDS
+    )
+    return hashlib.sha256(
+        "\n".join(_text_input(row) for row in rows).encode()
+    ).hexdigest()[:16]
 
 
 def _binding_inputs(layer: MapLayer) -> list[str]:
@@ -548,7 +619,10 @@ def _layer_version(slug: str) -> str:
     reaches the token without any row change) and basemap rows the
     presence-composition inputs — the same list ``style_version``
     consumes — so a presence edit or rewire rotates the basemap's
-    detail ETag together with its token.
+    detail ETag together with its token. The served ``name`` and
+    ``description`` are folded in as content (``_text_input``): the
+    body embeds them, and a translation edit must rotate the ETag even
+    if ``modified`` were not to move.
     """
     from django.db.models import Max
 
@@ -574,6 +648,9 @@ def _layer_version(slug: str) -> str:
         # color or a changed link must rotate the token too
         parts.append(
             "|".join(_layer_icon(layer, list(layer.layer_categories.all()))[2])
+        )
+        parts.append(
+            _text_input([getattr(layer, field) for field in _LAYER_TEXT_FIELDS])
         )
         parts.extend(_binding_inputs(layer))
         if layer.role == MapLayer.Role.basemap and _has_owned_document(layer):
