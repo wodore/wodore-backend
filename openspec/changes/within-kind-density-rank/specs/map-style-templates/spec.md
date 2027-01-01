@@ -153,15 +153,20 @@ the family's graduation line) and — full profile only — `raw_filter` (type
 gate such as `["all", ["==", ["get", "count"], 1], [">=", ["get", "importance"],
 ["step", ["zoom"], 65, 11, 50, 13, 30, 14, 0]]]` (seeded since 2026-12-24 with
 the family's bands) or — with the tile field requested through
-`tile_extra_fields` — the density clause of `poi-density-rank` beside the
-importance condition; the density hooks (`tile_extra_fields`, `sort_key`,
-the clause itself) SHALL be disabled in the seed until that change's flip.
-Only tile-URL parameters the
+`tile_extra_fields` and the family's floor set through `tile_extra_params` —
+the density clause of `poi-density-rank` beside the importance condition; the
+density hooks (`tile_extra_fields`, `isolation_floor`, `sort_key`, the clause
+itself) SHALL be disabled in the seed until that change's flip. Only
+tile-URL parameters the
 frontend forwards on cluster clicks may be set through `tile_extra_params`
 (a test pins that the cluster parameters of every seeded tile URL are a subset
 of the frontend's forwarded set — today `importance_threshold`,
-`cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`); other parameters
-wait for a frontend change. Every value in `tile_extra_params` SHALL be an
+`cluster_max_zoom`, `cluster_radius_m`, `cluster_ref_zoom`) — with ONE
+exception: the non-cluster `isolation_floor` of `poi-density-rank`, an
+integer 0–100 set at most once, which shapes no cluster (the membership
+helper never reads it, the frontend fetches tile URLs as they are served,
+and the near endpoint needs none of it); every other parameter
+waits for a frontend change. Every value in `tile_extra_params` SHALL be an
 integer except `cluster_radius_m` (a float) — the tile function casts the
 others `::int` and fails every tile on a value it cannot cast — and no
 parameter SHALL be set twice. The subset template SHALL keep a static count
@@ -183,9 +188,17 @@ server-side `min_importance` tile parameter is out of scope of this change.
 #### Scenario: Off by default
 
 - **WHEN** the seed has run with the density hooks at their defaults
-- **THEN** every POI overlay's tile URL carries no extra field, every raw
-  layer filter carries no density clause and every sort key is the
-  pre-change key
+- **THEN** every POI overlay's tile URL carries no extra field and no
+  `isolation_floor`, every raw layer filter carries no density clause and
+  every sort key is the pre-change key
+
+#### Scenario: The floor is the one non-cluster parameter
+
+- **WHEN** a curator binds `tile_extra_params` to `&importance_threshold=60&isolation_floor=48`
+- **THEN** the served tile URL carries both, the cluster parameters of the
+  URL are still a subset of the frontend's forwarded set, and a value with
+  `isolation_floor` outside 0–100, set twice, or any other non-cluster name
+  is rejected at save and at seed
 
 #### Scenario: Tile-parameter hook
 
