@@ -38,14 +38,17 @@ whose seed definition is inline again (a rollback, redeploy) is claimed
 like a first run.
 
 All other seeded fields (names, descriptions, ``config``, legends,
-category and attribution links) keep being rewritten on every run. A
-``MapLayer`` or ``MapStyleTemplate`` row whose seeded values all equal
-the stored ones is not written at all — its ``modified`` timestamp stays
-put, so a no-op deploy rotates no ``?v=`` token; the small registries
-(slots, parameters, organizations, coverage, legend links) are written
-only when they changed too. Recording a digest on an otherwise unchanged
-row (a database from before the fingerprints) is a digest-only UPDATE
-that keeps ``modified`` too (``_write_row``).
+category and attribution links) keep being rewritten on every run. The
+names are localized catalog data (``AMENITY_NAMES``): the German master
+in ``name``, the other languages in ``i18n`` — both seed-owned and
+rewritten like the name. A ``MapLayer`` or ``MapStyleTemplate`` row
+whose seeded values all equal the stored ones is not written at all —
+its ``modified`` timestamp stays put, so a no-op deploy rotates no
+``?v=`` token; the small registries (slots, parameters, organizations,
+coverage, legend links) are written only when they changed too.
+Recording a digest on an otherwise unchanged row (a database from before
+the fingerprints) is a digest-only UPDATE that keeps ``modified`` too
+(``_write_row``).
 
 Every style document about to be written — inline, or bound from a
 template × the row's bindings — is validated BEFORE the first style
@@ -531,6 +534,61 @@ def _links_legend(
     }
 
 
+#: Catalog names are localized (``GET /v1/map/layers?lang=…``; bug
+#: report 2026-12-31: the chips and the cluster popup said
+#: "Accommodations" in the German UI). The master data is German —
+#: ``LANGUAGE_CODE`` is the language of the base ``name`` column
+#: project-wide — so every overlay and basemap entry in ``LAYERS`` carries
+#: its German name as ``name`` and the other languages as ``i18n``
+#: (``name_en`` / ``name_fr`` / ``name_it``: the modeltrans ``name_i18n``
+#: translations, served for the request's ``lang``; a row without one
+#: serves the base name). A ``name_de`` key would never be read — the
+#: German belongs in the base column. The English names are those the
+#: seed wrote before; descriptions stay English for every language (their
+#: texts mix user copy with implementation notes and need an editorial
+#: pass, not a literal translation). Where the frontend ships its own
+#: label for a slug (``overlays.<slug>.label`` — today huts, mtb,
+#: cycling), the wording matches it, so dropping that override changes
+#: nothing visible.
+#:
+#: The ten POI overlays are generated from ``seed_lib.AMENITY_OVERLAYS``:
+#: their English name is ``AmenityOverlaySpec.name`` (it also words the
+#: filter label and the legend section); their German, French and Italian
+#: names live here.
+AMENITY_NAMES: dict[str, dict[str, str]] = {
+    "restaurant": {"de": "Restaurants", "fr": "Restaurants", "it": "Ristoranti"},
+    "health_and_emergency": {
+        "de": "Gesundheit & Notfall",
+        "fr": "Santé & urgences",
+        "it": "Salute & emergenze",
+    },
+    "outdoor_services": {
+        "de": "Outdoor-Dienste",
+        "fr": "Services plein air",
+        "it": "Servizi outdoor",
+    },
+    "groceries": {
+        "de": "Lebensmittel",
+        "fr": "Alimentation",
+        "it": "Alimentari",
+    },
+    "shopping": {"de": "Einkaufen", "fr": "Shopping", "it": "Shopping"},
+    "tourism": {"de": "Tourismus", "fr": "Tourisme", "it": "Turismo"},
+    "services": {"de": "Dienstleistungen", "fr": "Services", "it": "Servizi"},
+    "finance": {"de": "Finanzen", "fr": "Finances", "it": "Finanze"},
+    "utilities": {
+        "de": "Versorgung",
+        "fr": "Équipements",
+        "it": "Servizi pubblici",
+    },
+    "automotive": {
+        "de": "Auto & Verkehr",
+        "fr": "Auto & trafic",
+        "it": "Auto e traffico",
+    },
+}
+
+
 def _amenity_overlay_layers() -> list[dict[str, Any]]:
     """Catalog entries for the amenity overlay family (importance-banded).
 
@@ -550,11 +608,17 @@ def _amenity_overlay_layers() -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for spec in lib.AMENITY_OVERLAYS.values():
         source_id = f"wd-{spec.subtree}"
+        names = AMENITY_NAMES[spec.subtree]
         entries.append(
             {
                 "slug": spec.subtree,
                 "role": MapLayer.Role.overlay,
-                "name": spec.name,
+                "name": names["de"],
+                "i18n": {
+                    "name_en": spec.name,
+                    "name_fr": names["fr"],
+                    "name_it": names["it"],
+                },
                 "description": spec.description,
                 "slot": "places",
                 "order": spec.order,
@@ -799,7 +863,8 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "huts",
         "role": MapLayer.Role.overlay,
-        "name": "Huts",
+        "name": "Hütten",
+        "i18n": {"name_en": "Huts", "name_fr": "Cabanes", "name_it": "Rifugi"},
         "description": (
             "Mountain huts and bivouacs with type symbols and bed "
             "availability per day (one overlay, both sources — frontend "
@@ -885,7 +950,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "accommodations",
         "role": MapLayer.Role.overlay,
-        "name": "Accommodations",
+        "name": "Unterkünfte",
+        "i18n": {
+            "name_en": "Accommodations",
+            "name_fr": "Hébergements",
+            "name_it": "Alloggi",
+        },
         "description": (
             "Hotels, hostels, campsites and huts from the POI database "
             "(geoplaces vector tiles, server-clustered at low zooms, "
@@ -952,7 +1022,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "transport-stops",
         "role": MapLayer.Role.overlay,
-        "name": "Public transport stops",
+        "name": "Öffentlicher Verkehr",
+        "i18n": {
+            "name_en": "Public transport stops",
+            "name_fr": "Transports publics",
+            "name_it": "Trasporto pubblico",
+        },
         "description": (
             "Train, bus, tram, metro and ferry stops (Transitland vector "
             "tiles, served as MLT through Martin)."
@@ -1036,7 +1111,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch.swisstopo.swisstlm3d-wanderwege",
         "role": MapLayer.Role.overlay,
-        "name": "Hiking trails",
+        "name": "Wanderwege",
+        "i18n": {
+            "name_en": "Hiking trails",
+            "name_fr": "Sentiers de randonnée",
+            "name_it": "Sentieri escursionistici",
+        },
         "description": "Swiss hiking trail network (swisstopo).",
         "categories": [{"slug": "hiking_trails", "use": "primary"}],
         "icon_badge": "ch",
@@ -1071,7 +1151,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "mtb",
         "role": MapLayer.Role.overlay,
-        "name": "Mountain bike routes",
+        "name": "Mountainbike",
+        "i18n": {
+            "name_en": "Mountain bike routes",
+            "name_fr": "VTT",
+            "name_it": "Mountain bike",
+        },
         "description": "MTB routes (Waymarked Trails).",
         "categories": [{"slug": "mtb", "use": "primary"}],
         "slot": "routes",
@@ -1087,7 +1172,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "cycling",
         "role": MapLayer.Role.overlay,
-        "name": "Cycling routes",
+        "name": "Fahrrad",
+        "i18n": {
+            "name_en": "Cycling routes",
+            "name_fr": "Vélo",
+            "name_it": "Bicicletta",
+        },
         "description": "Cycling routes (Waymarked Trails).",
         "categories": [{"slug": "cycling", "use": "primary"}],
         "slot": "routes",
@@ -1105,7 +1195,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "slopes",
         "role": MapLayer.Role.overlay,
-        "name": "Ski slopes",
+        "name": "Skipisten",
+        "i18n": {
+            "name_en": "Ski slopes",
+            "name_fr": "Pistes de ski",
+            "name_it": "Piste da sci",
+        },
         "description": "Ski slopes by difficulty (Waymarked Trails).",
         "categories": [{"slug": "ski_slopes", "use": "primary"}],
         "slot": "routes",
@@ -1125,7 +1220,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch.swisstopo-karto.skitouren",
         "role": MapLayer.Role.overlay,
-        "name": "Skitour routes",
+        "name": "Skitouren",
+        "i18n": {
+            "name_en": "Skitour routes",
+            "name_fr": "Ski de randonnée",
+            "name_it": "Sci alpinismo",
+        },
         "description": "Skitour routes (swisstopo skitourenkarte).",
         "categories": [{"slug": "ski_tours", "use": "primary"}],
         "icon_badge": "ch",
@@ -1146,7 +1246,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch.swisstopo.schneeschuhwandern",
         "role": MapLayer.Role.overlay,
-        "name": "Snowshoe routes",
+        "name": "Schneeschuhtouren",
+        "i18n": {
+            "name_en": "Snowshoe routes",
+            "name_fr": "Raquettes",
+            "name_it": "Ciaspole",
+        },
         "description": "Snowshoe trails (swisstopo).",
         "categories": [{"slug": "snowshoe_tours", "use": "primary"}],
         "icon_badge": "ch",
@@ -1167,7 +1272,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch.swisstopo.hangneigung-ueber_30",
         "role": MapLayer.Role.overlay,
-        "name": "Steep slopes (30°+)",
+        "name": "Steilhänge (ab 30°)",
+        "i18n": {
+            "name_en": "Steep slopes (30°+)",
+            "name_fr": "Pentes raides (dès 30°)",
+            "name_it": "Pendii ripidi (da 30°)",
+        },
         "description": "Slope angles above 30° (swisstopo).",
         "categories": [{"slug": "steep_terrain", "use": "primary"}],
         "icon_badge": "ch",
@@ -1188,7 +1298,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "wildruhe_und_jagdbann",
         "role": MapLayer.Role.overlay,
-        "name": "Protected nature areas",
+        "name": "Naturschutz",
+        "i18n": {
+            "name_en": "Protected nature areas",
+            "name_fr": "Protection de la nature",
+            "name_it": "Protezione della natura",
+        },
         "description": "Wildlife reserves and hunting bans (BAFU).",
         "categories": [{"slug": "wildlife_protection", "use": "primary"}],
         "icon_badge": "ch",
@@ -1210,7 +1325,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch.bafu.alpweiden-herdenschutzhunde",
         "role": MapLayer.Role.overlay,
-        "name": "Livestock guard dogs",
+        "name": "Herdenschutzhunde",
+        "i18n": {
+            "name_en": "Livestock guard dogs",
+            "name_fr": "Chiens de garde",
+            "name_it": "Cani da protezione",
+        },
         "description": "Pastures with livestock guard dogs (BAFU).",
         "categories": [{"slug": "alpine_pastures", "use": "primary"}],
         "icon_badge": "ch",
@@ -1236,6 +1356,11 @@ LAYERS: list[dict[str, Any]] = [
         "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
         "name": "Wodore Outdoor",
+        "i18n": {
+            "name_en": "Wodore Outdoor",
+            "name_fr": "Wodore Plein air",
+            "name_it": "Wodore Outdoor",
+        },
         "description": (
             "Outdoor basemap with client-side raster-dem relief "
             "(higher-res in CH; heavier on the GPU)."
@@ -1261,7 +1386,12 @@ LAYERS: list[dict[str, Any]] = [
         "slug": "wd-outdoor-base-mtk",
         "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
-        "name": "Wodore Outdoor (server relief)",
+        "name": "Wodore Outdoor (Server-Relief)",
+        "i18n": {
+            "name_en": "Wodore Outdoor (server relief)",
+            "name_fr": "Wodore Plein air (relief serveur)",
+            "name_it": "Wodore Outdoor (rilievo server)",
+        },
         "description": (
             "Outdoor basemap with the martin server-baked hillshade "
             "(lighter on the client, coarser source DEM)."
@@ -1278,7 +1408,12 @@ LAYERS: list[dict[str, Any]] = [
         "slug": "wd-outdoor-base-ofm-hill",
         "presence_layers": list(WODORE_PRESENCE_LAYERS),
         "role": MapLayer.Role.basemap,
-        "name": "Wodore Outdoor (OpenFreeMap, client relief)",
+        "name": "Wodore Outdoor (OpenFreeMap, Client-Relief)",
+        "i18n": {
+            "name_en": "Wodore Outdoor (OpenFreeMap, client relief)",
+            "name_fr": "Wodore Plein air (OpenFreeMap, relief client)",
+            "name_it": "Wodore Outdoor (OpenFreeMap, rilievo client)",
+        },
         "description": "OpenFreeMap fallback with the original client hillshade.",
         "spec": MapLayer.Spec.high,
         "order": 7,
@@ -1301,7 +1436,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "mtk-outdoor",
         "role": MapLayer.Role.basemap,
-        "name": "Maptoolkit Outdoor (upstream)",
+        "name": "Maptoolkit Outdoor (Original)",
+        "i18n": {
+            "name_en": "Maptoolkit Outdoor (upstream)",
+            "name_fr": "Maptoolkit Plein air (original)",
+            "name_it": "Maptoolkit Outdoor (originale)",
+        },
         "description": (
             "Original upstream Maptoolkit outdoor style with client-side "
             "relief (raster-dem + bathymetry + AO passes)."
@@ -1317,7 +1457,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "world-topo",
         "role": MapLayer.Role.basemap,
-        "name": "World Topo",
+        "name": "Welt Topo",
+        "i18n": {
+            "name_en": "World Topo",
+            "name_fr": "Topo monde",
+            "name_it": "Topo mondo",
+        },
         "description": "Worldwide topo raster (mapproxy world_topo facade, caps at z16).",
         "spec": MapLayer.Spec.high,
         "order": 1,
@@ -1332,7 +1477,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "world-satellite-hybrid",
         "role": MapLayer.Role.basemap,
-        "name": "Satellite (hybrid)",
+        "name": "Satellit (hybrid)",
+        "i18n": {
+            "name_en": "Satellite (hybrid)",
+            "name_fr": "Satellite (hybride)",
+            "name_it": "Satellite (ibrido)",
+        },
         "description": (
             "Aerial imagery with street/place overlay (mapproxy "
             "world_satellite + OpenFreeMap vector)."
@@ -1355,7 +1505,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch-swisstopo-light",
         "role": MapLayer.Role.basemap,
-        "name": "Swiss light basemap",
+        "name": "Schweiz Topo Light",
+        "i18n": {
+            "name_en": "Swiss light basemap",
+            "name_fr": "Suisse Topo Light",
+            "name_it": "Svizzera Topo Light",
+        },
         "description": "swisstopo vector light basemap.",
         "spec": MapLayer.Spec.high,
         "order": 9,
@@ -1392,7 +1547,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "ch-swisstopo-full",
         "role": MapLayer.Role.basemap,
-        "name": "Swiss raster map",
+        "name": "Schweiz Topo Raster",
+        "i18n": {
+            "name_en": "Swiss raster map",
+            "name_fr": "Suisse Topo Raster",
+            "name_it": "Svizzera Topo Raster",
+        },
         "description": "swisstopo pixelkarte (CH coverage).",
         "spec": MapLayer.Spec.medium,
         "order": 3,
@@ -1407,7 +1567,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "maptiler-hybrid",
         "role": MapLayer.Role.basemap,
-        "name": "Satellite hybrid",
+        "name": "Satellit hybrid",
+        "i18n": {
+            "name_en": "Satellite hybrid",
+            "name_fr": "Satellite hybride",
+            "name_it": "Satellite ibrido",
+        },
         "description": "MapTiler satellite hybrid.",
         "spec": MapLayer.Spec.high,
         "order": 4,
@@ -1433,7 +1598,13 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "openfreemap-liberty",
         "role": MapLayer.Role.basemap,
+        # a proper name — identical in every language
         "name": "OpenFreeMap liberty",
+        "i18n": {
+            "name_en": "OpenFreeMap liberty",
+            "name_fr": "OpenFreeMap liberty",
+            "name_it": "OpenFreeMap liberty",
+        },
         "description": "Keyless OpenFreeMap liberty style.",
         "spec": MapLayer.Spec.high,
         "order": 10,
@@ -1455,7 +1626,12 @@ LAYERS: list[dict[str, Any]] = [
     {
         "slug": "mapy-outdoor",
         "role": MapLayer.Role.basemap,
-        "name": "Mapy.com outdoor (reference)",
+        "name": "Mapy.com Outdoor (Referenz)",
+        "i18n": {
+            "name_en": "Mapy.com outdoor (reference)",
+            "name_fr": "Mapy.com Plein air (référence)",
+            "name_it": "Mapy.com Outdoor (riferimento)",
+        },
         "description": (
             "Seznam tourist map — keyless compare reference for the outdoor "
             "cartography; needs MAPY_COM_API_KEY (free tier: 250k tiles/month)."
@@ -1653,6 +1829,11 @@ def _same_as_stored(
     """
     if name in fingerprinted:
         return binding.normalized_json(stored) == binding.normalized_json(value)
+    if name == "i18n":
+        # NULL and the empty mapping are the same "no translations": the
+        # column stores NULL for ``{}`` on INSERT and ``{}`` from an
+        # UPDATE — either stored form is stable
+        return (stored or {}) == (value or {})
     return stored == value
 
 
@@ -1825,6 +2006,17 @@ def _write_row(existing: MapLayer | MapStyleTemplate, writes: dict[str, Any]) ->
             model.objects.filter(pk=existing.pk).update(**writes)
         return
     model.objects.filter(pk=existing.pk).update(**writes)
+
+
+def _layer_i18n(parent: dict[str, Any]) -> dict[str, str] | None:
+    """A layer entry's translations for the row's ``i18n`` column.
+
+    ``None`` — the column's own "no translations", what an INSERT stores
+    for an empty mapping — for an entry without any (the presence rows
+    and templates are admin-facing internals and stay untranslated).
+    """
+    translations = parent.get("i18n")
+    return dict(translations) if translations else None
 
 
 def _linked_parameter_slugs(existing: MapLayer | None) -> set[str]:
@@ -2664,6 +2856,10 @@ class Command(BaseCommand):
             "role": parent["role"],
             "name": parent["name"],
             "description": parent.get("description", ""),
+            # the ``name``'s translations (see ``AMENITY_NAMES``) — seed-
+            # owned as a whole: an entry without any owns an untranslated
+            # name (``None``: the column's own "no translations")
+            "i18n": _layer_i18n(parent),
             "icon_badge": variant.get("icon_badge", parent.get("icon_badge", "")),
             "slot": slots.get(parent["slot"]) if parent.get("slot") else None,
             "order": parent.get("order", 0),
