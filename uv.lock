@@ -1067,27 +1067,27 @@ wheels = [
 
 [[package]]
 name = "django-modern-rest"
-version = "0.17.0"
+version = "0.18.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "django" },
     { name = "typing-extensions" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/47/a1/18c45e845b3d8ecc8afeab87037498ec74c25eb34c4de8e389120ac2f550/django_modern_rest-0.17.0.tar.gz", hash = "sha256:82add0a166b0ece73eb564ab38ffb2169cccb5a83aefde55ccab96a39de8b207", size = 2951289, upload-time = "2026-11-01T14:14:05.497Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/6e/29985419388a08413891f90ac2ee2296715341d30b7b6dad83f823878105/django_modern_rest-0.18.1.tar.gz", hash = "sha256:18031eedae47bba5c47fe9c63c934cf31fac2a8be167c549d4cf83c57b5892c2", size = 3630308, upload-time = "2026-12-25T16:59:06.885Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/64/f3/6209bcb2445fa9e98154b5b7b1e03d090e9afcadb454e62c322651252cc9/django_modern_rest-0.17.0-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:c25288c914f6325328b510674bd1353d24503c7cf36b6cf4a7e4859b238b01da", size = 3218516, upload-time = "2026-11-01T14:18:42.104Z" },
-    { url = "https://files.pythonhosted.org/packages/dc/55/6dd16caa0be5f8e40e72b8311c2b67dd8b4eeb045e19e8a7cea818772723/django_modern_rest-0.17.0-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:fc2c92960be77be9b00daf41cbed3d56859abfea05d9a1dc09b10b85a3d95b63", size = 3233053, upload-time = "2026-11-01T14:18:43.927Z" },
-    { url = "https://files.pythonhosted.org/packages/1c/7c/71db2e5542bc2858cb2c91f6e778a834a2fd5b7fa218573859158f41697a/django_modern_rest-0.17.0-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:dcc7bd4cf81877a4e8e13f013848e0d31558a381c027f4cb8172e73b41eb6964", size = 3233858, upload-time = "2026-11-01T14:18:45.687Z" },
-    { url = "https://files.pythonhosted.org/packages/74/9e/c145407721f5f7fb64541d59dc3eb4b3cafd016a19ba1b18b26261c3b825/django_modern_rest-0.17.0-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:7b69829816c9cd54ca09c6dcfc4091fec15f3376a653996a689f53e31d64224a", size = 3235163, upload-time = "2026-11-01T14:18:47.42Z" },
-    { url = "https://files.pythonhosted.org/packages/57/7f/db4babfb91f7e8beeaa1a0574d3db08b77d3197675d29dd7790bd24eb9f1/django_modern_rest-0.17.0-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:991455701ace323642ad3d1672b5cc78e18afcdb6f3a9aa4316a8e56a8c16fa7", size = 3237491, upload-time = "2026-11-01T14:18:49.308Z" },
-    { url = "https://files.pythonhosted.org/packages/b4/6e/4f86f855f7d31be63dfa3154b92a26f9bf20f2850bd74b190cf9593801f8/django_modern_rest-0.17.0-cp313-cp313-win_amd64.whl", hash = "sha256:d14a3079ac555f4b28b65a9a738df5b36a36f380db0c1dfb1d567d79dbd78aa6", size = 3184451, upload-time = "2026-11-01T14:18:51.282Z" },
-    { url = "https://files.pythonhosted.org/packages/84/2c/54fe0488fbf289c9712171e9db11e7d7e85c3798b2dd815d5522eecb6ce6/django_modern_rest-0.17.0-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:d3bd5d84d7fe1060af314a0289d22ec98d80362f4067d00a210bd76a2124d1ea", size = 3218443, upload-time = "2026-11-01T14:18:53.272Z" },
-    { url = "https://files.pythonhosted.org/packages/8b/c3/868558217570099a0d2d540877e8258ab88c979c1e3a7b80f5269bda7c7b/django_modern_rest-0.17.0-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:8279887d5808d2e0442d93cf8d562d5cc1fd6f420503d97573d3def2a9ebf780", size = 3233186, upload-time = "2026-11-01T14:18:55.003Z" },
-    { url = "https://files.pythonhosted.org/packages/95/68/d2d7d249af3026bc05d6702494938866509f222e9de6959326ea1208ff69/django_modern_rest-0.17.0-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:6f8bcddbebfbf38f242a02712e2d8e781369516b14f77aaadc04f65473db75ed", size = 3233691, upload-time = "2026-11-01T14:18:57.124Z" },
-    { url = "https://files.pythonhosted.org/packages/c4/ed/3b32a1de86cbadd036b0c7f8af8253b5ca7b3cbf62e7452d5caefac309b2/django_modern_rest-0.17.0-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:3fd3707c7d3915883a23d88080f45bd6315e397b8b5bc26b156800014f24c108", size = 3235550, upload-time = "2026-11-01T14:18:58.944Z" },
-    { url = "https://files.pythonhosted.org/packages/13/c7/c17b80920e0473210c80bfcf1ed26efef10b6a6101452d6dd8a4358bed65/django_modern_rest-0.17.0-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:f738c054f1d2ac237c63fc385758c3c33c2b0a07d05f1a3aee342d97a91a57e0", size = 3237410, upload-time = "2026-11-01T14:19:00.804Z" },
-    { url = "https://files.pythonhosted.org/packages/e1/2b/462bc302bb35478874c250ad0ba4473b0e082c509e7544f19ad58c455774/django_modern_rest-0.17.0-cp314-cp314-win_amd64.whl", hash = "sha256:0e1ff242ab2035e6eb66dcae2622070d6feb41e36011162a31e3eef68edb7484", size = 3222498, upload-time = "2026-11-01T14:19:02.617Z" },
-    { url = "https://files.pythonhosted.org/packages/fe/62/c7d4e96cf8f92054b6ad326c0758cf34ebfedc5bc5177780a45ffcfd9073/django_modern_rest-0.17.0-py3-none-any.whl", hash = "sha256:d58b55749e2ffbd9724173093f61ea0d0e8c801d099a257ab6644ebee734ddbf", size = 3132808, upload-time = "2026-11-01T14:14:03.291Z" },
+    { url = "https://files.pythonhosted.org/packages/26/ac/46e7de05657b326c67cc09a5f35f208d8f729803dabc2582ff63e68b195e/django_modern_rest-0.18.1-cp313-cp313-macosx_11_0_arm64.whl", hash = "sha256:2c4a9aa58e507136ba3da740a1900c34a2f7832492adbc524ea5ff15c593ba41", size = 3913544, upload-time = "2026-12-25T16:59:31.716Z" },
+    { url = "https://files.pythonhosted.org/packages/0b/b1/7d0c2502671edc47de8b1cddd4db346c6193f58b9412bed93bf3f437dd9e/django_modern_rest-0.18.1-cp313-cp313-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:68f200396b4ac276768e42ede756d2bbb5088575979de418fd4bba004a5589e7", size = 3928098, upload-time = "2026-12-25T16:59:33.543Z" },
+    { url = "https://files.pythonhosted.org/packages/67/88/2b8b8b1cb8f39aba5a37f4e35171811fb73ed2e6b010f655a522dbd676df/django_modern_rest-0.18.1-cp313-cp313-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:98a42aa504e0a87ee1be1aa67d87ca41b741e5b4cf97eca7b7f96d27184f41ed", size = 3928842, upload-time = "2026-12-25T16:59:35.263Z" },
+    { url = "https://files.pythonhosted.org/packages/b0/4b/f4b839195e6f4b42dfb0a8becb293607b8d94e0ef908fa6749d3b9fa705e/django_modern_rest-0.18.1-cp313-cp313-musllinux_1_2_aarch64.whl", hash = "sha256:1906c7156715164e7b15c27e9f6ae2052710932df309265b2074abd5ff270745", size = 3930191, upload-time = "2026-12-25T16:59:36.85Z" },
+    { url = "https://files.pythonhosted.org/packages/e3/c9/39c352338799e90d27b25b46fd9f15351fd146e4137462f88f589e0da7af/django_modern_rest-0.18.1-cp313-cp313-musllinux_1_2_x86_64.whl", hash = "sha256:88d3a1f20cbcdaeddd610c90257aef640dd25c5c12c1b5f90bb849fbc791a8e9", size = 3932526, upload-time = "2026-12-25T16:59:38.304Z" },
+    { url = "https://files.pythonhosted.org/packages/15/7b/217094c346e15113ee407b147c9152331e0c78970803d9449252b250ec96/django_modern_rest-0.18.1-cp313-cp313-win_amd64.whl", hash = "sha256:56fca958b1530d500d5396b174e3400aa70ece1bc0daeab5794079814b9dd189", size = 3878800, upload-time = "2026-12-25T16:59:39.843Z" },
+    { url = "https://files.pythonhosted.org/packages/01/8e/61767ca77923a26b236a80a18cab809b8d2dd65f7464a01644faa89a3196/django_modern_rest-0.18.1-cp314-cp314-macosx_11_0_arm64.whl", hash = "sha256:67d3969e4d7ce67aa420767e04240c21507182e3db9027626a32e368742559e5", size = 3913467, upload-time = "2026-12-25T16:59:41.245Z" },
+    { url = "https://files.pythonhosted.org/packages/5a/6b/3e6b6152f12ea2587938c546829bb7db2d7dd90c8cf6d394b13003f5c738/django_modern_rest-0.18.1-cp314-cp314-manylinux2014_aarch64.manylinux_2_17_aarch64.manylinux_2_28_aarch64.whl", hash = "sha256:1055d78185d3325cf287cebec3ff4a8480f2626cd80f49582178f6cff6f8f073", size = 3928218, upload-time = "2026-12-25T16:59:43.029Z" },
+    { url = "https://files.pythonhosted.org/packages/98/e3/41bc33e152bc0fe168c527401b6d139b5b6e4b1a4f309d160fafbe63da10/django_modern_rest-0.18.1-cp314-cp314-manylinux2014_x86_64.manylinux_2_17_x86_64.manylinux_2_28_x86_64.whl", hash = "sha256:0b586e07b537d8896b61a151c1cbb4a18a9c37ab9ee9d7949bdceac791074495", size = 3928726, upload-time = "2026-12-25T16:59:44.675Z" },
+    { url = "https://files.pythonhosted.org/packages/a0/c9/c47d605c15db44ba9fd57de76be6f26524eb14908c62c7eb519eee9d76d3/django_modern_rest-0.18.1-cp314-cp314-musllinux_1_2_aarch64.whl", hash = "sha256:47a3a242d5d6eb6633673ca4de6bc78d0988bc4bbaa9de34c1e14f5bb194a285", size = 3930584, upload-time = "2026-12-25T16:59:46.41Z" },
+    { url = "https://files.pythonhosted.org/packages/da/df/1d9ae32628c48dc122e6521c765ab2d34fea3b4f9b8a0c69c73db36697e3/django_modern_rest-0.18.1-cp314-cp314-musllinux_1_2_x86_64.whl", hash = "sha256:fb5163f12582535d9760e5e95e61701aebdcc4bd586648e38c0c38fdfcb26215", size = 3932446, upload-time = "2026-12-25T16:59:47.815Z" },
+    { url = "https://files.pythonhosted.org/packages/4d/ce/903183c6f22d52349592042d11faa307053152a7034f55e7b884b7195d21/django_modern_rest-0.18.1-cp314-cp314-win_amd64.whl", hash = "sha256:18fdead860268d9c52a43c88309a6595ab3a63303fece246ec27de8be74b985c", size = 3928920, upload-time = "2026-12-25T16:59:49.476Z" },
+    { url = "https://files.pythonhosted.org/packages/63/d5/218887057d3f8c0ce7c16ad7b6437bba8ce90518e23b7d61f4cb09c4d5cc/django_modern_rest-0.18.1-py3-none-any.whl", hash = "sha256:ba26fa98fd8418948ac4d0873e55ec30fb795e21ff5c63d56f2af37c3d747653", size = 3827227, upload-time = "2026-12-25T16:59:05.342Z" },
 ]
 
 [package.optional-dependencies]
@@ -4366,7 +4366,7 @@ requires-dist = [
     { name = "django-jsonsuit", specifier = "==0.5.*" },
     { name = "django-model-utils", specifier = "==5.*" },
     { name = "django-modeltrans", specifier = "==0.10.*" },
-    { name = "django-modern-rest", extras = ["msgspec", "openapi", "pydantic"], specifier = ">=0.17,<0.18" },
+    { name = "django-modern-rest", extras = ["msgspec", "openapi", "pydantic"], specifier = ">=0.17,<0.19" },
     { name = "django-oauth-toolkit", specifier = ">=3.4.1" },
     { name = "django-permissions-policy", specifier = "==4.*" },
     { name = "django-pgtrigger", specifier = ">=4.17.0" },
