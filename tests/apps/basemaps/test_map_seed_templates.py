@@ -2084,7 +2084,13 @@ class TestOwnership:
         assert "#112233" in json.dumps(_served("restaurant"))  # the edit serves
         huts = _row("huts")
         assert huts.style == edited_huts
-        assert huts.name == "Huts"  # non-style fields stay seed-owned
+        # non-style fields stay seed-owned — the name and its translations
+        assert huts.name == "Hütten"
+        assert huts.i18n == {
+            "name_en": "Huts",
+            "name_fr": "Cabanes",
+            "name_it": "Rifugi",
+        }
         assert huts.seed_state() == "customized"
         assert "customized — left untouched: huts [medium/full]" in out
         assert "customized — left untouched: restaurant [medium/full]" in out
