@@ -1,13 +1,19 @@
 """Admin consumption of visit counters (spec: place-visit-counter).
 
 Covers: the window annotations behind the sortable visits columns
-(30-day and one-year windows, content-type isolation, zero fallback)
-and the Hut / GeoPlace changelists actually sorting by them.
+(30-day and one-year windows, content-type isolation at a shared pk,
+zero fallback) and the Hut / GeoPlace changelists actually sorting by them.
+
+The isolation tests force the pk collision that made this module flaky under
+pytest-randomly in CI (#632): the seed assigns pks from the sequences, so under
+some test orders the seeded ``.first()`` hut and place got the SAME pk.
 """
 
 from datetime import timedelta
 
 import pytest
+
+from tests.factories import GeoPlaceFactory, HutFactory
 
 from django.contrib.auth import get_user_model
 from django.contrib.contenttypes.models import ContentType
@@ -57,37 +63,74 @@ def place(seed_data: dict[str, int]):
     return GeoPlace.objects.filter(is_active=True, is_public=True).first()
 
 
-class TestWindowAnnotation:
-    def test_windows_and_content_type_isolation(self, hut: Hut, place: GeoPlace):
-        _count(hut, days_ago=0, n=10)  # in both windows
-        _count(hut, days_ago=100, n=40)  # only in the 365d window
-        _count(place, days_ago=0, n=7)  # other content type
+#: Explicit pk shared by one hut and one geoplace in ``colliding_pair`` — far
+#: outside anything a session seeds or allocates from the sequences.
+SHARED_PK = 90_001
 
-        from server.apps.geometries.models import GeoPlace
-        from server.apps.huts.models import Hut
+
+@pytest.fixture
+def colliding_pair(seed_data: dict[str, int]) -> tuple[Hut, GeoPlace]:
+    """A hut and a geoplace with the SAME pk, each with its own counters:
+    the hut 10 today and 40 a hundred days ago (only the 365d window), the
+    place 7 today. The case where a ``content_type`` leak would show."""
+    hut = HutFactory(pk=SHARED_PK)
+    place = GeoPlaceFactory(pk=SHARED_PK)
+    _count(hut, days_ago=0, n=10)  # in both windows
+    _count(hut, days_ago=100, n=40)  # only in the 365d window
+    _count(place, days_ago=0, n=7)  # other content type, same pk
+    return hut, place
+
+
+class TestWindowAnnotation:
+    def test_windows_and_content_type_isolation(
+        self, colliding_pair: tuple[Hut, GeoPlace]
+    ):
+        """Window sums, and content-type isolation where it bites: a hut and a
+        geoplace sharing one pk. Each model's own-typed annotation counts only
+        its own rows — the comments give what a dropped ``content_type``
+        filter would read (regression guard for #632)."""
+        hut, place = colliding_pair
+        assert hut.pk == place.pk == SHARED_PK
 
         annotated_hut = Hut.objects.annotate(
             v30=visit_window_annotation(Hut, days=30),
             v365=visit_window_annotation(Hut, days=365),
-        ).get(pk=hut.pk)
-        assert annotated_hut.v30 == 10
-        assert annotated_hut.v365 == 50  # 10 + 40
+        ).get(pk=SHARED_PK)
+        assert annotated_hut.v30 == 10  # 17 with the place's rows mixed in
+        assert annotated_hut.v365 == 50  # 10 + 40 — 57 mixed
 
-        # The place's own annotation counts only geoplace rows …
         place_v30 = (
             GeoPlace.objects.annotate(v30=visit_window_annotation(GeoPlace, days=30))
             .values_list("v30", flat=True)
-            .get(pk=place.pk)
+            .get(pk=SHARED_PK)
         )
-        assert place_v30 == 7
+        assert place_v30 == 7  # 57 with the hut's rows mixed in
 
-        # … and a hut-typed annotation on a geoplace never sees hut rows.
-        cross = (
+    def test_annotation_is_keyed_by_content_type_and_pk(
+        self, colliding_pair: tuple[Hut, GeoPlace]
+    ):
+        """The annotation is a function of ``(content_type, object_id)`` and
+        knows nothing about the model of the outer queryset — both ways round:
+        a HUT-typed annotation on the geoplace row at the shared pk is the
+        hut's count, a PLACE-typed one on the hut row the place's. The pre-#632
+        test asserted 0 for the first — true only while the seeded hut and
+        place had distinct pks, which is what made it flaky."""
+        hut, place = colliding_pair
+        assert hut.pk == place.pk == SHARED_PK
+
+        hut_visits_on_place_row = (
             GeoPlace.objects.annotate(v30=visit_window_annotation(Hut, days=30))
             .values_list("v30", flat=True)
             .get(pk=place.pk)
         )
-        assert cross == 0
+        assert hut_visits_on_place_row == 10
+
+        place_visits_on_hut_row = (
+            Hut.objects.annotate(v30=visit_window_annotation(GeoPlace, days=30))
+            .values_list("v30", flat=True)
+            .get(pk=hut.pk)
+        )
+        assert place_visits_on_hut_row == 7
 
     def test_no_counters_annotate_zero(self, hut: Hut):
         from server.apps.huts.models import Hut
