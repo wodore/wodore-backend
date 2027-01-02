@@ -412,6 +412,10 @@ class TestTemplateContracts:
                 # the gate was the raw filter's only zoom clause)
                 "raw_plate_filter": lib.ungated_filter(lib.poi_raw_filter(spec)),
                 "tile_extra_params": f"&importance_threshold={spec.graduation}",
+                # the density hooks ship DISABLED (openspec poi-density-rank):
+                # no extra tile field, today's sort key
+                "tile_extra_fields": "",
+                "sort_key": lib._poi_sort_key(),
             }
             assert values["raw_plate_filter"] == ["==", ["get", "count"], 1]
             # the subset twin binds the regular pack id and no raw filter,
@@ -1076,6 +1080,9 @@ class TestPresenceTemplate:
                 "cluster_max_zoom": lib.POI_BINDINGS[family]["cluster_max_zoom"],
                 "max_label_zoom": lib.POI_BINDINGS[family]["max_label_zoom"],
                 "tile_extra_params": lib.POI_BINDINGS[family]["tile_extra_params"],
+                # the density hooks ride the overlay's values (disabled)
+                "tile_extra_fields": "",
+                "sort_key": lib.POI_BINDINGS[family]["sort_key"],
                 "primary_filter": spec.primary.filter(),
                 "primary_plate_filter": spec.primary.plate_filter(),
                 "primary_placement": spec.primary.placement,

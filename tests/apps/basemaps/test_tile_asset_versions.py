@@ -31,7 +31,9 @@ from server.apps.basemaps.tile_assets import (
 from server.apps.huts.models.tiles_view import HutsForTilesView
 
 #: ``FROM``/``JOIN`` table references in authored SQL.
-_TABLE_REF = re.compile(r"(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*)")
+# ``FROM name(`` is a function call (the tile function reads the cluster
+# membership helper), not a table.
+_TABLE_REF = re.compile(r"(?:FROM|JOIN)\s+([a-z_][a-z0-9_]*+)(?!\s*\()")
 
 #: CTE bindings — ``<name> AS [MATERIALIZED] (`` — resolved in-query,
 #: never a physical table.
