@@ -593,3 +593,663 @@ class Test0078ReversePurges:
         # the trailing purge only has to run forwards
         assert operations[-1].sql == migration.CACHE_PURGE_SQL
         assert operations[-1].reverse_sql == migrations.RunSQL.noop
+
+
+# ── geometries.0079: the isolation stage (openspec poi-density-rank) ──
+#
+# ``isolation_m`` — the distance to the 20th nearest same-family drawable
+# place inside the 3 km cap — is opt-in (``fields`` names it AND an integer
+# ``isolation_floor`` rides the request), computed per tile build from the
+# tile's halo and never on cluster features. The scene below places places
+# at TRUE-METRE offsets through the inverse Web-Mercator projection, so the
+# SQL's planar metric (Mercator x cos(latitude of the feature)) and the
+# Python port (``geometries.config.density``) see the same metres.
+
+R_MERCATOR = 6378137.0
+
+
+def _tile_centre(zoom: int, x: int, y: int) -> tuple[float, float]:
+    """WGS84 centre of a slippy-map tile."""
+    n = 1 << zoom
+    lon = (x + 0.5) * 360 / n - 180
+    lat = math.degrees(
+        2 * math.atan(math.exp(math.pi * (1 - 2 * (y + 0.5) / n))) - math.pi / 2
+    )
+    return lon, lat
+
+
+# ~38 km east of the poi_tree places: no halo overlap; the CENTRE of its
+# z14 tile, so every place of the city ring stays inside that tile
+_SCENE_XY = _tile_xy(LON + 0.5, LAT, 14)
+SCENE_LON, SCENE_LAT = _tile_centre(14, *_SCENE_XY)
+
+
+def _offset(lon: float, lat: float, dx_m: float, dy_m: float) -> Point:
+    """A WGS84 point ``dx_m``/``dy_m`` TRUE metres east/north of
+    ``(lon, lat)`` (the inverse of the stage's planar metric)."""
+    coslat = math.cos(math.radians(lat))
+    x = R_MERCATOR * math.radians(lon) + dx_m / coslat
+    y = (
+        R_MERCATOR * math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
+        + dy_m / coslat
+    )
+    lon2 = math.degrees(x / R_MERCATOR)
+    lat2 = math.degrees(2 * math.atan(math.exp(y / R_MERCATOR)) - math.pi / 2)
+    return Point(lon2, lat2, srid=4326)
+
+
+def _tile_bytes(zoom: int, x: int, y: int, params: dict[str, Any]) -> bytes:
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT get_geoplaces_for_tiles(%s, %s, %s, %s::jsonb)",
+            [zoom, x, y, json.dumps(params)],
+        )
+        tile = cursor.fetchone()[0]
+    return bytes(tile) if tile else b""
+
+
+def _fetch_tile(
+    zoom: int, x: int, y: int, params: dict[str, Any]
+) -> list[dict[str, Any]]:
+    return decode_mvt(_tile_bytes(zoom, x, y, params))
+
+
+#: ``fields`` of every isolation request below (the elevation precedent).
+ISO_FIELDS = "color,importance,count,name,slug,elevation,isolation_m"
+
+
+@pytest.fixture
+def isolation_scene() -> dict[str, Any]:
+    """Two families and four scenes around ``SCENE_LON/LAT``:
+
+    * the CITY: ``City Restaurant`` at the centre with 25 restaurants at
+      48 … 240 m (golden-angle spread, distinct radii) and 3 low-importance
+      (48) restaurants — the transition zone graduates the 60s raw and
+      leaves the 48s clustered;
+    * the MULTI-FAMILY place 8 km east: restaurant AND museum, 20
+      restaurants at 100 m around it, 5 museums at 200 m;
+    * the MUSEUM 8 km north with 30 information boards (importance 20) at
+      150 m — below tourism's floor;
+    * the CORNER place exactly on a z14 tile corner with 19 colleagues
+      1 km inside the tile and one at 2,999 m beyond the corner.
+    """
+    amenity = Category.objects.filter(slug="amenity", parent__slug="map").first()
+    if amenity is None:
+        amenity = _category("amenity")
+    restaurant_group = _category("density_restaurant", parent=amenity, color="#B5533C")
+    restaurant_kind = _category("density_restaurant_kind", parent=restaurant_group)
+    tourism_group = _category("density_tourism", parent=amenity, color="#3C6CB5")
+    museum_kind = _category("density_museum", parent=tourism_group)
+    board_kind = _category("density_board", parent=tourism_group)
+
+    def place(
+        name: str,
+        at: Point,
+        categories: list[Category],
+        importance: int,
+    ) -> GeoPlace:
+        obj = GeoPlace.objects.create(
+            name=name,
+            location=at,
+            country_code="CH",
+            importance=importance,
+            is_active=True,
+            is_public=True,
+        )
+        for category in categories:
+            obj.categories.add(category)
+        return obj
+
+    centre = Point(SCENE_LON, SCENE_LAT, srid=4326)
+    city = place("City Restaurant", centre, [restaurant_kind], 60)
+    ring: list[GeoPlace] = []
+    for i in range(1, 26):
+        radius = 40 + 8 * i
+        angle = math.radians(i * 137.5)
+        ring.append(
+            place(
+                f"Ring {i:02d}",
+                _offset(
+                    SCENE_LON,
+                    SCENE_LAT,
+                    radius * math.cos(angle),
+                    radius * math.sin(angle),
+                ),
+                [restaurant_kind],
+                # distinct importances (>= 50: every ring place graduates
+                # raw in the transition zone) give the tile a deterministic
+                # feature order — 0078's ``ORDER BY importance DESC`` alone
+                # leaves ties to the plan
+                60 + i,
+            )
+        )
+    low = [
+        place(
+            f"Low {i}",
+            _offset(SCENE_LON, SCENE_LAT, 150 + 30 * i, 90),
+            [restaurant_kind],
+            48,
+        )
+        for i in range(3)
+    ]
+    multi_lon = SCENE_LON + 0.12
+    multi = place(
+        "Multi Place",
+        Point(multi_lon, SCENE_LAT, srid=4326),
+        [restaurant_kind, museum_kind],
+        60,
+    )
+    for i in range(20):
+        place(
+            f"Multi Restaurant {i:02d}",
+            _offset(multi_lon, SCENE_LAT, 100, 100 + 5 * i),
+            [restaurant_kind],
+            60,
+        )
+    for i in range(5):
+        place(
+            f"Multi Museum {i}",
+            _offset(multi_lon, SCENE_LAT, -200, 60 * i),
+            [museum_kind],
+            60,
+        )
+
+    museum_lat = SCENE_LAT + 0.12
+    museum = place(
+        "Lonely Museum", Point(SCENE_LON, museum_lat, srid=4326), [museum_kind], 80
+    )
+    for i in range(30):
+        place(
+            f"Board {i:02d}",
+            _offset(SCENE_LON, museum_lat, 150 * math.cos(i), 150 * math.sin(i)),
+            [board_kind],
+            20,
+        )
+
+    # the corner: the SE corner of the z14 tile three tiles east and south
+    # of the scene centre's (its own halo never reaches the city)
+    x, y = _SCENE_XY[0] + 3, _SCENE_XY[1] + 3
+    n = 1 << 14
+    corner_lon = (x + 1) * 360 / n - 180
+    corner_lat = math.degrees(
+        2 * math.atan(math.exp(math.pi * (1 - 2 * (y + 1) / n))) - math.pi / 2
+    )
+    corner = place(
+        "Corner Place", Point(corner_lon, corner_lat, srid=4326), [restaurant_kind], 60
+    )
+    for i in range(19):
+        place(
+            f"Inside {i:02d}",
+            _offset(corner_lon, corner_lat, -1000 + 20 * i, -1000 + 20 * i),
+            [restaurant_kind],
+            60,
+        )
+    place(
+        "Beyond The Corner",
+        _offset(corner_lon, corner_lat, 2999 / math.sqrt(2), 2999 / math.sqrt(2)),
+        [restaurant_kind],
+        60,
+    )
+    return {
+        "restaurant_group": restaurant_group,
+        "restaurant_kind": restaurant_kind,
+        "tourism_group": tourism_group,
+        "museum_kind": museum_kind,
+        "board_kind": board_kind,
+        "city": city,
+        "ring": ring,
+        "low": low,
+        "multi": multi,
+        "museum": museum,
+        "corner": corner,
+        "corner_xy": (x, y),
+    }
+
+
+def _iso_params(floor: int | str | None = 48, **extra: Any) -> dict[str, Any]:
+    params: dict[str, Any] = {
+        "lang": "de",
+        "fields": ISO_FIELDS,
+        "cache_ttl_days": 0,
+        **extra,
+    }
+    if floor is not None:
+        params["isolation_floor"] = floor
+    return params
+
+
+def _by_slug(features: list[dict[str, Any]]) -> dict[Any, dict[str, Any]]:
+    return {f.get("slug"): f for f in features}
+
+
+class TestIsolationStage:
+    """geometries.0079 — the opt-in ``isolation_m`` property."""
+
+    CITY = (SCENE_LON, SCENE_LAT)
+
+    def _city_tile(
+        self, floor: int | str | None = 48, **extra: Any
+    ) -> list[dict[str, Any]]:
+        x, y = _tile_xy(*self.CITY, 14)
+        return _fetch_tile(
+            14, x, y, _iso_params(floor, category_tree="density_restaurant", **extra)
+        )
+
+    def test_opt_in_on_the_raw_path(self, isolation_scene: dict[str, Any]) -> None:
+        features = self._city_tile()
+        by_slug = _by_slug(features)
+        expected_slugs = {
+            p.slug
+            for p in (
+                isolation_scene["city"],
+                *isolation_scene["ring"],
+                *isolation_scene["low"],
+            )
+        }
+        assert {f["slug"] for f in features} == expected_slugs, expected_slugs - {
+            f["slug"] for f in features
+        }
+        assert len(features) == 29
+        # the 20th nearest of the centre: ring i=1..16 (48 … 168 m), the first
+        # low place (175 m), ring i=17..19 (176, 184, 192 m) — the 20th is 192
+        assert by_slug[isolation_scene["city"].slug]["isolation_m"] == 192
+        # every raw feature carries the property (never NULL)
+        assert all("isolation_m" in f for f in features)
+        assert all(isinstance(f["isolation_m"], int) for f in features)
+        # the same tile without the field carries none
+        plain = _fetch_tile(
+            14,
+            *_tile_xy(*self.CITY, 14),
+            {"lang": "de", "cache_ttl_days": 0, "category_tree": "density_restaurant"},
+        )
+        assert len(plain) == len(features)
+        assert all("isolation_m" not in f for f in plain)
+
+    @pytest.mark.usefixtures("isolation_scene")
+    def test_absent_without_the_token_and_byte_identical(self) -> None:
+        """Without the field in ``fields``, or with a missing / invalid
+        floor, the stage does not run and the tile equals one whose
+        ``fields`` lists everything but ``isolation_m``."""
+        x, y = _tile_xy(*self.CITY, 14)
+        everything_else = "color,importance,count,name,slug,elevation"
+        reference = _tile_bytes(
+            14,
+            x,
+            y,
+            {
+                "lang": "de",
+                "fields": everything_else,
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+        )
+        assert b"isolation_m" not in reference
+        for params in (
+            # the field named, the floor missing …
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            # … or not an integer 0-100
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "isolation_floor": "abc",
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "isolation_floor": "101",
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "isolation_floor": "-1",
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "isolation_floor": "4.5",
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            {
+                "lang": "de",
+                "fields": ISO_FIELDS,
+                "isolation_floor": "",
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+            # the floor without the field
+            {
+                "lang": "de",
+                "fields": everything_else,
+                "isolation_floor": 48,
+                "cache_ttl_days": 0,
+                "category_tree": "density_restaurant",
+            },
+        ):
+            assert _tile_bytes(14, x, y, params) == reference, params
+
+    def test_the_floor_decides_who_counts(
+        self, isolation_scene: dict[str, Any]
+    ) -> None:
+        """Boards below tourism's floor do not crowd a museum; with a low
+        floor they do."""
+        x, y = _tile_xy(SCENE_LON, SCENE_LAT + 0.12, 14)
+        params = _iso_params(50, category_tree="density_tourism")
+        museum = _by_slug(_fetch_tile(14, x, y, params))[isolation_scene["museum"].slug]
+        assert museum["isolation_m"] == 3000  # the 30 boards are below 50: isolated
+        params = _iso_params(10, category_tree="density_tourism")
+        crowded = _by_slug(_fetch_tile(14, x, y, params))[
+            isolation_scene["museum"].slug
+        ]
+        assert crowded["isolation_m"] < 3000  # the boards count now
+        assert crowded["isolation_m"] == 150
+
+    def test_a_multi_family_place_is_measured_per_family(
+        self, isolation_scene: dict[str, Any]
+    ) -> None:
+        x, y = _tile_xy(SCENE_LON + 0.12, SCENE_LAT, 14)
+        restaurant = _by_slug(
+            _fetch_tile(14, x, y, _iso_params(48, category_tree="density_restaurant"))
+        )[isolation_scene["multi"].slug]
+        tourism = _by_slug(
+            _fetch_tile(14, x, y, _iso_params(50, category_tree="density_tourism"))
+        )[isolation_scene["multi"].slug]
+        # among its 20 restaurants (141 … 219 m): the 20th = the farthest
+        assert restaurant["isolation_m"] == round(math.sqrt(100**2 + 195**2))
+        assert tourism["isolation_m"] == 3000  # only 5 museums: fewer than twenty
+
+    def test_tile_invariance_at_a_tile_corner(
+        self, isolation_scene: dict[str, Any]
+    ) -> None:
+        """A place exactly on a z14 tile corner, its 20th colleague at
+        2,999 m BEYOND the corner: every tile that draws it finds that
+        colleague through the halo and reports the same value."""
+        scene = isolation_scene
+        x, y = scene["corner_xy"]
+        values: dict[tuple[int, int], Any] = {}
+        slug = scene["corner"].slug
+        for tx in range(x - 1, x + 2):
+            for ty in range(y - 1, y + 2):
+                features = _fetch_tile(
+                    14, tx, ty, _iso_params(48, category_tree="density_restaurant")
+                )
+                corner = _by_slug(features).get(slug)
+                if corner is not None:
+                    values[(tx, ty)] = corner["isolation_m"]
+        assert len(values) >= 2, values  # the corner place is on the boundary
+        assert set(values.values()) == {2999}, values
+
+    def test_the_transition_twin_carries_it_and_clusters_do_not(
+        self, isolation_scene: dict[str, Any]
+    ) -> None:
+        x, y = _tile_xy(*self.CITY, 14)
+        features = _fetch_tile(
+            14,
+            x,
+            y,
+            _iso_params(48, category_tree="density_restaurant", cluster_max_zoom=13),
+        )
+        twins = [f for f in features if f.get("slug")]
+        clusters = [f for f in features if not f.get("slug")]
+        # the 26 places of importance 60 graduate raw in the transition
+        # zone; the three of importance 48 stay clustered (singleton cells)
+        assert len(twins) == 26, [f.get("slug") for f in twins]
+        # the three of importance 48 stay clustered (cells of ~50-78 m may
+        # hold two of them)
+        assert clusters and sum(f["count"] for f in clusters) == 3
+        city = _by_slug(twins)[isolation_scene["city"].slug]
+        assert city["isolation_m"] == 192
+        assert all("isolation_m" in f for f in twins)
+        assert all("isolation_m" not in f for f in clusters)
+
+    @pytest.mark.usefixtures("isolation_scene")
+    def test_the_field_and_the_floor_are_cache_namespaces(self) -> None:
+        x, y = _tile_xy(*self.CITY, 14)
+        without = _fetch_tile(
+            14,
+            x,
+            y,
+            {"lang": "de", "category_tree": "density_restaurant", "cache_ttl_days": 1},
+        )
+        with_field = self._city_tile(48, cache_ttl_days=1)
+        other_floor = self._city_tile(50, cache_ttl_days=1)
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT count(*) FROM geometries_tile_cache")
+            assert cursor.fetchone()[0] == 3
+        assert all("isolation_m" not in f for f in without)
+        assert all("isolation_m" in f for f in with_field)
+        assert all("isolation_m" in f for f in other_floor)
+        # a cached tile is served as requested (no recomputation)
+        assert (
+            _fetch_tile(
+                14,
+                x,
+                y,
+                {
+                    "lang": "de",
+                    "category_tree": "density_restaurant",
+                    "cache_ttl_days": 1,
+                },
+            )
+            == without
+        )
+
+    def test_parity_with_the_python_port(self, isolation_scene: dict[str, Any]) -> None:
+        """The stage's integers equal ``geometries.config.density``'s port
+        (same k, cap, floor and metric) on the city tile."""
+        import numpy as np
+
+        from server.apps.geometries.config.density import isolation_values, web_mercator
+
+        features = self._city_tile()
+        by_slug = _by_slug(features)
+        places = [
+            isolation_scene["city"],
+            *isolation_scene["ring"],
+            *isolation_scene["low"],
+        ]
+        ids = np.array([p.id for p in places], dtype=np.int64)
+        coords = np.array([web_mercator(p.location.x, p.location.y) for p in places])
+        cos = np.array([math.cos(math.radians(p.location.y)) for p in places])
+        expected = isolation_values(
+            coords[:, 0], coords[:, 1], cos, coords[:, 0], coords[:, 1], ids, ids
+        )
+        slug_by_id = {p.slug: value for p, value in zip(places, expected, strict=True)}
+        for slug, value in slug_by_id.items():
+            assert by_slug[slug]["isolation_m"] == int(value), slug
+
+    @pytest.mark.usefixtures("isolation_scene")
+    def test_the_halo_scan_uses_the_location_index(self) -> None:
+        """The halo's bbox predicate is SARGABLE and served by the place
+        table's spatial index: the halo query of the migration (its text)
+        filters ``gp.location && halo_bbox`` — a bare geometry operator on
+        the indexed column, no function around it, no ``OR`` — before the
+        category filters, and the planner of a tiny test table (which
+        prefers the category index for everything) uses the GiST index on
+        ``location`` for that predicate as soon as sequence scans are off.
+        On real data the halo plan is a bitmap index scan on
+        ``geometries_geoplace_location_*`` (the benchmark's EXPLAIN pins
+        it there)."""
+        import importlib
+        import re
+
+        migration = importlib.import_module(
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
+        )
+        halos = re.findall(
+            r"halo AS MATERIALIZED \(\n(.*?)\n    \),\n\n    halo_pts",
+            migration.FUNCTION_SQL,
+            re.DOTALL,
+        )
+        assert len(halos) == 2  # the clustered and the raw isolation variant
+        for halo_select in halos:
+            where = halo_select[halo_select.index("WHERE") :]
+            assert "AND gp.location && halo_bbox\n" in where
+            assert where.index("gp.location && halo_bbox") < where.index(
+                "categories_array"
+            )
+            assert "OR gp.location" not in where  # never inside an OR
+        x, y = _tile_xy(*self.CITY, 14)
+        with connection.cursor() as cursor:
+            cursor.execute("SET LOCAL enable_seqscan = off")
+            # the operator alone: the GiST index on ``location`` is its only
+            # index-served plan (the visibility flags have their own partial
+            # indexes, which a five-row table prefers for everything)
+            cursor.execute(
+                "EXPLAIN (FORMAT JSON) SELECT gp.id FROM geometries_geoplace gp "
+                "WHERE gp.location && ST_Transform(ST_TileEnvelope(%s, %s, %s), 4326)",
+                [14, x, y],
+            )
+            plan = cursor.fetchone()[0][0]["Plan"]
+        nodes: list[dict[str, Any]] = []
+
+        def walk(node: dict[str, Any]) -> None:
+            nodes.append(node)
+            for child in node.get("Plans", []):
+                walk(child)
+
+        walk(plan)
+        index_nodes = [
+            n
+            for n in nodes
+            if n["Node Type"] in ("Index Scan", "Bitmap Index Scan", "Index Only Scan")
+        ]
+        assert index_nodes, plan
+        assert any("location" in str(n.get("Index Cond", "")) for n in index_nodes), [
+            n.get("Index Name") for n in index_nodes
+        ]
+
+    def test_the_pair_budget_guard_fails_open(
+        self, isolation_scene: dict[str, Any]
+    ) -> None:
+        """Over the budget the tile is built and cached WITHOUT the property
+        and a WARNING names the tile; under it the property is there. The
+        function is swapped for a copy with the budget at 100 pairs inside
+        a savepoint (the body's literal is 1,000,000 — a fixture past it
+        would need a million rows); the swap is rolled back with the test."""
+        import importlib
+
+        from django.db import transaction
+
+        migration = importlib.import_module(
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
+        )
+        from server.apps.geometries.config import density
+
+        body = migration.FUNCTION_SQL
+        budget = str(density.PAIR_BUDGET)
+        # fcells of BOTH paths (the only place the budget gates the stage:
+        # an empty fcells leaves the map empty), and the warning
+        assert body.count(f"<= {budget}") == 2 and body.count(f"> {budget}") == 1
+        small = body.replace(f"<= {budget}", "<= 100").replace(f"> {budget}", "> 100")
+        x, y = _tile_xy(*self.CITY, 14)
+        warnings_seen: list[str] = []
+
+        def _on_notice(diag: Any) -> None:
+            # psycopg 3 delivers server messages through notice handlers
+            if str(getattr(diag, "severity", "")).upper() == "WARNING":
+                warnings_seen.append(str(getattr(diag, "message_primary", diag)))
+
+        connection.connection.add_notice_handler(_on_notice)
+        savepoint = transaction.savepoint_create()
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute(small)
+            with connection.cursor() as cursor:
+                cursor.execute("TRUNCATE geometries_tile_cache")
+            # 29 features x 29 halo rows = 841 pairs > 100: skipped
+            over = _fetch_tile(
+                14,
+                x,
+                y,
+                _iso_params(48, category_tree="density_restaurant", cache_ttl_days=1),
+            )
+            assert len(over) == 29
+            assert all("isolation_m" not in f for f in over)
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT count(*) FROM geometries_tile_cache")
+                assert cursor.fetchone()[0] == 1  # cached as served
+            notices = [n for n in warnings_seen if "isolation stage skipped" in n]
+            assert notices, warnings_seen
+            assert (
+                f"tile 14/{x}/{y}: 29 features x 29 halo rows" in notices[0]
+                and "budget" in notices[0]
+            )
+            # 1 feature x 29 halo rows = 29 pairs <= 100: the stage runs
+            warnings_seen.clear()
+            under = _fetch_tile(
+                14,
+                x,
+                y,
+                _iso_params(
+                    48,
+                    category_tree="density_restaurant",
+                    cache_ttl_days=1,
+                    max_features=1,
+                ),
+            )
+            assert len(under) == 1
+            under_slug, under_value = under[0]["slug"], under[0]["isolation_m"]
+        finally:
+            transaction.savepoint_rollback(savepoint)
+            connection.connection.remove_notice_handler(_on_notice)
+        # the live body is back: the full tile carries the property, and the
+        # stage's value for the limited tile is the place's own
+        full = {f["slug"]: f["isolation_m"] for f in self._city_tile()}
+        assert len(full) == 29 and under_value != 3000
+        assert full[under_slug] == under_value
+
+    def test_the_migration_body_mirrors_the_config(self) -> None:
+        """The function body's constants are the ones the Python port, the
+        benchmarks and the tests read (``geometries.config.density``)."""
+        import importlib
+
+        from server.apps.geometries.config import density
+
+        migration = importlib.import_module(
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
+        )
+        body = migration.FUNCTION_SQL
+        assert f")[{density.K}]" in body  # the k-th nearest
+        assert "3000.0 / cos(" in body and f", {density.CAP_M})" in body
+        assert (
+            f"<= {density.PAIR_BUDGET}" in body and f"> {density.PAIR_BUDGET}" in body
+        )
+        assert f"iso_cell := {density.ISOLATION_CELL_M}.0 / cos(" in body
+        assert (
+            density.ISOLATION_FIELD == "isolation_m" and body.count("isolation_m") >= 7
+        )
+
+
+class Test0079ReversePurges:
+    def test_reverse_restores_0078_and_purges(self) -> None:
+        import importlib
+
+        from django.db import migrations
+
+        migration = importlib.import_module(
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
+        )
+        operations = migration.Migration.operations
+        assert operations[0].sql == migration.CACHE_PURGE_SQL
+        assert operations[0].reverse_sql == migration.CACHE_PURGE_SQL
+        assert operations[1].sql == migration.FUNCTION_SQL
+        assert "isolation_m" not in operations[1].reverse_sql
+        assert operations[-1].sql == migration.CACHE_PURGE_SQL
+        assert operations[-1].reverse_sql is migrations.RunSQL.noop
+        # the membership helper is not re-created
+        assert (
+            "CREATE OR REPLACE FUNCTION geoplaces_cluster_membership"
+            not in migration.FUNCTION_SQL
+        )

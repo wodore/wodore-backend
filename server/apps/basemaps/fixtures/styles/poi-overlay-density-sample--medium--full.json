@@ -1,0 +1,965 @@
+{
+  "glyphs": "{{env:MARTIN_TILE_URL}}/font/{fontstack}/{range}",
+  "layers": [
+    {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        [
+          "all",
+          [">=", ["zoom"], 12],
+          [
+            "all",
+            ["==", ["get", "count"], 1],
+            [">=", ["get", "importance"], 48],
+            [
+              ">=",
+              ["coalesce", ["get", "isolation_m"], 3000],
+              ["step", ["zoom"], 1600, 13, 1000, 14, 600, 15, 300, 16, 0]
+            ]
+          ]
+        ]
+      ],
+      "id": "wd-restaurant-hover",
+      "layout": {
+        "visibility": "visible"
+      },
+      "minzoom": 5,
+      "paint": {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            7.0,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          9,
+          [
+            "*",
+            8.5,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          11,
+          [
+            "*",
+            9.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          13,
+          [
+            "*",
+            11.51,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          14,
+          [
+            "*",
+            13.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          15,
+          [
+            "*",
+            15.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          17,
+          [
+            "*",
+            15.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          20,
+          [
+            "*",
+            17.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ]
+        ],
+        "circle-stroke-color": "#2d3748",
+        "circle-stroke-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          0,
+          ["boolean", ["feature-state", "hovered"], false],
+          1,
+          0
+        ],
+        "circle-stroke-width": 1.5
+      },
+      "source": "wd-restaurant",
+      "source-layer": "geoplaces",
+      "type": "circle"
+    },
+    {
+      "filter": [">", ["get", "count"], 1],
+      "id": "wd-restaurant-clusters",
+      "layout": {
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-restaurant:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-restaurant:mono/amenity.restaurant"]
+        ],
+        "icon-padding": 2,
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            0.174,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          9,
+          [
+            "*",
+            0.239,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          11,
+          [
+            "*",
+            0.304,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          13,
+          [
+            "*",
+            0.37,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          14,
+          [
+            "*",
+            0.435,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          15,
+          [
+            "*",
+            0.522,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          17,
+          [
+            "*",
+            0.565,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          20,
+          [
+            "*",
+            0.609,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ]
+        ],
+        "symbol-sort-key": [
+          "+",
+          ["*", 10, ["get", "importance"]],
+          [
+            "case",
+            [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+            5,
+            0
+          ]
+        ]
+      },
+      "minzoom": 5,
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-blur": 0,
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.3,
+          9,
+          0.4,
+          11,
+          0.5,
+          13,
+          0.7,
+          14,
+          0.8,
+          16,
+          1.0,
+          20,
+          1.2
+        ],
+        "icon-opacity": 0.85
+      },
+      "source": "wd-restaurant",
+      "source-layer": "geoplaces",
+      "type": "symbol"
+    },
+    {
+      "filter": [
+        "any",
+        [">", ["get", "count"], 1],
+        ["==", ["get", "count"], 1]
+      ],
+      "id": "wd-restaurant-selected",
+      "layout": {
+        "visibility": "visible"
+      },
+      "paint": {
+        "circle-blur": 0,
+        "circle-color": "#ffffff",
+        "circle-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          1,
+          0
+        ],
+        "circle-radius": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            7.0,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          9,
+          [
+            "*",
+            8.5,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          11,
+          [
+            "*",
+            9.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          13,
+          [
+            "*",
+            11.51,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          14,
+          [
+            "*",
+            13.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          15,
+          [
+            "*",
+            15.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          17,
+          [
+            "*",
+            15.99,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          20,
+          [
+            "*",
+            17.01,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ]
+        ],
+        "circle-stroke-color": [
+          "case",
+          ["to-boolean", ["feature-state", "color"]],
+          ["feature-state", "color"],
+          "#2673bf"
+        ],
+        "circle-stroke-opacity": [
+          "case",
+          ["boolean", ["feature-state", "selected"], false],
+          1,
+          0
+        ],
+        "circle-stroke-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          1.5,
+          16,
+          2.5
+        ]
+      },
+      "source": "wd-restaurant",
+      "source-layer": "geoplaces",
+      "type": "circle"
+    },
+    {
+      "filter": ["==", ["get", "slug"], ""],
+      "id": "wd-restaurant-selected-icon",
+      "layout": {
+        "icon-allow-overlap": true,
+        "icon-ignore-placement": true,
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-restaurant:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-restaurant:mono/amenity.restaurant"]
+        ],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          [
+            "*",
+            0.174,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          9,
+          [
+            "*",
+            0.239,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          11,
+          [
+            "*",
+            0.304,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          13,
+          [
+            "*",
+            0.37,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          14,
+          [
+            "*",
+            0.435,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          15,
+          [
+            "*",
+            0.522,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          17,
+          [
+            "*",
+            0.565,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ],
+          20,
+          [
+            "*",
+            0.609,
+            1,
+            [
+              "interpolate",
+              ["linear"],
+              ["get", "count"],
+              1,
+              1.0,
+              2,
+              1.1,
+              8,
+              1.4
+            ]
+          ]
+        ]
+      },
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-blur": 0,
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.3,
+          9,
+          0.4,
+          11,
+          0.5,
+          13,
+          0.7,
+          14,
+          0.8,
+          16,
+          1.0,
+          20,
+          1.2
+        ],
+        "icon-opacity": ["case", ["==", ["get", "slug"], ""], 0, 1]
+      },
+      "source": "wd-restaurant",
+      "source-layer": "geoplaces",
+      "type": "symbol"
+    },
+    {
+      "filter": [
+        "all",
+        ["==", ["get", "count"], 1],
+        [">=", ["get", "importance"], 48],
+        [
+          ">=",
+          ["coalesce", ["get", "isolation_m"], 3000],
+          ["step", ["zoom"], 1600, 13, 1000, 14, 600, 15, 300, 16, 0]
+        ]
+      ],
+      "id": "wd-restaurant",
+      "layout": {
+        "icon-image": [
+          "coalesce",
+          [
+            "image",
+            [
+              "concat",
+              "wd-sdf-restaurant:mono/amenity.",
+              ["get", "category_identifier"]
+            ]
+          ],
+          ["image", "wd-sdf-restaurant:mono/amenity.restaurant"]
+        ],
+        "icon-padding": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          3,
+          13,
+          3,
+          14,
+          3.2,
+          17,
+          2
+        ],
+        "icon-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          ["*", 0.174, 1],
+          9,
+          ["*", 0.239, 1],
+          11,
+          ["*", 0.304, 1],
+          13,
+          ["*", 0.37, 1],
+          14,
+          ["*", 0.435, 1],
+          15,
+          ["*", 0.522, 1],
+          17,
+          ["*", 0.565, 1],
+          20,
+          ["*", 0.609, 1]
+        ],
+        "symbol-sort-key": [
+          "-",
+          0,
+          [
+            "+",
+            ["*", 10, ["get", "importance"]],
+            [
+              "*",
+              2,
+              [
+                "-",
+                5,
+                [
+                  "case",
+                  [">=", ["coalesce", ["get", "isolation_m"], 3000], 2000],
+                  1,
+                  [">=", ["coalesce", ["get", "isolation_m"], 3000], 1000],
+                  2,
+                  [">=", ["coalesce", ["get", "isolation_m"], 3000], 500],
+                  3,
+                  [">=", ["coalesce", ["get", "isolation_m"], 3000], 250],
+                  4,
+                  5
+                ]
+              ]
+            ],
+            [
+              "case",
+              [">", ["length", ["coalesce", ["get", "name"], ""]], 0],
+              5,
+              0
+            ]
+          ]
+        ],
+        "text-field": ["step", ["zoom"], "", 14, ["get", "name"]],
+        "text-font": ["Barlow Semi Condensed SemiBold", "Noto Sans Bold"],
+        "text-justify": "auto",
+        "text-line-height": 1.1,
+        "text-max-width": 8,
+        "text-optional": true,
+        "text-padding": 2,
+        "text-radial-offset": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          12,
+          1.0,
+          14,
+          1.1,
+          15,
+          1.25
+        ],
+        "text-size": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          11,
+          10,
+          14,
+          11.5,
+          17,
+          13
+        ],
+        "text-variable-anchor": ["left", "right"],
+        "visibility": "visible"
+      },
+      "minzoom": 12,
+      "paint": {
+        "icon-color": ["coalesce", ["get", "color"], "#718096"],
+        "icon-halo-blur": 0,
+        "icon-halo-color": "#ffffff",
+        "icon-halo-width": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          7,
+          0.3,
+          9,
+          0.4,
+          11,
+          0.5,
+          13,
+          0.7,
+          14,
+          0.8,
+          16,
+          1.0,
+          20,
+          1.2
+        ],
+        "icon-opacity": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          5,
+          0.7,
+          10,
+          0.8,
+          13,
+          0.9,
+          16,
+          1
+        ],
+        "text-color": "#224E3B",
+        "text-halo-color": "rgba(242, 247, 244, 0.9)",
+        "text-halo-width": 1.2,
+        "text-opacity": ["step", ["zoom"], 0, 11, 1]
+      },
+      "source": "wd-restaurant",
+      "source-layer": "geoplaces",
+      "type": "symbol"
+    }
+  ],
+  "metadata": {
+    "wd:selected_twins": [
+      {
+        "filter": ["==", ["get", "count"], 1],
+        "icons": "wd-restaurant",
+        "id": "slug",
+        "plate": "wd-restaurant-selected",
+        "twin": "wd-restaurant-selected-icon"
+      }
+    ],
+    "wd:slot_layers": [
+      "wd-restaurant-hover",
+      "wd-restaurant-clusters",
+      "wd-restaurant-selected",
+      "wd-restaurant-selected-icon",
+      "wd-restaurant"
+    ]
+  },
+  "name": "restaurant",
+  "sources": {
+    "wd-restaurant": {
+      "encoding": "mlt",
+      "maxzoom": 14,
+      "minzoom": 5,
+      "promoteId": "slug",
+      "tiles": [
+        "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt?category_tree=restaurant&fields=color,parent_color,parent_slug,category_identifier,importance,count,name,slug,elevation,isolation_m&max_label_zoom=11&cluster_max_zoom=11&cache_ttl_days=1&importance_threshold=60&isolation_floor=48"
+      ],
+      "type": "vector"
+    }
+  },
+  "sprite": [
+    {
+      "id": "wd-sdf-restaurant",
+      "url": "{{env:MARTIN_TILE_URL}}/sdf_sprite/restaurant"
+    }
+  ],
+  "version": 8
+}

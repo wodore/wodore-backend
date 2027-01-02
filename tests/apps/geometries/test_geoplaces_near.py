@@ -30,6 +30,14 @@ pytestmark = pytest.mark.django_db
 
 NEAR_URL = "/v1/geoplaces/near"
 
+#: The isolation opt-in of geometries.0079 (openspec poi-density-rank):
+#: the same tiles with ``isolation_m`` requested must cluster exactly as
+#: before — the membership helper never reads the stage.
+ISOLATION_TILE_PARAMS: dict[str, Any] = {
+    "fields": "color,parent_color,parent_slug,importance,count,name,slug,isolation_m",
+    "isolation_floor": 50,
+}
+
 
 # ── tile helpers (geometry-aware) ────────────────────────────────────
 
@@ -229,7 +237,10 @@ class TestClusterCountSync:
 
     BANDS = ((7, (5, 6, 7, 8, 9)), (9, (9, 10, 11)), (11, (11, 12, 13)))
 
-    def test_cluster_counts_match_near_counts(self, client: Client) -> None:
+    @pytest.mark.parametrize("isolation", [None, ISOLATION_TILE_PARAMS])
+    def test_cluster_counts_match_near_counts(
+        self, client: Client, isolation: dict[str, Any] | None
+    ) -> None:
         checked = 0
         for cmz, zooms in self.BANDS:
             for z in zooms:
@@ -240,8 +251,22 @@ class TestClusterCountSync:
                         "category_tree": "amenity",
                         "cluster_max_zoom": cmz,
                         "cache_ttl_days": 0,
+                        **(isolation or {}),
                     },
                 )
+                if isolation:
+                    # cluster features never carry the opt-in property, the
+                    # graduated individuals always do (0079's elevation rule)
+                    assert all(
+                        "isolation_m" not in f["props"]
+                        for f in features
+                        if not f["props"].get("slug")
+                    )
+                    assert all(
+                        "isolation_m" in f["props"]
+                        for f in features
+                        if f["props"].get("slug")
+                    )
                 # cluster features carry no slug (twin individuals do);
                 # singleton cells (count == 1) count as clusters too
                 clusters = [f for f in features if not f["props"].get("slug")]
@@ -324,8 +349,9 @@ class TestClusterCountSync:
         assert checked >= 12
 
     @pytest.mark.parametrize("threshold", [60, 101])
+    @pytest.mark.parametrize("isolation", [None, ISOLATION_TILE_PARAMS])
     def test_counts_match_with_the_overlays_graduation_threshold(
-        self, client: Client, threshold: int
+        self, client: Client, threshold: int, isolation: dict[str, Any] | None
     ) -> None:
         """The POI overlays serve ``importance_threshold`` (the graduation
         line: places at or above it are raw features from the transition
@@ -342,6 +368,7 @@ class TestClusterCountSync:
                     "cluster_max_zoom": 11,
                     "importance_threshold": threshold,
                     "cache_ttl_days": 0,
+                    **(isolation or {}),
                 },
             )
             clusters = [f for f in features if not f["props"].get("slug")]

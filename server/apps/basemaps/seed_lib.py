@@ -14,10 +14,23 @@ import re
 from collections.abc import Iterable, Mapping
 from copy import deepcopy
 from dataclasses import dataclass, replace
+from itertools import pairwise
 from typing import Any
 from urllib.parse import parse_qsl
 
 from server.apps.envvars.registry import resolve_setting
+from server.apps.geometries.config.density import CAP_M as ISOLATION_CAP_M
+from server.apps.geometries.config.density import FAMILY_FLOORS as POI_KIND_FLOORS
+from server.apps.geometries.config.density import ISOLATION_FIELD as POI_ISOLATION_FIELD
+from server.apps.geometries.config.density import (
+    ISOLATION_FLOOR_MAX as POI_ISOLATION_FLOOR_MAX,
+)
+from server.apps.geometries.config.density import (
+    ISOLATION_FLOOR_MIN as POI_ISOLATION_FLOOR_MIN,
+)
+from server.apps.geometries.config.density import (
+    ISOLATION_FLOOR_PARAM as POI_ISOLATION_FLOOR_PARAM,
+)
 
 # Canonical Martin glyph route, extension-less ON PURPOSE: Martin 301s
 # `/font/{stack}/{range}.pbf` to this route while DROPPING the query
@@ -2347,13 +2360,16 @@ POI_ICON_SCALE_TOKEN = "{{poi.icon_scale}}"
 #: for both, so toggling an overlay reuses the tiles the presence already
 #: fetched (same URL = same cache entry). The tile URL carries the group
 #: and its band; ``tile_extra_params`` (default empty) appends the
-#: importance gate's tile-parameter hook (design D6 A′).
+#: importance gate's tile-parameter hook (design D6 A′), and
+#: ``tile_extra_fields`` (default empty) appends opt-in tile properties to
+#: the ``fields`` list — today the isolation of openspec
+#: ``poi-density-rank`` (``tile_extra_fields_problem`` validates it).
 POI_TILE_URL_TEMPLATE: str = (
     "{{env:MARTIN_TILE_URL}}/geoplaces/{z}/{x}/{y}.mlt"
     "?category_tree={{layer.category_tree}}"
     "&fields=color,parent_color,parent_slug,"
     "category_identifier,importance,count,name,slug,"
-    "elevation"
+    "elevation{{layer.tile_extra_fields}}"
     "&max_label_zoom={{layer.max_label_zoom}}"
     "&cluster_max_zoom={{layer.cluster_max_zoom}}"
     "&cache_ttl_days=1"
@@ -2496,7 +2512,12 @@ def tile_extra_params_problem(value: object) -> str | None:
     suffix (``&importance_threshold=65``) whose every parameter
 
     * is one the frontend forwards on cluster clicks
-      (:data:`FORWARDABLE_CLUSTER_PARAMS`),
+      (:data:`FORWARDABLE_CLUSTER_PARAMS`) — or the ONE non-cluster
+      parameter, ``isolation_floor`` (:data:`POI_ISOLATION_FLOOR_PARAM`,
+      openspec ``poi-density-rank``: the family's kind floor for the tile
+      function's isolation stage, an integer 0–100; it shapes no cluster —
+      the membership helper never reads it, the frontend fetches tile URLs
+      as they are served and the near endpoint needs none of it),
     * is not one the tile URL template already carries
       (:data:`POI_TILE_URL_TEMPLATE_PARAMS`, parsed — ``cluster_max_zoom``
       has its own binding; a second occurrence would be ambiguous),
@@ -2510,7 +2531,11 @@ def tile_extra_params_problem(value: object) -> str | None:
       either fails every tile of the overlay (review round 3, S5; the
       binding type ``integer`` guards the bindings themselves, this
       guards the URL suffix — the zooms additionally inside
-      :data:`ZOOM_CLUSTER_PARAMS`).
+      :data:`ZOOM_CLUSTER_PARAMS`). ``isolation_floor`` takes an integer
+      inside :data:`POI_ISOLATION_FLOOR_MIN`–:data:`POI_ISOLATION_FLOOR_MAX`:
+      the tile function runs the stage for such a value only, anything
+      else would leave a density-gated style reading a property the tiles
+      never carry.
 
     The returned message names the offending parameter; ``MapLayer.clean()``,
     ``MapStyleTemplate.clean()`` (the schema default) and the seed gate
@@ -2527,12 +2552,17 @@ def tile_extra_params_problem(value: object) -> str | None:
         name, sep, raw = part.partition("=")
         if not sep or not name or not raw:
             return f"{part!r} is not a &name=value parameter"
-        if name not in FORWARDABLE_CLUSTER_PARAMS:
+        if name == POI_ISOLATION_FLOOR_PARAM:
+            problem: str | None = _isolation_floor_value_problem(raw)
+        elif name not in FORWARDABLE_CLUSTER_PARAMS:
             return (
                 f"{name!r} is not a cluster parameter the frontend forwards "
                 "on cluster clicks (allowed: "
-                f"{', '.join(sorted(FORWARDABLE_CLUSTER_PARAMS))})"
+                f"{', '.join(sorted(FORWARDABLE_CLUSTER_PARAMS))}, plus the "
+                f"non-cluster {POI_ISOLATION_FLOOR_PARAM})"
             )
+        else:
+            problem = None
         if name in POI_TILE_URL_TEMPLATE_PARAMS:
             return (
                 f"{name!r} is already carried by the tile URL template — set it "
@@ -2544,10 +2574,96 @@ def tile_extra_params_problem(value: object) -> str | None:
                 "ambiguous in the URL"
             )
         seen.add(name)
-        problem = _cluster_param_value_problem(name, raw)
         if problem is not None:
             return problem
+        if name != POI_ISOLATION_FLOOR_PARAM:
+            problem = _cluster_param_value_problem(name, raw)
+            if problem is not None:
+                return problem
     return None
+
+
+def _isolation_floor_value_problem(raw: str) -> str | None:
+    """Why ``isolation_floor=raw`` cannot reach the isolation stage
+    (``None`` = it can): the tile function runs the stage for an integer
+    0–100 only (``geometries.0079``) and silently ignores any other value
+    — a density-gated style would then read a property the tiles never
+    carry."""
+    if _INTEGER_PARAM_RE.fullmatch(raw) is None:
+        return (
+            f"{POI_ISOLATION_FLOOR_PARAM}={raw!r} is not an integer — the tile "
+            "function's isolation stage takes a whole-number importance floor"
+        )
+    value = int(raw)
+    if not POI_ISOLATION_FLOOR_MIN <= value <= POI_ISOLATION_FLOOR_MAX:
+        return (
+            f"{POI_ISOLATION_FLOOR_PARAM}={raw!r} is outside "
+            f"{POI_ISOLATION_FLOOR_MIN}–{POI_ISOLATION_FLOOR_MAX} — it is an "
+            "importance floor; the tile function's isolation stage does not run "
+            "on any other value"
+        )
+    return None
+
+
+#: A ``{{…}}`` binding token of a template value.
+_BINDING_TOKEN_RE: re.Pattern[str] = re.compile(r"\{\{[^}]*\}\}")
+
+#: Opt-in tile properties a ``tile_extra_fields`` binding may append to the
+#: ``fields`` list — today the isolation of openspec ``poi-density-rank``.
+TILE_EXTRA_FIELDS_ALLOWLIST: frozenset[str] = frozenset({POI_ISOLATION_FIELD})
+
+
+def tile_extra_fields_problem(value: object, template_fields: str) -> str | None:
+    """Why a ``tile_extra_fields`` binding cannot be used (``None`` = it can).
+
+    The value is appended verbatim to the tile URL's ``fields`` list (after
+    the template's own list, ``template_fields``): it must be empty or a
+    comma-prefixed list (``,isolation_m``) whose every token
+
+    * is an opt-in property the tile function knows
+      (:data:`TILE_EXTRA_FIELDS_ALLOWLIST`),
+    * is set at most once, and
+    * is not one the template's list already carries (``template_fields``
+      is PARSED, never matched as a substring: a token that is part of
+      another would slip through).
+
+    The field without a reader is accepted (harmless); a reader without
+    the field is :func:`density_problems`' rejection.
+    """
+    if not isinstance(value, str):
+        return f"must be a string, got {type(value).__name__}"
+    if not value:
+        return None
+    if not value.startswith(","):
+        return (
+            f"{value!r} must start with ',' (it is appended to the tile URL's "
+            "fields list)"
+        )
+    carried = {token.strip() for token in template_fields.split(",") if token.strip()}
+    seen: set[str] = set()
+    for token in value[1:].split(","):
+        if not token or token != token.strip():
+            return f"{token!r} is not a bare field name (no whitespace, no empty token)"
+        if token in carried:
+            return f"{token!r} is already carried by the template's fields list"
+        if token not in TILE_EXTRA_FIELDS_ALLOWLIST:
+            return (
+                f"{token!r} is not an opt-in tile property (allowed: "
+                f"{', '.join(sorted(TILE_EXTRA_FIELDS_ALLOWLIST))})"
+            )
+        if token in seen:
+            return f"{token!r} is set more than once — a repeated field is ambiguous"
+        seen.add(token)
+    return None
+
+
+def template_fields(url_template: str) -> str:
+    """The ``fields`` value of a tile URL template (``''`` when absent),
+    its binding tokens (``{{layer.tile_extra_fields}}``) removed."""
+    for name, raw in parse_qsl(url_template.partition("?")[2]):
+        if name == "fields":
+            return _BINDING_TOKEN_RE.sub("", raw)
+    return ""
 
 
 def _poi_ladder(stops: list[tuple[int, float]], scaled: bool = False) -> list[Any]:
@@ -2680,7 +2796,7 @@ def poi_overlay_template() -> dict[str, Any]:
             "text-field": _OVERLAY_NAME_FIELD,
             # NO allow-overlap: collision-aware decluttering; sort-key
             # ASCENDING → the most important (named) places win
-            "symbol-sort-key": _poi_sort_key(),
+            "symbol-sort-key": "{{layer.sort_key}}",
             "icon-padding": _OVERLAY_ICON_PADDING,
             "icon-image": _poi_icon_ladder(),
             "icon-size": _poi_ladder(_AMENITY_ICON_SIZE_STOPS, scaled=True),
@@ -2990,6 +3106,272 @@ def poi_raw_filter(spec: AmenityOverlaySpec) -> list[Any]:
     return gated_filter(spec.gate)
 
 
+def density_gate(stops: tuple[tuple[int, int], ...]) -> list[Any]:
+    """``coalesce(isolation_m, 3000) >= step(zoom, z0 t0, z1 t1, …, zN 0)`` —
+    the DENSITY gate of openspec ``poi-density-rank`` (design D6): a place
+    draws from the first zoom at or above the layer's floor at which its
+    isolation is at least the zoom's threshold. ``stops`` are
+    ``(first zoom, threshold)`` pairs in metres, the first one the output
+    BELOW the layer (its own floor keeps nothing out earlier) —
+    ``((12, 2000), (13, 1000), (14, 600), (15, 300), (16, 0))`` reads
+    "≥ 2,000 m until z13, ≥ 1,000 m until z14, ≥ 600 m until z15,
+    ≥ 300 m until z16, everything from z16".
+
+    The ONE clause a density-gated filter adds beside its importance
+    condition — a top-level child of the filter's ``all``:
+
+    * every read of the property COALESCES to the cap (a tile that lost
+      the stage to the budget, or a cluster feature, carries none — both
+      read as isolated: the gate fails OPEN, nothing is hidden; MapLibre
+      logs a bare ``get`` of a missing property as an error and falls
+      back to ``false``);
+    * ``zoom`` is read ONLY inside the ``step``: the clause is
+      zoom-dependent as a whole, so :func:`ungated_filter` (plates,
+      twins, the published manifest filter) and the frontend's
+      ``twinMirrorFilter`` drop it whole — a selected place rings and
+      keeps its icon at any zoom;
+    * the thresholds are NON-INCREASING and the last output is 0 (the
+      count of admitted places never drops when zooming in);
+    * the last stop equals the family's all-raw zoom — the last stop of
+      the importance ladder when the filter has one — so the frontend's
+      ``importanceGateAllRawZoom`` (the MAXIMUM last-stop zoom of every
+      ``step`` on ``zoom`` in the raw filter) still returns the
+      importance ladder's: a picked cluster member reveals where it
+      always did (:func:`density_gate_problems` checks both).
+    """
+    if len(stops) < 2:
+        msg = "a density ladder needs a first zoom and its all-raw stop"
+        raise ValueError(msg)
+    flat: list[Any] = [["zoom"], stops[0][1]]
+    for zoom, threshold in stops[1:]:
+        flat.extend((zoom, threshold))
+    return [
+        ">=",
+        ["coalesce", ["get", POI_ISOLATION_FIELD], ISOLATION_CAP_M],
+        ["step", *flat],
+    ]
+
+
+def density_gate_problems(clause: Any, all_raw_zoom: int | None = None) -> list[str]:
+    """Why ``clause`` is not a valid density gate built by
+    :func:`density_gate` (``[]`` = it is): a coalesced read, thresholds in
+    metres non-increasing with 0 last, and — with ``all_raw_zoom`` — the
+    last stop equal to it."""
+    problems: list[str] = []
+    if (
+        not isinstance(clause, list)
+        or len(clause) != 3
+        or clause[0] != ">="
+        or clause[1] != ["coalesce", ["get", POI_ISOLATION_FIELD], ISOLATION_CAP_M]
+        or not isinstance(clause[2], list)
+        or clause[2][:2] != ["step", ["zoom"]]
+    ):
+        return [
+            f"{clause!r} is not a density gate (coalesce(isolation_m, 3000) >= step(zoom, …))"
+        ]
+    step = clause[2]
+    outputs = [step[2], *step[4::2]]
+    stops = step[3::2]
+    if any(not isinstance(value, (int, float)) for value in outputs):
+        problems.append("the density thresholds must be numbers (metres)")
+    elif any(later > earlier for earlier, later in pairwise(outputs)):
+        problems.append(f"the density thresholds must be non-increasing, got {outputs}")
+    elif outputs[-1] != 0:
+        problems.append(
+            "the last density threshold must be 0 (everything draws once all raw)"
+        )
+    if all_raw_zoom is not None and stops and stops[-1] != all_raw_zoom:
+        problems.append(
+            f"the density ladder's last stop is z{stops[-1]} but the family's all-raw "
+            f"zoom is z{all_raw_zoom} (the importance ladder's last stop)"
+        )
+    return problems
+
+
+def _isolated_first_key() -> list[Any]:
+    """The DENSITY variant of the raw icons' sort key (spec "Sort key ranks
+    isolated places first"): ``-(importance × 10 + 2 × (5 − rank) + 5 when
+    named)`` with ``rank`` 1–5 from the coalesced isolation (1 at ≥ 2,000 m,
+    2 at ≥ 1,000 m, 3 at ≥ 500 m, 4 at ≥ 250 m, 5 below) — MapLibre places
+    the lowest key first and the first-placed symbol wins a collision, so
+    inside one kind (importance is quantized per kind) the more ISOLATED
+    place wins, then the named one; across kinds importance still wins
+    (its steps are ≥ 1 point = 10, the rank term spans 0–8, the named term
+    5). The absolute stops — not zoom-scaled ones — keep the expression
+    free of ``zoom`` (a zoom-dependent weight would have to be a top-level
+    ``step``) and still order what a frame holds at a zoom."""
+    iso = ["coalesce", ["get", POI_ISOLATION_FIELD], ISOLATION_CAP_M]
+    rank: list[Any] = [
+        "case",
+        [">=", iso, 2000],
+        1,
+        [">=", iso, 1000],
+        2,
+        [">=", iso, 500],
+        3,
+        [">=", iso, 250],
+        4,
+        5,
+    ]
+    return [
+        "-",
+        0,
+        [
+            "+",
+            ["*", 10, ["get", "importance"]],
+            ["*", 2, ["-", 5, rank]],
+            ["case", [">", ["length", ["coalesce", ["get", "name"], ""]], 0], 5, 0],
+        ],
+    ]
+
+
+#: The density variant of :func:`_poi_sort_key` — the ``sort_key`` binding's
+#: value once a family is density-gated (PR B of openspec
+#: ``poi-density-rank``); the schema default stays today's key.
+POI_RANK_SORT_KEY: list[Any] = _isolated_first_key()
+
+#: The documented density-gated sample (``fixtures/styles/
+#: poi-overlay-density-sample--medium--full.json``): the restaurant overlay
+#: with ladder A of design D3 — 1,600 m until z13, 1,000 m until z14,
+#: 600 m until z15, 300 m until z16, everything from z16 — beside the kind
+#: floor 48, with ``isolation_m`` requested and ``isolation_floor=48``.
+POI_DENSITY_SAMPLE_LADDER: tuple[tuple[int, int], ...] = (
+    (12, 1600),
+    (13, 1000),
+    (14, 600),
+    (15, 300),
+    (16, 0),
+)
+POI_DENSITY_SAMPLE_FILTER: list[Any] = [
+    "all",
+    ["==", ["get", "count"], 1],
+    [">=", ["get", "importance"], POI_KIND_FLOORS["restaurant"]],
+    density_gate(POI_DENSITY_SAMPLE_LADDER),
+]
+
+
+def template_tile_fields(document: Mapping[str, Any]) -> str:
+    """The ``fields`` value of a template document's first tile URL that
+    carries one (binding tokens removed) — what a ``tile_extra_fields``
+    binding of a row bound to this template appends to."""
+    sources = document.get("sources") if isinstance(document, Mapping) else None
+    if isinstance(sources, Mapping):
+        for source in sources.values():
+            if not isinstance(source, Mapping):
+                continue
+            for url in (
+                source.get("tiles", []) if isinstance(source.get("tiles"), list) else []
+            ):
+                if isinstance(url, str) and "fields=" in url:
+                    return template_fields(url)
+    return ""
+
+
+def tile_extra_fields_binding_problems(
+    document: Mapping[str, Any], values: Mapping[str, Any]
+) -> list[str]:
+    """The ``tile_extra_fields`` binding of a row bound to ``document``
+    (openspec ``poi-density-rank``): the value against the allowlist and
+    the template's own ``fields`` list (:func:`tile_extra_fields_problem`),
+    then the density rule tying every reader of ``isolation_m`` to the
+    field and the floor (:func:`density_problems`). ``[]`` = nothing to
+    reject. Shared by ``MapLayer.clean()``, ``MapStyleTemplate.clean()``
+    and the seed gate."""
+    problems: list[str] = []
+    value = values.get("tile_extra_fields")
+    if value is not None:
+        problem = tile_extra_fields_problem(value, template_tile_fields(document))
+        if problem is not None:
+            problems.append(f"tile_extra_fields: {problem}")
+    problems.extend(density_problems(values))
+    return problems
+
+
+def density_ladder(all_raw_zoom: int) -> tuple[tuple[int, int], ...]:
+    """The proposal's STARTING ladder for a band that is all raw at
+    ``all_raw_zoom`` (design D3, ladder B): 2,000 / 1,000 / 600 / 300 /
+    0 from four zooms before the all-raw zoom. Data for the flip (PR B) —
+    tuned per family on staging; the mechanism does not read it."""
+    thresholds = (2000, 1000, 600, 300, 0)
+    first = all_raw_zoom - (len(thresholds) - 1)
+    return tuple((first + i, t) for i, t in enumerate(thresholds))
+
+
+#: The per-family seed data of the flip (openspec ``poi-density-rank`` PR B,
+#: NOT bound in PR A): the ``isolation_floor`` each family's tile URL
+#: carries (its kind floor) and the starting ladders of its overlay
+#: (ending at the overlay's all-raw zoom) and of its presence (ending at
+#: the presence's).
+POI_ISOLATION_FLOORS: dict[str, int] = dict(POI_KIND_FLOORS)
+
+
+def reads_isolation(node: Any) -> bool:
+    """Whether a filter or sort-key expression READS ``isolation_m``
+    (the property name appears anywhere in it — as a ``get``, in a
+    ``has``, a ``coalesce``)."""
+    if isinstance(node, list):
+        return any(reads_isolation(child) for child in node)
+    return isinstance(node, str) and node == POI_ISOLATION_FIELD
+
+
+def _extra_fields_tokens(value: object) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return []
+    return [token for token in value[1:].split(",") if token]
+
+
+def _tile_params_names(value: object) -> list[str]:
+    if not isinstance(value, str) or not value:
+        return []
+    return [part.partition("=")[0] for part in value[1:].split("&")]
+
+
+def density_problems(values: Mapping[str, Any]) -> list[str]:
+    """The seed gate's density rule (spec "Seed gate ties filter, sort key,
+    tile field and floor together"): every bound filter (``*_filter``,
+    the icon layers') or ``sort_key`` that READS ``isolation_m`` needs the
+    row's tile URL to BOTH request the field through ``tile_extra_fields``
+    AND set ``isolation_floor`` through ``tile_extra_params`` — otherwise
+    the tile carries no property, the gate passes everything and the key
+    is inert, silently. ``raw_plate_filter`` / ``*_plate_filter`` (what
+    the selection plate and the icon twin admit) must NOT read it at all:
+    they are the ungated forms (the density clause is zoom-dependent as a
+    whole). The field without a reader and the floor without the field
+    are accepted (harmless). Each message names the binding and the
+    missing piece."""
+    field_requested = POI_ISOLATION_FIELD in _extra_fields_tokens(
+        values.get("tile_extra_fields")
+    )
+    floor_set = POI_ISOLATION_FLOOR_PARAM in _tile_params_names(
+        values.get("tile_extra_params")
+    )
+    problems: list[str] = []
+    for key, value in values.items():
+        if not isinstance(key, str) or not reads_isolation(value):
+            continue
+        if key.endswith("_plate_filter"):
+            problems.append(
+                f"{key} reads {POI_ISOLATION_FIELD}: selection plates and icon twins "
+                "are the UNGATED form of their icon filter — the density clause is "
+                "zoom-dependent as a whole and must not be in it"
+            )
+            continue
+        if key == "sort_key" or key.endswith("_filter"):
+            if not field_requested:
+                problems.append(
+                    f"{key} reads {POI_ISOLATION_FIELD} but tile_extra_fields does not "
+                    f"request it (',{POI_ISOLATION_FIELD}') — the tiles would carry no "
+                    "property and the gate would pass everything, silently"
+                )
+            if not floor_set:
+                problems.append(
+                    f"{key} reads {POI_ISOLATION_FIELD} but tile_extra_params sets no "
+                    f"{POI_ISOLATION_FLOOR_PARAM} — the tile function's isolation stage "
+                    "does not run without the family's floor"
+                )
+    return problems
+
+
 #: Per-group binding values of the ten POI overlays — the former
 #: ``AmenityOverlaySpec`` band fields as DATA (design D10): the group is
 #: the category tree and its sprite collection, the icon names start with
@@ -3011,6 +3393,13 @@ POI_BINDINGS: dict[str, dict[str, Any]] = {
         # branch and the icon twin admit it
         "raw_plate_filter": ungated_filter(poi_raw_filter(spec)),
         "tile_extra_params": f"&importance_threshold={spec.graduation}",
+        # the density hooks (openspec poi-density-rank) ship DISABLED: no
+        # extra tile field, today's sort key. The flip (PR B) binds
+        # ``,isolation_m``, ``&isolation_floor=<POI_ISOLATION_FLOORS[group]>``
+        # (after the graduation threshold), the density clause inside
+        # ``raw_filter`` and ``POI_RANK_SORT_KEY`` — data, not code.
+        "tile_extra_fields": "",
+        "sort_key": _poi_sort_key(),
     }
     for spec in AMENITY_OVERLAYS.values()
 }
@@ -3023,6 +3412,7 @@ POI_TILE_BINDING_KEYS: tuple[str, ...] = (
     "cluster_max_zoom",
     "max_label_zoom",
     "tile_extra_params",
+    "tile_extra_fields",
 )
 
 
@@ -3046,6 +3436,9 @@ def poi_bindings(group: str, profile: str = "full") -> dict[str, Any]:
         # and no derived ``raw_plate_filter`` (it has no plate and no twin)
         values.pop("raw_filter")
         values.pop("raw_plate_filter")
+        # the subset template has no sort-key binding (not in the
+        # whitelist); its tile_extra_fields (empty) rides the URL template
+        values.pop("sort_key")
     return values
 
 
@@ -3366,6 +3759,40 @@ POI_PRESENCE_SPECS: dict[str, PresenceSpec] = {
 POI_PRESENCE_FAMILIES: tuple[str, ...] = tuple(POI_PRESENCE_SPECS)
 
 
+def _overlay_all_raw_zoom(spec: AmenityOverlaySpec) -> int:
+    """The zoom from which an overlay's importance ladder passes everything."""
+    return spec.gate[-1][0]
+
+
+def _presence_all_raw_zoom(family: str) -> int:
+    """The zoom from which a family's presence passes everything (the
+    band that carries it: the minor one of a low-tier family)."""
+    spec = POI_PRESENCE_SPECS[family]
+    band = (
+        spec.minor
+        if (spec.minor is not None and spec.primary.match_nothing)
+        else spec.primary
+    )
+    assert band.gate is not None, family
+    return band.gate[-1][0]
+
+
+#: The starting density ladders per family — (overlay stops, presence
+#: stops), each ending at its band's all-raw zoom (design D3, ladder B;
+#: PR B of openspec ``poi-density-rank`` binds and tunes them, PR A only
+#: defines them). Health facilities keep their importance ladder in PR B
+#: (no density clause) — the data is still here for completeness.
+POI_DENSITY_LADDERS: dict[
+    str, tuple[tuple[tuple[int, int], ...], tuple[tuple[int, int], ...]]
+] = {
+    spec.subtree: (
+        density_ladder(_overlay_all_raw_zoom(spec)),
+        density_ladder(_presence_all_raw_zoom(spec.subtree)),
+    )
+    for spec in AMENITY_OVERLAYS.values()
+}
+
+
 def poi_presence_bindings(family: str) -> dict[str, Any]:
     """The seed bindings of one family's presence row (a copy).
 
@@ -3386,6 +3813,8 @@ def poi_presence_bindings(family: str) -> dict[str, Any]:
     values.update(
         family=family,
         sprite_collection=family,
+        # the overlay's sort key (today's; the density variant once flipped)
+        sort_key=deepcopy(POI_BINDINGS[family]["sort_key"]),
         primary_filter=spec.primary.filter(),
         primary_plate_filter=spec.primary.plate_filter(),
         primary_placement=spec.primary.placement,
@@ -3511,7 +3940,9 @@ def poi_presence_template() -> dict[str, Any]:
                 "icon-image": icon_image,
                 "icon-size": _size_ladder(_PRESENCE_ICON_SIZE_STOPS),
                 "icon-padding": _PRESENCE_ICON_PADDING,
-                "symbol-sort-key": _poi_sort_key(),
+                # the binding (default today's key): the density variant of
+                # poi-density-rank ranks isolated places first inside a kind
+                "symbol-sort-key": "{{layer.sort_key}}",
             },
             "paint": {**icon_paint},
         }
@@ -3590,7 +4021,40 @@ _TILE_EXTRA_PARAMS_DESCRIPTION = (
     "cluster's members until the frontend forwards it); the seed rejects "
     "any other parameter, and any value the tile function cannot take (an "
     "importance_threshold outside PostgreSQL's integer range, a zoom "
-    "outside 0–24, a radius beyond the planet). Empty = off."
+    "outside 0–24, a radius beyond the planet). ONE non-cluster parameter "
+    "is allowed: isolation_floor, an integer 0–100 — the family's kind "
+    "floor for the tile function's isolation stage (openspec "
+    "poi-density-rank): it shapes no cluster (the near endpoint never "
+    "reads it, the frontend fetches tile URLs as they are served) and the "
+    "tile function runs the stage only with isolation_m in fields "
+    "(tile_extra_fields). Empty = off."
+)
+_TILE_EXTRA_FIELDS_DESCRIPTION = (
+    "Extra opt-in tile properties appended to the tile URL's fields list "
+    '(after elevation), comma-prefixed: ",isolation_m" requests the '
+    "place's isolation (openspec poi-density-rank) — the distance in "
+    "metres to the 20th nearest drawable place of the family (importance "
+    ">= the isolation_floor of tile_extra_params), capped at 3,000 m, "
+    "computed by the tile function per tile build (no stored field). "
+    "Raw features and the transition zone's graduated individuals carry "
+    "it, cluster features never do. A filter or sort key that reads "
+    "isolation_m is rejected unless this binding names it AND "
+    "tile_extra_params sets isolation_floor. Allowed tokens: isolation_m. "
+    "Empty = off (the seed's value until the density gate is enabled)."
+)
+_SORT_KEY_DESCRIPTION = (
+    "symbol-sort-key of the raw icon layer (ascending: MapLibre places the "
+    "lowest key first and the first-placed symbol wins a collision). The "
+    "default is today's key -(importance × 10 + 5 when named). The "
+    "density variant of openspec poi-density-rank adds an isolation term "
+    "inside a kind: -(importance × 10 + 2 × (5 − rank) + 5 when named), "
+    "rank 1–5 from the coalesced isolation_m (1 at ≥ 2,000 m … 5 below "
+    "250 m) — the more isolated place wins a collision, importance still "
+    "wins across kinds, and the expression never reads zoom (a "
+    "zoom-dependent weight would have to be a top-level step). Binding the "
+    "density variant requires tile_extra_fields ,isolation_m and an "
+    "isolation_floor in tile_extra_params. Cluster layers keep their "
+    "fixed key."
 )
 _RAW_FILTER_DESCRIPTION = (
     "Filter of the raw-icon layer: raw places only (count == 1) plus the "
@@ -3610,7 +4074,20 @@ _RAW_FILTER_DESCRIPTION = (
     "until a frontend change composes authored filters — the raw floor "
     "(raw_min_zoom) holds regardless. Choose thresholds per group against "
     "the real importance distribution. The documented example is pinned by "
-    "fixtures/styles/poi-overlay-gated-sample--medium--full.json."
+    "fixtures/styles/poi-overlay-gated-sample--medium--full.json. BESIDE the "
+    "importance condition a full-profile filter MAY carry the DENSITY clause "
+    "of openspec poi-density-rank — one top-level clause, "
+    '[">=", ["coalesce", ["get", "isolation_m"], 3000], ["step", ["zoom"], '
+    "T0, z1, T1, …, zN, 0]] (thresholds in metres, non-increasing, the last "
+    "stop = the importance ladder's, zoom read only inside the step): a place "
+    "draws from the first zoom at which its isolation_m is at least the "
+    "threshold; the importance condition may then be the family's kind floor "
+    "(no kind-wide holes: a kind no longer pops in as a block). Needs "
+    "tile_extra_fields ,isolation_m and an isolation_floor in "
+    "tile_extra_params (the seed gate rejects the clause without them — the "
+    "gate would pass everything, silently). Pinned by "
+    "fixtures/styles/poi-overlay-density-sample--medium--full.json; disabled "
+    "in the seed until that change's flip."
 )
 _RAW_MIN_ZOOM_DESCRIPTION = (
     "First zoom of the raw (unclustered) icons — the transition zone's "
@@ -3626,7 +4103,15 @@ _BAND_FILTER_DESCRIPTION = (
     "optionally restricted to or excluding kinds (category_identifier), "
     'plus the zoom × importance gate — [">=", ["get", "importance"], '
     '["step", ["zoom"], <zoom>, <min importance>, …]] (floored view '
-    "zoom). A band without a gate binds the count filter alone."
+    "zoom). A band without a gate binds the count filter alone. BESIDE the "
+    "importance condition a band's filter MAY carry the DENSITY clause of "
+    "openspec poi-density-rank — one top-level clause, "
+    '[">=", ["coalesce", ["get", "isolation_m"], 3000], ["step", ["zoom"], '
+    "T0, z1, T1, …, zN, 0]] (non-increasing thresholds in metres, the last "
+    "stop = the band's all-raw zoom, zoom read only inside the step): needs "
+    "tile_extra_fields ,isolation_m and an isolation_floor in "
+    "tile_extra_params (the seed gate rejects the clause without them). "
+    "Disabled in the seed until that change's flip."
 )
 #: ``<band>_plate_filter`` (POI presence) and ``raw_plate_filter`` (POI
 #: overlays): what a selection plate and a prepared icon twin admit — the
@@ -3729,6 +4214,16 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "default": "",
             "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
         },
+        "tile_extra_fields": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_FIELDS_DESCRIPTION,
+        },
+        "sort_key": {
+            "type": "json",
+            "default": _poi_sort_key(),
+            "description": _SORT_KEY_DESCRIPTION,
+        },
         "raw_filter": {
             "type": "json",
             "default": deepcopy(POI_RAW_COUNT_FILTER),
@@ -3806,6 +4301,13 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "string",
             "default": "",
             "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
+        },
+        # the subset twin requests the same tiles as the full row: the
+        # extra-fields binding rides its URL template too (empty in the seed)
+        "tile_extra_fields": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_FIELDS_DESCRIPTION,
         },
         "raw_min_zoom": {
             "type": "integer",
@@ -3885,6 +4387,14 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "json",
             "default": deepcopy(MATCHES_NOTHING),
             "description": _INERT_LABEL_DESCRIPTION,
+        },
+        "sort_key": {
+            "type": "json",
+            "default": _poi_sort_key(),
+            "description": (
+                "symbol-sort-key of both bands' icon layers — the overlay's "
+                "value (the two rows share the sort order). " + _SORT_KEY_DESCRIPTION
+            ),
         },
         "primary_filter": {
             "type": "json",
@@ -3974,6 +4484,11 @@ STYLE_TEMPLATE_SCHEMAS: dict[tuple[str, str], dict[str, dict[str, Any]]] = {
             "type": "string",
             "default": "",
             "description": _TILE_EXTRA_PARAMS_DESCRIPTION,
+        },
+        "tile_extra_fields": {
+            "type": "string",
+            "default": "",
+            "description": _TILE_EXTRA_FIELDS_DESCRIPTION,
         },
     },
 }

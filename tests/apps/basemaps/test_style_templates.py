@@ -1780,7 +1780,8 @@ class TestStyleTemplateClean:
             (
                 "tile_extra_params: default — 'cluster_low_zoom_offset' is not a cluster "
                 "parameter the frontend forwards on cluster clicks (allowed: "
-                "cluster_max_zoom, cluster_radius_m, cluster_ref_zoom, importance_threshold)"
+                "cluster_max_zoom, cluster_radius_m, cluster_ref_zoom, importance_threshold, "
+                "plus the non-cluster isolation_floor)"
             )
         ]
 

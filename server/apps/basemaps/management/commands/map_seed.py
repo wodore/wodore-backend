@@ -53,8 +53,12 @@ the fingerprints) is a digest-only UPDATE that keeps ``modified`` too
 Every style document about to be written — inline, or bound from a
 template × the row's bindings — is validated BEFORE the first style
 write (profile stack, schema, parameter tokens, rules version, styl, and
-the forwarded-cluster-params rule of ``tile_extra_params``): a bad seed
-definition aborts the command with nothing style-related written.
+the forwarded-cluster-params rule of ``tile_extra_params``, the
+density rule of openspec ``poi-density-rank`` — a filter or sort key
+reading ``isolation_m`` needs ``tile_extra_fields`` and an
+``isolation_floor`` on the same row, plates and twins read neither): a
+bad seed definition aborts the command with nothing style-related
+written.
 Templates are seeded before the layer rows that bind them.
 
 Slots and anchors are seed-owned data too (``SLOTS``, the basemaps'
@@ -3337,6 +3341,15 @@ class Command(BaseCommand):
             problem = lib.tile_extra_params_problem(values.get("tile_extra_params"))
             if problem is not None:
                 problems.append(f"{label}: tile_extra_params {problem}")
+        # the density hooks (openspec poi-density-rank): the extra-fields
+        # binding, and every filter / sort key reading isolation_m tied to
+        # the field and the floor — the same rule as MapLayer.clean()
+        problems.extend(
+            f"{label}: {message}"
+            for message in lib.tile_extra_fields_binding_problems(
+                template.document, values
+            )
+        )
         try:
             bound = binding.bind_style(template.document, values)
         except binding.BindingError as exc:

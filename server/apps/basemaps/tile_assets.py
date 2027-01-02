@@ -114,7 +114,7 @@ VERSIONED_TILE_SOURCES: dict[str, dict[str, Any]] = {
         ),
     },
     # Every table ``get_geoplaces_for_tiles`` joins (migration
-    # ``geometries.0077``, which superseded 0076's FUNCTION_SQL) except
+    # ``geometries.0079``, which superseded 0078's FUNCTION_SQL) except
     # ``geometries_tile_cache`` — a derived cache, not source data
     # (its rows change on every miss; rotating on them would be noise).
     "geoplaces": {
@@ -127,7 +127,12 @@ VERSIONED_TILE_SOURCES: dict[str, dict[str, Any]] = {
         #       kind (season ``mode.standard`` associations win over
         #       ``mode.reduced``) in BOTH the tile function and the
         #       membership function behind ``/v1/geoplaces/near``.
-        "revision": 2,
+        #   3 — geometries.0079 (2026-01, openspec within-kind-density-rank):
+        #       the isolation stage — the opt-in ``isolation_m`` property
+        #       (fields + isolation_floor), computed per tile build; the
+        #       tile cache is purged by the migration, this rotates the
+        #       ``?v=`` so no edge or browser keeps a pre-0079 tile.
+        "revision": 3,
         # Flags that decide whether a row is IN the tiles at all
         # (``is_public AND is_active``). ``QuerySet.update()`` writes
         # them without touching ``modified`` and without changing the
