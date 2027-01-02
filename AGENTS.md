@@ -857,6 +857,48 @@ accommodations. Never type a low-tier band — change the rule.
   selection claims) BEFORE or WITH the backend rows — otherwise an
   overlay fades against its own solid presence twin (deploy the frontend
   first; the seven low-tier rows ship with wodore-frontend #434).
+- **Density gate (isolation)** — the within-kind order the importance
+  gate cannot give (openspec `within-kind-density-rank`;
+  `geometries.config.density`): `isolation_m` is a place's distance in
+  metres to the 20th nearest DRAWABLE place of its family (importance ≥
+  the family's kind floor `FAMILY_FLOORS`), capped at 3,000 m — a village
+  restaurant reads 3,000, a Bern old-town one ~330. It is NOT stored:
+  `get_geoplaces_for_tiles` (`geometries.0079`) computes it per tile build
+  from the tile's halo (bbox + 3 km) when the request names it in `fields`
+  AND carries `isolation_floor=<the family's floor>` — raw features and
+  the transition zone's graduated twin carry it, clusters never do (the
+  `elevation` rule); every other tile runs the 0078 statements verbatim.
+  Per feature the stage ranks the halo rows of its 3×3 block of 400 m
+  cells inside the guaranteed radius (one cell), the rest against the
+  whole halo inside the cap — exact (0 mismatches against the cross
+  product on every benchmark tile), ≈ +40–130 ms per cold city tile, the
+  same value from every tile (tile-invariant). Over the pair budget
+  (features × halo rows > `PAIR_BUDGET`, 4,000,000 — calibrated by the
+  benchmark) a tile is built and cached WITHOUT the property and a
+  `WARNING` names it: fail-open, nothing hidden. Style side, all data and
+  **disabled in the seed**: `tile_extra_fields` (`,isolation_m`),
+  `isolation_floor` in `tile_extra_params` (the one non-cluster name),
+  `sort_key` (the density variant ranks isolated places first inside a
+  kind), and the density clause beside the importance condition —
+  `[">=", ["coalesce", ["get", "isolation_m"], 3000], ["step", ["zoom"],
+  T0, z1, T1, …, zN, 0]]`, one top-level clause (zoom only inside the
+  `step`: `ungated_filter` and the frontend's twin mirror drop it whole),
+  non-increasing thresholds, the last stop = the family's all-raw zoom
+  (the frontend's `importanceGateAllRawZoom` takes the maximum — a later
+  stop would move a picked member's reveal zoom). The seed gate, the
+  template save and the layer save reject a filter or sort key that reads
+  `isolation_m` without BOTH the field and the floor on the same row
+  (`seed_lib.density_problems`); plates/twins must not read it at all.
+  A flip is row data (`POI_DENSITY_LADDERS` holds the starting ladders;
+  overlay and presence rows of a family flip together — one tile URL).
+  Benchmarks (real data, lane or a staging dump):
+  `scripts/lane-run.sh .venv/bin/python scripts/benchmark/poi_isolation_tiles.py`
+  (cold tiles with/without the stage, p50/p95, halo rows and plan,
+  `--halo`, `--compare` = the design's alternatives, `--guard` = the
+  budget sweep) and `poi_density_frames.py` (eligible icons per 360×800
+  px frame today vs density, isolation quantiles, `--compare-tiles`
+  parity). Changing k / cap / cell / budget is a function-body change:
+  bump `VERSIONED_TILE_SOURCES["geoplaces"]["revision"]` with it.
 - **Presence tiers and collision priority**: a presence block is one
   symbol layer per band (icon + label, `text-optional`, every POI icon
   `icon-allow-overlap: false`) — no separate label layers. MapLibre

@@ -72,7 +72,7 @@ class DepCoverageTests(SimpleTestCase):
 
     def test_deps_cover_every_table_joined_by_the_geoplaces_function(self) -> None:
         migration = import_module(
-            "server.apps.geometries.migrations.0076_restore_clustered_geoplaces_tiles"
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
         )
         sql: str = migration.FUNCTION_SQL
         referenced = _joined_tables(sql)
@@ -88,6 +88,23 @@ class DepCoverageTests(SimpleTestCase):
             f"geoplaces function tables vs deps drift: "
             f"missing={referenced - dep_tables} extra={dep_tables - referenced}"
         )
+
+    def test_geoplaces_revision_is_3_for_the_isolation_stage(self) -> None:
+        """A function-body change rotates through the explicit ``revision``
+        only (the data aggregates do not move): 0079's isolation stage is
+        the third bump (0078 → 2, 0079 → 3). The migration's reverse
+        restores the 0078 body, so rolling back reverts to the previous
+        function — and this pin to 2."""
+        assert VERSIONED_TILE_SOURCES["geoplaces"]["revision"] == 3
+        migration = import_module(
+            "server.apps.geometries.migrations.0079_tile_isolation_stage"
+        )
+        previous = import_module(
+            "server.apps.geometries.migrations.0078_primary_category_is_the_anchor"
+        )
+        assert migration.PRE_0079_FUNCTION_SQL == previous.FUNCTION_SQL
+        assert "isolation_m" in migration.FUNCTION_SQL
+        assert "isolation_m" not in previous.FUNCTION_SQL
 
 
 class RegisteredQueryInjectionTests(SimpleTestCase):

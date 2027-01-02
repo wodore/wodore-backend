@@ -16,7 +16,7 @@ The `get_geoplaces_for_tiles()` function provides dynamic tile generation with:
 - Database-level tile caching with TTL and cache versioning
 
 ### Function Location
-Latest migration: server/apps/geometries/migrations/0077_tile_elevation_and_transition_identity.py
+Latest migration: server/apps/geometries/migrations/0079_tile_isolation_stage.py
 
 ### Query Parameters
 ```json
@@ -29,7 +29,8 @@ Latest migration: server/apps/geometries/migrations/0077_tile_elevation_and_tran
   "cluster_ref_zoom": 8,                  // Reference zoom for cluster_radius_m - default: 8
   "max_features": 10000,                  // Max features per tile - default: null (no limit)
   "max_label_zoom": 14,                   // Only include name above this zoom - default: 14
-  "fields": "color,parent_color,parent_slug,importance,count,name,slug",  // Fields to include - default: see list (elevation is opt-in via fields)
+  "fields": "color,parent_color,parent_slug,importance,count,name,slug",  // Fields to include - default: see list (elevation and isolation_m are opt-in via fields)
+  "isolation_floor": 48,                  // The family's kind floor for the isolation stage (integer 0-100) - opt-in, only with isolation_m in fields
   "categories": "hut,hotel",               // Exact category-slug filter (OR logic) - default: null
   "categories_all": "hut,parking",         // Exact category-slug filter (AND logic) - default: null
   "category_tree": "accommodation",        // Subtree filter: slug matched against kind, group or domain (OR) - default: null
@@ -52,6 +53,20 @@ cluster features aggregate their members' primary category.
 - ``elevation`` — only when ``fields`` names it; individual features
   (full-raw path and the clustered path's transition twin) only —
   cluster features never carry it
+- ``isolation_m`` — only when ``fields`` names it AND the request carries
+  an integer ``isolation_floor`` (0–100; anything else and the stage does
+  not run): the place's distance in metres to the 20th nearest place of
+  the request's own family among the family's drawable places
+  (``importance >= isolation_floor``) inside a 3 km cap, computed per tile
+  build from the tile's halo (the tile bbox expanded by the cap), so the
+  value is tile-invariant; fewer than twenty colleagues inside the cap →
+  3000. Individual features only (the ``elevation`` rule). Without the
+  field or without a valid floor the tile is byte-identical to one that
+  never named it; a tile whose emitted features × halo rows exceed the
+  pair budget (4,000,000) is built WITHOUT the property (a WARNING names
+  it — every place reads as isolated, nothing is hidden). Constants:
+  ``server/apps/geometries/config/density.py``; benchmark:
+  ``scripts/benchmark/poi_isolation_tiles.py``
 - flat styling/filtering props: ``category_slug``,
   ``category_identifier``, ``category_order``, ``color``,
   ``parent_color``, ``parent_slug``
@@ -166,6 +181,15 @@ tile = GeoPlacesForTilesView.objects.get_tile(12, 1234, 2345, {"cluster_max_zoom
   band — names still gated by `max_label_zoom`); the migration purges
   `geometries_tile_cache` (the identity fix rides no query param, so
   stale rows would survive until TTL).
+- 2026-12-xx: Isolation stage (migration `0079_tile_isolation_stage`,
+  openspec `within-kind-density-rank`): the opt-in `isolation_m` property
+  (see Feature Properties) computed per tile build — the halo read once,
+  per feature the 20th nearest same-family drawable place inside the cap
+  via a 400 m cell grid (exact; +≈0.1–0.2 s on the densest cold tile —
+  the benchmark script has the numbers), the pair-budget guard with its
+  WARNING, the geoplaces `revision` 2 → 3 in `basemaps.tile_assets` and
+  the tile-cache purge both ways. Requests that do not name the field run
+  the 0078 statements verbatim.
 """
 
 from typing import Any

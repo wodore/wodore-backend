@@ -1135,6 +1135,27 @@ class MapLayer(TimeStampedModel):
                     *messages,
                     f"tile_extra_params: {problem}",
                 ]
+        if not messages and isinstance(template.document, dict):
+            # The density hooks of openspec ``poi-density-rank`` (the same
+            # rule as the seed gate): the extra-fields binding against the
+            # allowlist and the template's own fields, and every filter or
+            # sort key that reads ``isolation_m`` tied to the field and the
+            # floor. Skipped when the bindings already failed the schema
+            # (the effective values would not exist).
+            from .seed_lib import tile_extra_fields_binding_problems
+
+            if not messages:
+                values = binding.effective_values(
+                    template.binding_schema(),
+                    bindings,
+                    binding.builtin_binding_values(
+                        self.slug, self.min_zoom, self.max_zoom
+                    ),
+                )
+                messages = [
+                    *messages,
+                    *tile_extra_fields_binding_problems(template.document, values),
+                ]
         if messages:
             errors["style_bindings"] = messages
         try:
@@ -1602,6 +1623,7 @@ class MapStyleTemplate(TimeStampedModel):
 
         schema_messages = binding.schema_errors(self.bindings_schema)
         schema_messages.extend(self._tile_extra_params_default_problems())
+        schema_messages.extend(self._tile_extra_fields_default_problems(document))
         if schema_messages:
             errors["bindings_schema"] = schema_messages
 
@@ -1720,6 +1742,27 @@ class MapStyleTemplate(TimeStampedModel):
 
         problem = tile_extra_params_problem(entry["default"])
         return [] if problem is None else [f"tile_extra_params: default — {problem}"]
+
+    def _tile_extra_fields_default_problems(self, document: Any) -> list[str]:
+        """The ``tile_extra_fields`` default (openspec ``poi-density-rank``)
+        against the allowlist and the template's own ``fields`` list, plus
+        the density rule on the defaults of every reader binding (a default
+        filter or sort key reading ``isolation_m`` needs the default extra
+        fields and the default floor) — a default is bound by every row
+        that does not set the key."""
+        from .seed_lib import tile_extra_fields_binding_problems
+
+        if not isinstance(document, dict) or not isinstance(self.bindings_schema, dict):
+            return []  # reported by the schema / document checks
+        values = binding.effective_values(
+            self.binding_schema(),
+            None,
+            binding.builtin_binding_values(self.slug, 0.0, 24.0),
+        )
+        return [
+            f"{message} (the schema default)"
+            for message in tile_extra_fields_binding_problems(document, values)
+        ]
 
     def _bind_defaults(
         self, document: dict[str, Any], schema: Any, errors: dict[str, list[str]]

@@ -625,6 +625,71 @@ the per-feature index kNN (C) for dense families. Both keep the
 contract's values wherever they differ; neither is adopted without a
 measurement that says the simple form is too slow on staging.
 
+**Implementation record (PR A, 2026-01 — the stage's final form, measured)**.
+The owner's direction on the proposal was to try to improve the cold speed
+of the halo form (+0.13 s Bern z14, +0.69 s Zürich z14 in the table above);
+target ≤ 150 ms on the densest tile with correctness unchanged. What
+shipped (`geometries.0079`, benchmark `scripts/benchmark/
+poi_isolation_tiles.py`, September snapshot, fresh session per run, p50
+of 20 interleaved runs):
+
+| tile | features | halo rows | cross product (design D) | shipped stage |
+| --- | --- | --- | --- | --- |
+| Bern z14 restaurant | 226 | 483 | +0.43 … +0.87 s | **+83 … +95 ms** |
+| Bern z15 restaurant | 131 | 462 | — | **+37 … +56 ms** |
+| Zürich z14 restaurant (densest) | 539 | 1,075 | +0.43 … +0.87 s | **+111 … +134 ms** |
+| Zürich z12 restaurant, transition zone (the overlay's URL: 418 graduated twins) | 418 | 1,376 | — | **+230 … +275 ms** |
+| Zürich z14 utilities (lonely family in a dense tile) | 32 | 0 | — | **+18 … +42 ms** |
+| Kandersteg z12 restaurant (rural) | 17 | 19 | — | **+15 … +40 ms** |
+
+The cross product, the per-feature index kNN (design D4 option C — the
+planner nests it over the halo, 0.7–5.7 s) and the count-based early-out
+are the `--compare` arms; the shipped stage is exact (0 mismatches
+against the cross product on every benchmark tile and against the Python
+port on real data — `poi_density_frames.py --compare-tiles`, 0 differences
+on Bern, Zürich, Kandersteg and Eyholz). Four changes got it there, all
+contract-preserving:
+
+1. **A grid, not a cross product.** The halo rows are bucketed into cells
+   of 400 true metres (`ISOLATION_CELL_M`) and re-keyed under their own
+   cell and the eight around it; a feature probes the hash ONCE and ranks
+   only the block rows inside the guaranteed radius (one cell — every row
+   within 400 true metres of a feature lies in its 3×3 block, so the 20th
+   nearest of those IS the 20th nearest overall: exact). The grid is scaled
+   by the HALO's highest latitude, which makes the guarantee hold for every
+   halo row whatever the feature's own cosine. Features with fewer than
+   twenty rows inside the radius (the fringe, villages, 30 % of the
+   transition zone's twins) fall back to the whole halo inside the cap disc
+   (the `sparse_pairs` branch). The per-pair arithmetic runs in Mercator
+   units; the feature's cosine is applied to the 20th only.
+2. **No join between CTEs.** The planner estimates every materialized CTE
+   at one row and planned the stage's joins as nested loops that re-ran the
+   sparse aggregate once per feature (539 ×, +0.8 s). The dense ids travel
+   as one array (`= ANY`), the values as one `jsonb` map looked up per
+   feature, the `max_features` limit is a window rank; `hcells` and
+   `dense_ids` stay MATERIALIZED (an inlined `hcells` is nest-looped per
+   feature: 5.2 M iterations).
+3. **The family resolved once.** `category_tree_array` → a `subtree` CTE of
+   category ids, the halo probing each bbox row's associations by place
+   (`category_id IN (SELECT id FROM subtree)` — the same set as the
+   verbatim `IN`, checked) instead of a hashed semi-join over the family's
+   whole association table (60k rows for restaurants): −10 … −25 ms per
+   halo. The halo's Mercator coordinates are the sphere formulas PROJ
+   evaluates (no `ST_Transform` per row).
+4. **The pair budget calibrated**: 1,000,000 was 92 % used by the densest
+   transition tile the seeded URLs request and tripped by the same tile on
+   the raw path (1,023 features, +0.5 s with the grid stage) — production
+   carries more places than the snapshot, so a flip would have failed OPEN
+   on exactly the densest city tiles. `PAIR_BUDGET` = 4,000,000: the worst
+   cold tile ≈ +1.5 s (once per tile per cache period), the pathological
+   shapes (an unfiltered request: every family, tens of millions of pairs)
+   are still caught; `--guard` finds 0 WARNINGs on the frames' 1,800 tiles.
+
+The transition zone (z12–13) is the costliest band — its twins are the
+notable places of the whole agglomeration, 30 % of them sparse — and the
+next lever if it ever matters is a second grid block (cells of 800 m)
+before the whole-halo fallback; not taken: +0.25 s once per tile per day.
+
 ### D5 — Tile projection: opt-in, both raw paths, never clusters, membership untouched
 
 * `fields` naming `isolation_m` with `isolation_floor` set turns the
@@ -910,6 +975,21 @@ floor, whatever the city needed.
 3. **Rollback** — D9.
 
 ## Open Questions
+
+**Answered by the owner (2026-01, recorded at implementation — the
+direction is binding; the rejected options are dropped above):** same
+FAMILY, drawable places (1); accommodations and transit do not count as
+neighbours; k = 20 and the 3,000 m cap, also the halo width (2); ladder B
+as the starting point, tuned per family on staging in PR B (3); the kind
+floors as proposed (4); the restaurant presence floor moves z15 → z14 in
+PR B (5); health facilities keep their importance ladder, no density
+clause (6); the frontend filter-composition PR before or with PR B,
+recommended (7); the cold-tile cost target ≤ 150 ms on the densest tile —
+met (above), the pair budget calibrated by the benchmark to 4,000,000 (8);
+clusters carry nothing (9); the near-endpoint field and a debug overlay are
+follow-ups (10). The on-the-fly computation (design D4 option D) is the
+approved option; the stored column stays the documented fallback.
+
 
 1. **"Like" set** — same family, drawable places (recommended), or the
    same kind (a café not crowded by restaurants)? And should

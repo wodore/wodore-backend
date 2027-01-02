@@ -546,7 +546,15 @@ class TestImportanceGate:
             "cluster_ref_zoom",
         }
         assert lib.FORWARDABLE_CLUSTER_PARAMS == forwarded
-        non_cluster = {"category_tree", "fields", "max_label_zoom", "cache_ttl_days"}
+        # isolation_floor: the one non-cluster name tile_extra_params may
+        # carry (openspec poi-density-rank) — none is bound until the flip
+        non_cluster = {
+            "category_tree",
+            "fields",
+            "max_label_zoom",
+            "cache_ttl_days",
+            lib.POI_ISOLATION_FLOOR_PARAM,
+        }
         documents = [
             _bound(group, profile) for group in GROUPS for profile in (FULL, SUBSET)
         ]
@@ -1376,7 +1384,15 @@ class TestDump:
         _dump(out)
         names = {path.name for path in out.glob("*.json")}
         assert len(names) == 56  # 49 + the seven low-tier presences
-        assert not any(name.startswith("poi-overlay-gated-sample") for name in names)
+        assert not any(
+            name.startswith(("poi-overlay-gated-sample", "poi-overlay-density-sample"))
+            for name in names
+        )
+        # PR A binds no density hook: no seeded tile URL names the field or
+        # the floor, no sort key or filter reads them
+        for path in out.glob("*.json"):
+            text = path.read_text()
+            assert "isolation_m" not in text and "isolation_floor" not in text, path
         assert "restaurant--medium--full.json" in names
         assert "transport-stops-presence--medium--full.json" in names
         assert all("--" in name for name in names)  # no bare-slug file
